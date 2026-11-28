@@ -443,7 +443,7 @@ What step C gave, measured on 2026-11-28 on the planted organisation on GitHub:
 - The three builds that ran the poisoned code without a lockfile entry (mobile-backend, hidden-dep, tools-image) are now confirmed, from the lists they printed. The planted cases the code reached stand at 8 confirmed and 2 flagged, from 5 and 4 with 1 unknown.
 - The two projects without a lockfile that the code never reached (docs-site, legacy-widget) are now clear with `--rebuild-tree`, pointed at the planted package store: the tool worked out that they would have installed 1 and 2 packages, none of them poisoned. All 28 clean cases are clear, from 26.
 - A scan with `--state` wrote down the 6 builds of two planted projects in 28 requests. Whether the record is read back correctly once GitHub deletes those builds cannot be seen for 90 days; the tests show it against a stand-in for GitHub that drops its builds.
-- `mad-act report` and `mad-act tasks` were run on the 19 planted projects. Their output is in `planted/results`: a report on each of the two incidents and ten tasks. The tasks were printed, not opened as issues; opening is tested against the stand-in only.
+- `mad-act report` and `mad-act tasks` were run on the 19 planted projects. Their output is in `planted/results`: a report on each of the two incidents and ten tasks. The tasks were then opened with `--open` as ten issues, one in each project that was reached. A second run found all ten again and changed none of them.
 - The time to safe for the planted package reads "not there yet: 7 of the 9 secrets are not replaced", which is what was planted: two of the secrets in its reach were replaced and seven left.
 
 Choices made for step C, and why:
