@@ -1,0 +1,22 @@
+# The planted attack of the mad-act test organisation. It is not a real
+# attack: fast-cache-planted is a made-up package in a made-up package store,
+# and its version 6.0.0 only prints two lines when it is installed.
+id: planted-fast-cache
+title: "Planted test, not a real attack: fast-cache-planted 6.0.0 stands for a poisoned version"
+summary: >-
+  A made-up package of the planted test organisation balaji87-z. Version 6.0.0 was
+  published to the organisation's own package store, with an install script,
+  to stand for a poisoned version, and removed again a few minutes later.
+target: build-secrets
+packages:
+  - ecosystem: npm
+    name: fast-cache-planted
+    versions: ["6.0.0"]
+    window:
+      start: 2026-11-28T17:45:30Z
+      end: 2026-11-28T17:59:00Z
+    starts_from: install-script
+traces:
+  domains: ["example-exfil.invalid"]
+references:
+  - https://github.com/balaji87-z/mad-act/blob/main/planted/README.md

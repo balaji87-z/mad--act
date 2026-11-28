@@ -66,8 +66,10 @@ type Row struct {
 
 // score reads the JSON report of "mad-act scan" and compares it with what
 // was planted. A project the scan did not report is an error: the results
-// must cover everything that was planted.
-func score(scanJSON []byte) ([]Row, error) {
+// must cover everything that was planted. The scan names a project as it
+// is on GitHub, with or without its owner; the prefix of the run is taken
+// off, and the owner's other projects are left out.
+func score(scanJSON []byte, prefix string) ([]Row, error) {
 	var report struct {
 		Incidents []struct {
 			Incident struct {
@@ -85,7 +87,11 @@ func score(scanJSON []byte) ([]Row, error) {
 	verdicts := map[[2]string]string{}
 	for _, in := range report.Incidents {
 		for _, r := range in.Results {
-			verdicts[[2]string{in.Incident.ID, r.Project}] = r.Verdict
+			name := r.Project[strings.LastIndex(r.Project, "/")+1:]
+			if !strings.HasPrefix(name, prefix) {
+				continue
+			}
+			verdicts[[2]string{in.Incident.ID, strings.TrimPrefix(name, prefix)}] = r.Verdict
 		}
 	}
 

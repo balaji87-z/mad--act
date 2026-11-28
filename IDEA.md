@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Five commands are built. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (the first three steps of stage 1). `mad-act feed` picks up new incidents from a public list, and `mad-act versions` labels every version in use (the first two steps of stage 2). The last step of stage 1, a planted test organisation on GitHub, is built but has not been run yet (see "Stage 1 in steps"). "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Five commands are built. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (the first three steps of stage 1). `mad-act feed` picks up new incidents from a public list, and `mad-act versions` labels every version in use (the first two steps of stage 2). The last step of stage 1, a planted test organisation on GitHub, was run on 2026-11-28: no planted case was missed and no clean project wrongly flagged (see "Stage 1 in steps"). Stage 1 is complete. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -244,7 +244,7 @@ Stage 2 was started before stage 1 was finished, with the parts of it that only 
 | A | Check projects on disk: incident files, the three lockfile formats, version rules, workflow files, past lockfiles from git, and the report as text or JSON. | Built on 2026-11-27 |
 | B | The GitHub scan (`mad-act scan`): list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and shows which secrets have been replaced since the attack. | Built on 2026-11-27 |
 | C | More incident files for past attacks, and a command that starts a new incident file from the public record (`mad-act new`): package, versions and publish times. | Built on 2026-11-28 |
-| D | The planted test organisation on GitHub, with the results published. | Built on 2026-11-28 and tested on one computer; not yet run on GitHub |
+| D | The planted test organisation on GitHub, with the results published. | Built and run on GitHub on 2026-11-28; the results are in `planted/README.md` |
 
 What step A gave:
 
@@ -329,6 +329,14 @@ How the planted organisation works (step D):
 4. It writes the two incident files with the times it noted. `mad-act scan` then reads the organisation like any other, and a last command compares its verdicts with what was planted.
 
 `planted/README.md` lists the seventeen projects and the case each one is.
+
+What step D gave, from the run on GitHub of 2026-11-28:
+
+- The planted projects are public, in the account `balaji87-z`, each with `planted-` before its name. The scan read them together with the 8 real projects of that account: 36 builds and 62 build logs, in 174 requests.
+- Of the 10 cases the poisoned code reached, 5 are confirmed, 4 are flagged without being confirmed, 1 has no answer and none is missed. Of the 28 cases it never reached, 26 are clear, 2 have no answer and none is wrongly flagged. Every verdict is the one the tool is designed to give.
+- The first scan wrongly flagged one project. The tool believed "no build installed it" only with a build from more than six hours before the attack, and these projects were minutes old. A build from just before the attack is now enough. The numbers above are from the scan after that repair.
+- The poisoned code ran in three builds that the tool could not confirm, all in projects with no lockfile entry for the package. Their build logs name the installed version. Reading installed versions from build logs is the next thing that would raise the count of confirmed cases; it is not built.
+- The real projects came out clear, except this repository, which is listed for the package because it holds the planted lockfiles.
 
 Choices made for the planted organisation, and why:
 
@@ -470,10 +478,9 @@ Two details of the conversion come from how npm handles a removed package. npm p
 
 - Done, on disk: `testdata/org` holds 14 planted projects and the tests check the verdict of each.
 - Done, against a stand-in for GitHub: the tests give the same 14 projects builds, logs and stored secrets, served from a local server, and check the verdict of each with build records.
-- Build a test GitHub organisation with planted cases: projects that installed a poisoned version, projects that narrowly missed it, projects without lockfiles, projects on Yarn and pnpm, projects that installed with install scripts off, projects that install outside the lockfile, and clean projects.
-- Write incident files for real past attacks and run the tool against the test organisation.
-- Report how many planted cases were found, how many were missed, and how many clean projects were wrongly flagged.
-- Publish the test organisation and the results so anyone can repeat them.
+- Done, on GitHub: a test organisation with planted cases: projects that installed a poisoned version, projects that narrowly missed it, projects without lockfiles, projects on Yarn and pnpm, projects that installed with install scripts off, projects that install outside the lockfile, and clean projects. Its attack is made up and played out live, because the projects of a test cannot install a version that npm removed years ago; the incident files for real past attacks are in `incidents/` and are tested on disk.
+- Done: of the 38 planted cases, none was missed and none wrongly flagged; 9 of the 10 that the poisoned code reached were found, and 5 of those confirmed.
+- Done: the test organisation and the results are public, in `planted/README.md`, with the commands to repeat them.
 
 ## Access the tool needs
 

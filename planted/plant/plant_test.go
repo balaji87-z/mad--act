@@ -20,6 +20,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/project"
 	"github.com/balaji87-z/mad-act/internal/registry"
+	"gopkg.in/yaml.v3"
 )
 
 const (
@@ -27,9 +28,11 @@ const (
 	sources  = "../projects"
 )
 
+const testOwner = "planted-owner"
+
 var testValues = values{
-	Owner:      "planted-owner",
-	Registry:   storeAddress("planted-owner"),
+	Step:       testOwner + "/" + stepRepo,
+	Registry:   storeAddress(testOwner, ""),
 	GoodCommit: strings.Repeat("a", 40),
 	BadCommit:  strings.Repeat("b", 40),
 }
@@ -37,7 +40,7 @@ var testValues = values{
 func testState() *State {
 	began := time.Date(2026, 11, 28, 18, 0, 0, 0, time.UTC)
 	ended := began.Add(12 * time.Minute)
-	return &State{Owner: testValues.Owner, GoodCommit: testValues.GoodCommit, BadCommit: testValues.BadCommit, Began: &began, Ended: &ended}
+	return &State{Owner: testOwner, GoodCommit: testValues.GoodCommit, BadCommit: testValues.BadCommit, Began: &began, Ended: &ended}
 }
 
 // The package store must answer the way the npm registry does, in each of
@@ -157,7 +160,7 @@ func TestProjectsInstallFromThePlantedStoreOnly(t *testing.T) {
 					return err
 				}
 				text := string(data)
-				if strings.Contains(text, "__OWNER__") || strings.Contains(text, "__REGISTRY__") || strings.Contains(text, "_COMMIT__") {
+				if strings.Contains(text, "__OWNER__") || strings.Contains(text, "__STEP__") || strings.Contains(text, "__REGISTRY__") || strings.Contains(text, "_COMMIT__") {
 					t.Errorf("%s %s: %s still holds a placeholder", pr.Name, o.Folder, rel)
 				}
 				kind, isLock := lockfile.KindOf(rel)
@@ -336,7 +339,7 @@ func TestScore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := score(data)
+	rows, err := score(data, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,7 +370,7 @@ func TestScore(t *testing.T) {
 		}
 	}
 
-	if _, err := score([]byte(`{"incidents": []}`)); err == nil {
+	if _, err := score([]byte(`{"incidents": []}`), ""); err == nil {
 		t.Error("a report that lacks a planted project must be an error")
 	}
 	// A project whose files name the version but which was never built is
@@ -400,12 +403,99 @@ func TestIncidentFilesHoldTheTimesOfTheRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	action := step.Action(testValues.Owner + "/" + stepRepo)
+	action := step.Action(testOwner + "/" + stepRepo)
 	if action == nil || !action.HasCommit(testValues.BadCommit) || !action.TagMoved("v2") || action.TagMoved("v2.3.0") {
 		t.Errorf("build step incident = %+v", action)
 	}
 
 	if _, err := incidentFiles(&State{Owner: "x"}); err == nil {
 		t.Error("incident files cannot be written before the attack has begun and ended")
+	}
+}
+
+// An owner that also holds real projects gets the planted ones under a
+// prefix: the store, the build step and the results must all follow it.
+func TestPrefix(t *testing.T) {
+	h := hub{owner: testOwner, prefix: "planted-"}
+	if got := h.full(stepRepo); got != "planted-owner/planted-release-step" {
+		t.Errorf("full = %q", got)
+	}
+	if got := storeAddress(testOwner, "planted-"); got != "https://raw.githubusercontent.com/planted-owner/planted-registry/main" {
+		t.Errorf("store = %q", got)
+	}
+
+	state := testState()
+	state.Prefix = "planted-"
+	files, err := incidentFiles(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	step, err := incident.Parse([]byte(files[stepIncident+".yaml"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if step.Action("planted-owner/planted-release-step") == nil || step.Action("planted-owner/release-step") != nil {
+		t.Errorf("the build step incident does not name the prefixed project:\n%s", files[stepIncident+".yaml"])
+	}
+
+	// The report of a scan of the whole owner: the planted projects under
+	// their prefix, and a real project that is not part of the results.
+	type result struct {
+		Project string `json:"project"`
+		Verdict string `json:"verdict"`
+	}
+	var doc struct {
+		Incidents []map[string]any `json:"incidents"`
+	}
+	for _, id := range []string{packageIncident, stepIncident} {
+		results := []result{{"a-real-project", "POSSIBLE"}}
+		for _, pr := range append(append([]plantedProject{}, projects...), supporting...) {
+			want := pr.Package.Want
+			if id == stepIncident {
+				want = pr.Step.Want
+			}
+			results = append(results, result{"planted-" + pr.Name, want})
+		}
+		doc.Incidents = append(doc.Incidents, map[string]any{"incident": map[string]string{"id": id}, "results": results})
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := score(data, "planted-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := tally(rows); got.NotAsDesigned != 0 || got.WronglyFlagged != 0 || len(rows) != 2*(len(projects)+len(supporting)) {
+		t.Errorf("%d rows, tally = %+v", len(rows), got)
+	}
+	if _, err := score(data, ""); err == nil {
+		t.Error("without the prefix the planted projects are not in the report")
+	}
+}
+
+// GitHub refuses a build step whose file is not YAML, and every build that
+// uses it then fails before its first step. A line to print that holds a
+// colon and a space is the easy way to write one.
+func TestTheBuildStepIsYAML(t *testing.T) {
+	for _, says := range []string{
+		"release-step 2.3.0: nothing is released",
+		"PLANTED: the hijacked copy of release-step ran in this job.",
+	} {
+		var action struct {
+			Runs struct {
+				Using string `yaml:"using"`
+				Steps []struct {
+					Shell string `yaml:"shell"`
+					Run   string `yaml:"run"`
+				} `yaml:"steps"`
+			} `yaml:"runs"`
+		}
+		if err := yaml.Unmarshal([]byte(stepAction(says)), &action); err != nil {
+			t.Fatalf("%q: %v", says, err)
+		}
+		if action.Runs.Using != "composite" || len(action.Runs.Steps) != 1 || !strings.Contains(action.Runs.Steps[0].Run, says) {
+			t.Errorf("%q: %+v", says, action)
+		}
 	}
 }

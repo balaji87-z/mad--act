@@ -240,7 +240,7 @@ var overlays = []struct {
 
 // values are what the placeholders in the files of a project stand for.
 type values struct {
-	Owner      string
+	Step       string // the build step as a workflow names it: owner/project
 	Registry   string // the address of the package store, without a trailing slash
 	GoodCommit string
 	BadCommit  string
@@ -250,7 +250,7 @@ type values struct {
 // that has no value yet.
 func (v values) replace(text string) (string, error) {
 	for _, pair := range [][2]string{
-		{"__OWNER__", v.Owner},
+		{"__STEP__", v.Step},
 		{"__REGISTRY__", v.Registry},
 		{"__GOOD_COMMIT__", v.GoodCommit},
 		{"__BAD_COMMIT__", v.BadCommit},
@@ -266,8 +266,11 @@ func (v values) replace(text string) (string, error) {
 	return text, nil
 }
 
-func storeAddress(owner string) string {
-	return "https://raw.githubusercontent.com/" + owner + "/" + storeRepo + "/main"
+// storeAddress is where the package store is served from. The prefix is
+// put before the name of every planted project, for an owner that also
+// holds real projects.
+func storeAddress(owner, prefix string) string {
+	return "https://raw.githubusercontent.com/" + owner + "/" + prefix + storeRepo + "/main"
 }
 
 // hasOverlay reports whether a project has files for a phase.

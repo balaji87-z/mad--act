@@ -15,6 +15,8 @@ import (
 // planted attack began and ended.
 type State struct {
 	Owner string `json:"owner"`
+	// Prefix is put before the name of every planted project.
+	Prefix string `json:"prefix,omitempty"`
 	// The three commits of the release-step build step: the good one that
 	// the label v2 pointed at before the attack, the hijacked copy, and the
 	// repaired one it was moved to afterwards.
@@ -40,7 +42,7 @@ type planter struct {
 func (p *planter) stateFile() string { return filepath.Join(p.work, "state.json") }
 
 func (p *planter) load() error {
-	p.state = &State{Owner: p.owner, Done: map[string]bool{}}
+	p.state = &State{Owner: p.owner, Prefix: p.prefix, Done: map[string]bool{}}
 	data, err := os.ReadFile(p.stateFile())
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -51,8 +53,8 @@ func (p *planter) load() error {
 	if err := json.Unmarshal(data, p.state); err != nil {
 		return err
 	}
-	if p.state.Owner != p.owner {
-		return fmt.Errorf("%s holds a run for %s, not %s", p.stateFile(), p.state.Owner, p.owner)
+	if p.state.Owner != p.owner || p.state.Prefix != p.prefix {
+		return fmt.Errorf("%s holds a run for %s with the prefix %q, not %s with %q", p.stateFile(), p.state.Owner, p.state.Prefix, p.owner, p.prefix)
 	}
 	return nil
 }
@@ -82,8 +84,10 @@ func (p *planter) once(step string, do func() error) error {
 }
 
 func (p *planter) values() values {
-	return values{Owner: p.owner, Registry: storeAddress(p.owner), GoodCommit: p.state.GoodCommit, BadCommit: p.state.BadCommit}
+	return values{Step: p.full(stepRepo), Registry: p.store(), GoodCommit: p.state.GoodCommit, BadCommit: p.state.BadCommit}
 }
+
+func (p *planter) store() string { return storeAddress(p.owner, p.prefix) }
 
 const about = "Planted test project of mad-act. Everything in it is made up. See github.com/balaji87-z/mad-act/tree/main/planted"
 
@@ -97,10 +101,10 @@ func (p *planter) publishStore(phase Phase, message string) error {
 		times.Removed = *p.state.Removed
 	}
 	dir := p.clone(storeRepo)
-	if err := writeRegistry(dir, filepath.Join(p.source, "tarballs"), storeAddress(p.owner), phase, times); err != nil {
+	if err := writeRegistry(dir, filepath.Join(p.source, "tarballs"), p.store(), phase, times); err != nil {
 		return err
 	}
-	readme := "# registry\n\nThe package store of the planted test organisation of [mad-act](https://github.com/balaji87-z/mad-act). " +
+	readme := "# " + p.prefix + storeRepo + "\n\nThe package store of the planted test organisation of [mad-act](https://github.com/balaji87-z/mad-act). " +
 		"It is a folder of plain files laid out the way npm, Yarn and pnpm expect a registry to answer. " +
 		"Every package in it is made up and does nothing, and none of them is on the real npm registry.\n\n" +
 		"One version, `fast-cache-planted` 6.0.0, stands for a poisoned package: it has an install script that prints two lines. " +
@@ -131,7 +135,8 @@ runs:
   using: composite
   steps:
     - shell: bash
-      run: echo "` + says + `"
+      run: |
+        echo "` + says + `"
 `
 }
 
@@ -152,7 +157,7 @@ func (p *planter) setup() error {
 			return err
 		}
 		dir := p.clone(stepRepo)
-		readme := "# release-step\n\nA made-up build step of the planted test organisation of [mad-act](https://github.com/balaji87-z/mad-act). It prints one line and releases nothing.\n\n" +
+		readme := "# " + p.prefix + stepRepo + "\n\nA made-up build step of the planted test organisation of [mad-act](https://github.com/balaji87-z/mad-act). It prints one line and releases nothing.\n\n" +
 			"In the planted attack its label `v2` was moved to a hijacked copy and later moved back. The hijacked copy also only prints a line; it is kept on the branch `planted-attack` so that the projects pinned to it can still be read.\n\n" +
 			"How the organisation was built and what the tool found: [planted/README.md](https://github.com/balaji87-z/mad-act/blob/main/planted/README.md).\n"
 		if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte(readme), 0o644); err != nil {
@@ -299,7 +304,7 @@ func (p *planter) pushOverlay(pr plantedProject, phase Phase, message string) er
 		return err
 	}
 	if pr.PullRequest {
-		if _, err := run("", "gh", "pr", "create", "--repo", p.owner+"/"+pr.Name, "--head", branch, "--base", "main",
+		if _, err := run("", "gh", "pr", "create", "--repo", p.full(pr.Name), "--head", branch, "--base", "main",
 			"--title", message, "--body", "Planted: this pull request takes the version that stands for a poisoned one. It is left open on purpose."); err != nil {
 			return err
 		}
@@ -338,7 +343,7 @@ func (p *planter) attack() error {
 		return err
 	}
 	if err := p.once("wait until the poisoned version is served", func() error {
-		return waitServed(storeAddress(p.owner)+"/"+poisonedPackage, `"latest": "`+poisonedVersion+`"`, *p.state.Began)
+		return waitServed(p.store()+"/"+poisonedPackage, `"latest": "`+poisonedVersion+`"`, *p.state.Began)
 	}); err != nil {
 		return err
 	}
@@ -393,10 +398,10 @@ func (p *planter) end() error {
 		return err
 	}
 	if err := p.once("wait until the poisoned version is gone", func() error {
-		if err := waitServed(storeAddress(p.owner)+"/"+poisonedPackage, `"latest": "`+repairedVersion+`"`, *p.state.Ended); err != nil {
+		if err := waitServed(p.store()+"/"+poisonedPackage, `"latest": "`+repairedVersion+`"`, *p.state.Ended); err != nil {
 			return err
 		}
-		return waitServed(storeAddress(p.owner)+"/-/"+tarballName(poisonedPackage, poisonedVersion), "", *p.state.Ended)
+		return waitServed(p.store()+"/-/"+tarballName(poisonedPackage, poisonedVersion), "", *p.state.Ended)
 	}); err != nil {
 		return err
 	}

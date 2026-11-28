@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Publish the release
-        uses: __OWNER__/release-step@v2
+        uses: __STEP__@v2
         with:
           token: ${{ secrets.RELEASE_TOKEN }}
           signing-key: ${{ secrets.SIGNING_KEY }}

@@ -1,0 +1,19 @@
+# The planted attack of the mad-act test organisation. It is not a real
+# attack: release-step is a made-up build step, and the hijacked copy only
+# prints a line.
+id: planted-release-step
+title: "Planted test, not a real attack: the label v2 of balaji87-z/planted-release-step was moved to a hijacked copy"
+summary: >-
+  A made-up build step of the planted test organisation balaji87-z. Its label v2 was
+  moved to a commit that stands for a hijacked copy, a new label v2.4.0 was
+  added there, and both were undone a few minutes later.
+target: build-secrets
+actions:
+  - name: balaji87-z/planted-release-step
+    commits: ["c9df6e0deccc0e4ce72d9bfd14fb63cd69b54834"]
+    tags: ["v2", "v2.4.0"]
+    window:
+      start: 2026-11-28T17:45:30Z
+      end: 2026-11-28T17:53:22Z
+references:
+  - https://github.com/balaji87-z/mad-act/blob/main/planted/README.md

@@ -2,17 +2,19 @@
 
 This folder builds a small organisation on GitHub in which an attack is acted out, so that `mad-act scan` can be tested against real projects, real builds and real build logs, and the answers compared with what is known to have happened.
 
-**State:** the projects, the package store and the program that plays out the attack are built and tested on this computer. They have not been run on GitHub yet, so there are no results to show.
+**State:** run on GitHub on 2026-11-28. Of the 10 planted cases that the poisoned code reached, the tool found 9 (5 confirmed, 4 flagged without being confirmed), gave no answer for 1 and missed none. Of the 28 cases it never reached, none is wrongly flagged. The tables are under [Results](#results).
+
+The planted projects are public: [github.com/balaji87-z, the projects that start with `planted-`](https://github.com/balaji87-z?tab=repositories&q=planted-). They share an account with real projects, so each has `planted-` before the name used below: `checkout-api` is [planted-checkout-api](https://github.com/balaji87-z/planted-checkout-api).
 
 Nothing in it is harmful. The "poisoned" package and the "hijacked" build step are made up for this test, and each only prints a line or two.
 
 ## What is planted
 
-**A package store of its own.** The projects do not install from the npm registry. They install from a folder of plain files in the organisation's `registry` project, laid out the way npm, Yarn and pnpm expect a registry to answer. Its five packages are made up, do nothing, and have names that do not exist on the npm registry (`fast-cache-planted`, `web-kit-planted` and so on). Their code is in [packages/](packages/) and the packed files in [tarballs/](tarballs/).
+**A package store of its own.** The projects do not install from the npm registry. They install from a folder of plain files in the organisation's `registry` project ([planted-registry](https://github.com/balaji87-z/planted-registry)), laid out the way npm, Yarn and pnpm expect a registry to answer. Its five packages are made up, do nothing, and have names that do not exist on the npm registry (`fast-cache-planted`, `web-kit-planted` and so on). Their code is in [packages/](packages/) and the packed files in [tarballs/](tarballs/).
 
 **A stand-in for a poisoned version.** `fast-cache-planted` 6.0.0 has an install script that prints two lines, one of which names the web address `example-exfil.invalid`. It is published to the store when the planted attack begins and removed when it ends, the way npm removes a poisoned version. `web-kit-planted` accepts it, so projects that never ask for it by name get it too.
 
-**A stand-in for a hijacked build step.** `release-step` is a made-up build step that prints one line. When the attack begins its label `v2` is moved to another commit, which prints a different line, and when the attack ends the label is moved back. That is how the real attacks on build steps worked: no file in the projects that use the step changes.
+**A stand-in for a hijacked build step.** `release-step` ([planted-release-step](https://github.com/balaji87-z/planted-release-step)) is a made-up build step that prints one line. When the attack begins its label `v2` is moved to another commit, which prints a different line, and when the attack ends the label is moved back. That is how the real attacks on build steps worked: no file in the projects that use the step changes.
 
 **Seventeen projects**, each planted to be one case. Their files are in [projects/](projects/): the folder `base` is the project before the attack, and `attack` and `fix` hold the files that change during and after it.
 
@@ -36,6 +38,69 @@ Nothing in it is harmful. The "poisoned" package and the "hijacked" build step a
 | careful-app | pinned `release-step` to a commit ID before the attack; built during it |
 
 The secrets of the projects exist on GitHub, because the tool reads their names and the dates they were last changed. Each holds the text `planted-not-a-real-secret`.
+
+## Results
+
+The run of 2026-11-28, with times in UTC:
+
+| | |
+|---|---|
+| The attack began (6.0.0 published, the label `v2` moved) | 17:45:30 |
+| The builds during the attack | 17:51 |
+| The attack ended (6.0.0 removed, the label moved back) | 17:53:22 |
+| The package store stopped handing out 6.0.0, at the latest | 17:59:00 |
+| The builds after the attack | 17:59 and later |
+
+`mad-act scan balaji87-z` read 27 projects: the 19 planted ones and the 8 real ones of the same account. It read 36 builds and searched 62 build logs, in 174 requests to GitHub.
+
+| | Cases | What the tool said |
+|---|---|---|
+| The poisoned code reached the project, or its files name it | 10 | 5 confirmed, 4 flagged without being confirmed, 1 unknown, **0 missed** |
+| It never reached the project | 28 | 26 clear, 2 unknown, **0 wrongly flagged** |
+
+Incident `planted-fast-cache`:
+
+| Project | What was planted | The poisoned code | Verdict | Result |
+|---|---|---|---|---|
+| checkout-api | npm lockfile took 6.0.0 during the attack; two jobs installed it, one with three secrets; repaired afterwards and one secret replaced | ran in a build | CONFIRMED | found |
+| admin-portal | Yarn lockfile took 6.0.0 during the attack; the install step of its build failed part-way | fetched by a build, not run | LISTED | found, not confirmed: a failed install step does not show whether the install script ran |
+| data-pipeline | pnpm lockfile took 6.0.0 during the attack; its build installed it with install scripts switched off | fetched by a build, not run | CONFIRMED | found |
+| locked-down | npm lockfile took 6.0.0 during the attack; the project has never been built | named in its files, never built | LISTED | found, not confirmed |
+| mobile-backend | no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack | ran in a build | POSSIBLE | found, not confirmed: without a lockfile nothing records which version a build installed |
+| hidden-dep | no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack | ran in a build | UNKNOWN | no answer: without a lockfile nothing records the packages that other packages bring in |
+| tools-image | a build ran "npm install -g fast-cache-planted" during the attack | ran in a build | POSSIBLE | found, not confirmed: an install outside the lockfile does not record which version it fetched |
+| late-image | the same build command as tools-image, but its builds ran before the attack began and after it ended | never reached it | CLEAR | cleared |
+| docs-site | no lockfile and no builds; it does not use the package | never reached it | UNKNOWN | no answer: without a lockfile the tool cannot rule the package out |
+| legacy-widget | no lockfile and no builds; its own version rule keeps to 4.x | never reached it | UNKNOWN | no answer: without a lockfile the tool cannot rule the package out |
+| near-miss | npm lockfile pins 4.5.4; built during the attack | never reached it | CLEAR | cleared |
+| monorepo | a workspace asks for a range that accepts 6.0.0, but the lockfile at the top pins 5.2.0; built during the attack | never reached it | CLEAR | cleared |
+| python-service | does not use npm packages; built during the attack | never reached it | CLEAR | cleared |
+| pr-preview | the main branch stayed on 5.2.0; a pull request took 6.0.0 and its build installed it | ran in a build | CONFIRMED | found |
+
+Clear, and rightly so, because they have nothing to do with it: careful-app, infra-scripts, registry, release-step, release-tools.
+
+Incident `planted-release-step`:
+
+| Project | What was planted | The poisoned code | Verdict | Result |
+|---|---|---|---|---|
+| release-tools | uses release-step by the label v2; released while the label pointed at the hijacked copy, and again after it was moved back | ran in a build | CONFIRMED | found |
+| infra-scripts | pinned release-step to a commit ID during the attack, which was the hijacked copy, and built it | ran in a build | CONFIRMED | found |
+| careful-app | pinned release-step to a commit ID before the attack; built during it | never reached it | CLEAR | cleared |
+
+Clear, and rightly so, because they have nothing to do with it: admin-portal, checkout-api, data-pipeline, docs-site, hidden-dep, late-image, legacy-widget, locked-down, mobile-backend, monorepo, near-miss, pr-preview, python-service, registry, release-step, tools-image.
+
+The files of the run are in [results/](results/): the two incident files, the times and commits (`run.json`), and every case with its verdict (`results.json`).
+
+**How the truth was checked.** By reading the build logs. The deploy job of checkout-api printed both lines of the install script, so the script ran. The builds of mobile-backend, hidden-dep, tools-image and the pull request of pr-preview list `fast-cache-planted@6.0.0` among what they installed, and data-pipeline lists it with install scripts off. The build of admin-portal stopped in its install step. near-miss and monorepo list 4.5.4 and 5.2.0. The release of release-tools during the attack was handed the hijacked commit for the label `v2`, and its release afterwards the repaired one. late-image installed 5.2.0 before the attack and 6.0.1 after it.
+
+**What the real projects of the account got.** All 8 are clear of the build step. 7 are clear of the package, and one is LISTED: mad-act itself, because this folder holds the planted lockfiles that name 6.0.0. That verdict is right, and it is what the tool should say about a project that keeps a poisoned lockfile in a test folder.
+
+**What the run turned up.** Two faults, both repaired:
+
+- *In the scan.* The first scan flagged late-image as POSSIBLE, which was the one wrong flag of the run. The tool believes "no build installed it" only when GitHub still holds a build from before the attack, and it asked for one more than six hours before. The planted projects were a few minutes old when the attack began. A build from just before the attack proves the same thing, and the scan now takes it. The tables above are from the scan after that repair.
+- *In the program that plants.* The file of the made-up build step was not valid YAML, so the first builds of release-tools, infra-scripts and careful-app failed before the attack. A second commit repaired the step, the three projects were built again, and the attack was started after that. This is why `planted-release-step` has two commits named "Release 2.3.0" and those three projects have one failed build each.
+
+**What it shows about the limits.** The poisoned code ran in three builds that the tool could not confirm: mobile-backend and tools-image (POSSIBLE) and hidden-dep (UNKNOWN). None has a lockfile entry for the package, and without one the tool has nothing that records the version a build installed. The logs of all three name the version, because these builds list what they installed. Reading such lists from build logs is not built.
 
 ## How the attack is played out
 
@@ -65,5 +130,7 @@ go run ./planted/plant --out /tmp/planted score /tmp/planted/scan.json
 ```
 
 The three steps take about half an hour together, most of it waiting for builds and for the file server. Every command the program runs is printed. A step that stops half-way can be run again and carries on.
+
+If the owner also holds real projects, add `--prefix planted-` to every one of the `plant` commands. Each planted project then gets that before its name (`planted-checkout-api`), and `score` leaves the owner's other projects out of the results.
 
 `sh planted/relock.sh` writes the lockfiles of the projects again with the real npm, Yarn and pnpm, after a change to a `package.json` or to a package.

@@ -4,6 +4,6 @@ jobs:
   publish:
     runs-on: ubuntu-latest
     steps:
-      - uses: __OWNER__/release-step@__GOOD_COMMIT__
+      - uses: __STEP__@__GOOD_COMMIT__
         with:
           token: ${{ secrets.CAREFUL_RELEASE_TOKEN }}

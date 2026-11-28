@@ -1,0 +1,381 @@
+{
+  "tally": {
+    "cases_the_poisoned_code_reached": 10,
+    "found_and_confirmed": 5,
+    "found_but_not_confirmed": 4,
+    "reached_but_unknown": 1,
+    "missed": 0,
+    "cases_it_never_reached": 28,
+    "cleared": 26,
+    "clean_but_unknown": 2,
+    "wrongly_flagged": 0,
+    "verdicts_not_as_designed": 0
+  },
+  "cases": [
+    {
+      "project": "checkout-api",
+      "incident": "planted-fast-cache",
+      "truth": "ran",
+      "planted": "npm lockfile took 6.0.0 during the attack; two jobs installed it, one with three secrets; repaired afterwards and one secret replaced",
+      "designed_verdict": "CONFIRMED",
+      "verdict": "CONFIRMED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "checkout-api",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "admin-portal",
+      "incident": "planted-fast-cache",
+      "truth": "downloaded",
+      "planted": "Yarn lockfile took 6.0.0 during the attack; the install step of its build failed part-way",
+      "designed_verdict": "LISTED",
+      "verdict": "LISTED",
+      "outcome": "found",
+      "as_designed": true,
+      "limit": "a failed install step does not show whether the install script ran"
+    },
+    {
+      "project": "admin-portal",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "data-pipeline",
+      "incident": "planted-fast-cache",
+      "truth": "downloaded",
+      "planted": "pnpm lockfile took 6.0.0 during the attack; its build installed it with install scripts switched off",
+      "designed_verdict": "CONFIRMED",
+      "verdict": "CONFIRMED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "data-pipeline",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "locked-down",
+      "incident": "planted-fast-cache",
+      "truth": "named",
+      "planted": "npm lockfile took 6.0.0 during the attack; the project has never been built",
+      "designed_verdict": "LISTED",
+      "verdict": "LISTED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "locked-down",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "mobile-backend",
+      "incident": "planted-fast-cache",
+      "truth": "ran",
+      "planted": "no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack",
+      "designed_verdict": "POSSIBLE",
+      "verdict": "POSSIBLE",
+      "outcome": "found",
+      "as_designed": true,
+      "limit": "without a lockfile nothing records which version a build installed"
+    },
+    {
+      "project": "mobile-backend",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "hidden-dep",
+      "incident": "planted-fast-cache",
+      "truth": "ran",
+      "planted": "no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack",
+      "designed_verdict": "UNKNOWN",
+      "verdict": "UNKNOWN",
+      "outcome": "no answer",
+      "as_designed": true,
+      "limit": "without a lockfile nothing records the packages that other packages bring in"
+    },
+    {
+      "project": "hidden-dep",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "tools-image",
+      "incident": "planted-fast-cache",
+      "truth": "ran",
+      "planted": "a build ran \"npm install -g fast-cache-planted\" during the attack",
+      "designed_verdict": "POSSIBLE",
+      "verdict": "POSSIBLE",
+      "outcome": "found",
+      "as_designed": true,
+      "limit": "an install outside the lockfile does not record which version it fetched"
+    },
+    {
+      "project": "tools-image",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "late-image",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "the same build command as tools-image, but its builds ran before the attack began and after it ended",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "late-image",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "docs-site",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "no lockfile and no builds; it does not use the package",
+      "designed_verdict": "UNKNOWN",
+      "verdict": "UNKNOWN",
+      "outcome": "no answer",
+      "as_designed": true,
+      "limit": "without a lockfile the tool cannot rule the package out"
+    },
+    {
+      "project": "docs-site",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "legacy-widget",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "no lockfile and no builds; its own version rule keeps to 4.x",
+      "designed_verdict": "UNKNOWN",
+      "verdict": "UNKNOWN",
+      "outcome": "no answer",
+      "as_designed": true,
+      "limit": "without a lockfile the tool cannot rule the package out"
+    },
+    {
+      "project": "legacy-widget",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "near-miss",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "npm lockfile pins 4.5.4; built during the attack",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "near-miss",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "monorepo",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "a workspace asks for a range that accepts 6.0.0, but the lockfile at the top pins 5.2.0; built during the attack",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "monorepo",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "python-service",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "planted": "does not use npm packages; built during the attack",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "python-service",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "pr-preview",
+      "incident": "planted-fast-cache",
+      "truth": "ran",
+      "planted": "the main branch stayed on 5.2.0; a pull request took 6.0.0 and its build installed it",
+      "designed_verdict": "CONFIRMED",
+      "verdict": "CONFIRMED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "pr-preview",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "release-tools",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "release-tools",
+      "incident": "planted-release-step",
+      "truth": "ran",
+      "planted": "uses release-step by the label v2; released while the label pointed at the hijacked copy, and again after it was moved back",
+      "designed_verdict": "CONFIRMED",
+      "verdict": "CONFIRMED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "infra-scripts",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "infra-scripts",
+      "incident": "planted-release-step",
+      "truth": "ran",
+      "planted": "pinned release-step to a commit ID during the attack, which was the hijacked copy, and built it",
+      "designed_verdict": "CONFIRMED",
+      "verdict": "CONFIRMED",
+      "outcome": "found",
+      "as_designed": true
+    },
+    {
+      "project": "careful-app",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "careful-app",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "planted": "pinned release-step to a commit ID before the attack; built during it",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "registry",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "registry",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "release-step",
+      "incident": "planted-fast-cache",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    },
+    {
+      "project": "release-step",
+      "incident": "planted-release-step",
+      "truth": "untouched",
+      "designed_verdict": "CLEAR",
+      "verdict": "CLEAR",
+      "outcome": "cleared",
+      "as_designed": true
+    }
+  ]
+}

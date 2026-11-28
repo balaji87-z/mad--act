@@ -24,7 +24,8 @@ Usage, from the top of the mad-act repository:
                                                  label of the build step, and let the projects update
   go run ./planted/plant --owner NAME end        remove it, move the label back, repair some projects
   go run ./planted/plant --owner NAME incidents  write the two incident files of this run
-  go run ./planted/plant score scan.json         compare a "mad-act scan --json" report with what was planted
+  go run ./planted/plant [--prefix P] score scan.json
+                                                 compare a "mad-act scan --json" report with what was planted
 
 NAME is a GitHub organisation or user that you may create projects in. It
 gets 19 public projects. The steps use the "gh" and "git" programs, signed
@@ -33,6 +34,9 @@ can be run again: it carries on from where it stopped.
 
 Options:
   --owner name     the organisation or user to plant in
+  --prefix text    put this before the name of every project, such as
+                   "planted-", when the owner also holds real projects;
+                   give it to every step, and to "score"
   --work folder    where the run keeps its local copies and its record
                    (default: .planted)
   --out folder     where "incidents" and "score" write (default:
@@ -49,6 +53,7 @@ func runPlant(args []string) int {
 	fs := flag.NewFlagSet("plant", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
 	owner := fs.String("owner", "", "")
+	prefix := fs.String("prefix", "", "")
 	work := fs.String("work", ".planted", "")
 	out := fs.String("out", filepath.Join("planted", "results"), "")
 	if err := fs.Parse(args); err != nil {
@@ -86,7 +91,7 @@ func runPlant(args []string) int {
 		if err != nil {
 			return fail(err)
 		}
-		rows, err := score(data)
+		rows, err := score(data, *prefix)
 		if err != nil {
 			return fail(err)
 		}
@@ -111,7 +116,7 @@ func runPlant(args []string) int {
 		fmt.Fprintln(os.Stderr, "plant: --owner is needed: the GitHub organisation or user to plant in")
 		return 2
 	}
-	p := &planter{hub: hub{owner: *owner, work: *work}, source: "planted"}
+	p := &planter{hub: hub{owner: *owner, prefix: *prefix, work: *work}, source: "planted"}
 	if err := p.load(); err != nil {
 		return fail(err)
 	}

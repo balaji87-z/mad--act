@@ -398,11 +398,22 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 	}
 	rec := &check.Records{}
 	if fromFiles >= check.Possible || len(runs) > 0 {
-		n, err := r.runsBefore(ctx, from)
-		if err != nil {
-			return r.unreadable(err)
+		// Any build from before the attack began shows that the list has
+		// no gap at its start, also one from the hours just before it,
+		// which are among the builds read above.
+		for _, run := range runs {
+			if run.Created.Before(start) {
+				rec.Complete = true
+				break
+			}
 		}
-		rec.Complete = n > 0
+		if !rec.Complete {
+			n, err := r.runsBefore(ctx, from)
+			if err != nil {
+				return r.unreadable(err)
+			}
+			rec.Complete = n > 0
+		}
 	}
 
 	var wanted []logOf

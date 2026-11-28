@@ -27,6 +27,7 @@ func incidentFiles(s *State) (map[string]string, error) {
 	if s.Began == nil || s.Ended == nil || s.BadCommit == "" {
 		return nil, errors.New("the planted attack has not begun and ended yet")
 	}
+	step := s.Owner + "/" + s.Prefix + stepRepo
 	files := map[string]string{
 		packageIncident + ".yaml": fmt.Sprintf(`# The planted attack of the mad-act test organisation. It is not a real
 # attack: fast-cache-planted is a made-up package in a made-up package store,
@@ -56,14 +57,14 @@ references:
 # attack: release-step is a made-up build step, and the hijacked copy only
 # prints a line.
 id: %s
-title: "Planted test, not a real attack: the label v2 of %s/release-step was moved to a hijacked copy"
+title: "Planted test, not a real attack: the label v2 of %s was moved to a hijacked copy"
 summary: >-
   A made-up build step of the planted test organisation %s. Its label v2 was
   moved to a commit that stands for a hijacked copy, a new label v2.4.0 was
   added there, and both were undone a few minutes later.
 target: build-secrets
 actions:
-  - name: %s/%s
+  - name: %s
     commits: ["%s"]
     tags: ["v2", "v2.4.0"]
     window:
@@ -71,7 +72,7 @@ actions:
       end: %s
 references:
   - %s
-`, stepIncident, s.Owner, s.Owner, s.Owner, stepRepo, s.BadCommit, stamp(*s.Began), stamp(*s.Ended), source),
+`, stepIncident, step, s.Owner, step, s.BadCommit, stamp(*s.Began), stamp(*s.Ended), source),
 	}
 	for name, text := range files {
 		if _, err := incident.Parse([]byte(text)); err != nil {

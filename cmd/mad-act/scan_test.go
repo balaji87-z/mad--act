@@ -720,6 +720,25 @@ func TestScanBuildOnACommitThatIsGone(t *testing.T) {
 	}
 }
 
+// A build from a few minutes before the attack began shows, as well as an
+// older one does, that GitHub's list of builds has no gap at its start. The
+// planted organisation on GitHub was set up minutes before its attack, and
+// a project whose builds had all run outside the attack was flagged.
+func TestScanBuildJustBeforeTheAttack(t *testing.T) {
+	g := newFakeGitHub(t)
+	r := g.repo("tools-image")
+	for i := range r.runs {
+		if r.runs[i].id == 1501 {
+			r.runs[i].created = "2026-01-12T09:30:00Z"
+		}
+	}
+	verdicts, got := g.verdicts(t, 0, "acme/tools-image")
+	if verdicts["2026-fast-cache"]["tools-image"] != "CLEAR" {
+		t.Errorf("tools-image is %s:\n%s", verdicts["2026-fast-cache"]["tools-image"],
+			strings.Join(got.result(t, "2026-fast-cache", "tools-image").Notes, "\n"))
+	}
+}
+
 // What GitHub refuses is named in the report, and never passed over as if
 // it had been read.
 func TestScanSaysWhatItCouldNotRead(t *testing.T) {

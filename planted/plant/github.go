@@ -45,20 +45,26 @@ func git(dir string, args ...string) (string, error) {
 
 type hub struct {
 	owner string
-	work  string
+	// prefix is put before the name of every project on GitHub, so that
+	// the planted projects can be told from an owner's real ones.
+	prefix string
+	work   string
 }
 
 func (h hub) clone(repo string) string { return filepath.Join(h.work, "repos", repo) }
 
+// full is the name of a planted project on GitHub: owner/project.
+func (h hub) full(repo string) string { return h.owner + "/" + h.prefix + repo }
+
 func (h hub) exists(repo string) bool {
-	_, err := run("", "gh", "api", "repos/"+h.owner+"/"+repo, "--silent")
+	_, err := run("", "gh", "api", "repos/"+h.full(repo), "--silent")
 	return err == nil
 }
 
 // create makes an empty public project and a local folder to push it from.
 func (h hub) create(repo, description string) error {
 	if !h.exists(repo) {
-		if _, err := run("", "gh", "repo", "create", h.owner+"/"+repo, "--public", "--description", description, "--disable-wiki"); err != nil {
+		if _, err := run("", "gh", "repo", "create", h.full(repo), "--public", "--description", description, "--disable-wiki"); err != nil {
 			return err
 		}
 	}
@@ -72,7 +78,7 @@ func (h hub) create(repo, description string) error {
 	if _, err := git(dir, "init", "-q", "-b", "main"); err != nil {
 		return err
 	}
-	_, err := git(dir, "remote", "add", "origin", "https://github.com/"+h.owner+"/"+repo+".git")
+	_, err := git(dir, "remote", "add", "origin", "https://github.com/"+h.full(repo)+".git")
 	return err
 }
 
@@ -100,7 +106,7 @@ func (h hub) push(repo string, refs ...string) error {
 }
 
 func (h hub) setSecret(repo, name, value string) error {
-	_, err := run("", "gh", "secret", "set", name, "--repo", h.owner+"/"+repo, "--body", value)
+	_, err := run("", "gh", "secret", "set", name, "--repo", h.full(repo), "--body", value)
 	return err
 }
 
@@ -109,7 +115,7 @@ func (h hub) setSecret(repo, name, value string) error {
 func (h hub) dispatch(repo, workflow string) error {
 	var err error
 	for try := 0; try < 8; try++ {
-		if _, err = run("", "gh", "workflow", "run", workflow, "--repo", h.owner+"/"+repo, "--ref", "main"); err == nil {
+		if _, err = run("", "gh", "workflow", "run", workflow, "--repo", h.full(repo), "--ref", "main"); err == nil {
 			return nil
 		}
 		time.Sleep(10 * time.Second)
@@ -129,7 +135,7 @@ type buildRun struct {
 }
 
 func (h hub) runs(repo string) ([]buildRun, error) {
-	out, err := run("", "gh", "api", "repos/"+h.owner+"/"+repo+"/actions/runs?per_page=100")
+	out, err := run("", "gh", "api", "repos/"+h.full(repo)+"/actions/runs?per_page=100")
 	if err != nil {
 		return nil, err
 	}
