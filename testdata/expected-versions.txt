@@ -1,0 +1,69 @@
+Checked the versions that 17 projects use on 2026-05-04 against 2 known incidents.
+Projects: 5 with a poisoned version, 1 with a version that is too fresh, 3 with versions that
+are not recorded, 8 fine.
+
+POISONED means a known incident names the version. TOO FRESH means it was released less than 7
+days before that date, so nobody has had time to notice a problem with it.
+
+------------------------------------------------------------------------
+admin-portal
+  POISONED   fast-cache 6.0.0  named in incident 2026-fast-cache
+  TOO FRESH  tiny-queue 2.4.0  released 2 days ago
+  FINE       1 other build step
+
+checkout-api
+  POISONED   fast-cache 6.0.0  named in incident 2026-fast-cache
+  TOO FRESH  tiny-queue 2.4.0  released 2 days ago
+  FINE       1 other package, 1 build step
+
+data-pipeline
+  POISONED   fast-cache 6.0.0  named in incident 2026-fast-cache
+  FINE       1 other package, 1 build step
+
+infra-scripts
+  POISONED   acme/release-step@111111111111  pinned to the bad commit of incident
+                                             2026-release-step (.github/workflows/release.yml)
+
+locked-down
+  POISONED   fast-cache 6.0.0  named in incident 2026-fast-cache
+  FINE       1 other build step
+
+quick-shop
+  TOO FRESH  date-bits 1.0.0   released 4 days ago; this project took it 6 hours after its
+                               release
+  TOO FRESH  tiny-queue 2.4.0  released 2 days ago; this project took it 3 hours after its
+                               release
+  FINE       2 other packages
+
+FINE       8 other projects: 5 packages, 6 build steps. Use --all to list them.
+
+------------------------------------------------------------------------
+How soon after release each project updates to new versions (git history, the last 365 days)
+
+  quick-shop  3 updates: half to a version 3 hours old or less, 2 to a version less than 7 days
+              old
+              quickest: tiny-queue 2.3.0, 3 hours after its release
+  slow-shop   2 updates: half to a version 7 months old or less, none to a version less than 7
+              days old
+              quickest: web-kit 2.3.0, 7 months after its release
+  new-shop    no updates in that time
+
+  An update is a lockfile moving a package it already had to another version. Packages that are
+  new to a lockfile are not counted.
+
+What this check did not cover
+  - Attacks nobody has reported yet. FINE means that no known incident names the version and
+    that it is past the waiting period, not that it is proven safe.
+  - Attacks reported since this copy of the tool was built. "mad-act feed" picks those up from
+    the public OSV list and saves them for this check; it has not been run here.
+  - The versions installed by 3 projects with no lockfile the tool can read. Nothing records
+    them: docs-site, legacy-widget, mobile-backend.
+  - 1 package version that the registry has no release time for (private packages, or packages
+    installed from somewhere else): @acme/design-kit 3.1.0.
+  - How new the code behind each build step is. 10 of the 12 build steps are named by a label,
+    which can be moved to other code at any time; a commit ID cannot.
+  - When each version was taken, for 6 projects whose git history was not read (not a git
+    checkout, or history was switched off): admin-portal, checkout-api, data-pipeline,
+    locked-down, monorepo, near-miss.
+  - Packages fetched outside the lockfile (npx, npm install -g, Dockerfiles), developer laptops,
+    and build systems other than GitHub Actions.

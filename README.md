@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk today, and picks up new incidents from the public [OSV](https://osv.dev) list by itself. The scan of a whole GitHub organisation, with build records, is not built yet. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk today, picks up new incidents from the public [OSV](https://osv.dev) list by itself, and labels every version in use as poisoned, too fresh or fine. The scan of a whole GitHub organisation, with build records, is not built yet. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -15,8 +15,9 @@ Give it a folder of projects and it compares each one with a list of known attac
 - looks for hijacked build steps, by commit ID and by label
 - lists the secrets to replace, the ones that matter most first
 - says, for each project that was exposed, what would keep the next attack out
+- labels every version in use as poisoned, too fresh or fine, and shows how soon after release each project updates
 
-It never sees secret values. `mad-act check` does not use the network; `mad-act feed` does, and what it sends is described [below](#pick-up-new-incidents-by-itself).
+It never sees secret values. `mad-act check` does not use the network. `mad-act feed` and `mad-act versions` do, and what each sends is described below ([feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe)).
 
 ## Try it
 
@@ -27,6 +28,7 @@ go build -o mad-act ./cmd/mad-act
 
 ./mad-act check ~/code            # every project in a folder
 ./mad-act check .                 # one project
+./mad-act versions ~/code         # is every version in use safe?
 ./mad-act incidents               # the attacks the tool knows
 ```
 
@@ -126,6 +128,60 @@ Inside one repository, as a GitHub Actions workflow that fails while the reposit
 
 A run that cannot reach OSV, or cannot read one of the records, exits with status 2 and reports nothing. It does not report a clean result for a check that did not happen.
 
+## Is every version we use safe?
+
+`mad-act check` asks about one attack at a time. `mad-act versions` asks about everything the projects use today: each package version in a lockfile, and each build step in a workflow, gets one of three labels.
+
+| Label | Meaning |
+|---|---|
+| POISONED | A known incident names the version. |
+| TOO FRESH | The version was released less than 7 days ago, so nobody has had time to notice a problem with it. Poisoned versions are usually found and removed within hours or days, and a project that waits never installs them. |
+| FINE | Neither of the above. It does not mean the version is proven safe. |
+
+```
+./mad-act versions ~/code
+```
+
+The report below is from the tests, so every name in it is made up:
+
+```
+checkout-api
+  POISONED   fast-cache 6.0.0  named in incident 2026-fast-cache
+  TOO FRESH  tiny-queue 2.4.0  released 2 days ago
+  FINE       1 other package, 1 build step
+
+quick-shop
+  TOO FRESH  date-bits 1.0.0   released 4 days ago; this project took it 6 hours after its
+                               release
+  TOO FRESH  tiny-queue 2.4.0  released 2 days ago; this project took it 3 hours after its
+                               release
+  FINE       2 other packages
+
+FINE       8 other projects: 6 packages, 6 build steps. Use --all to list them.
+
+How soon after release each project updates to new versions (git history, the last 365 days)
+
+  quick-shop  3 updates: half to a version 3 hours old or less, 2 to a version less than 7 days
+              old
+              quickest: tiny-queue 2.3.0, 3 hours after its release
+  slow-shop   2 updates: half to a version 7 months old or less, none to a version less than 7
+              days old
+              quickest: web-kit 2.3.0, 7 months after its release
+```
+
+The full report is in [testdata/expected-versions.txt](testdata/expected-versions.txt).
+
+The second part is read from git history: each time a lockfile moved a package it already had to another version, how old was the new version? The projects at the top of that list are the ones to slow down. npm, pnpm and Yarn each have a setting that makes installs wait a few days before taking a new version.
+
+Things to know:
+
+- **Where POISONED comes from.** The incidents built into the tool, plus the ones `mad-act feed` saved the last time it ran. `versions` does not read the feed itself, so run `feed` first; the report says when it has not been run, or not for two days.
+- **What leaves your computer.** The names of your packages are sent to the npm registry, one request each, to ask when their versions were released. No versions, project names or file contents are sent. `--registry-url` points it at a mirror. The answers are kept in the state folder that `feed` uses (`--state`), so a second run asks only about versions it has not seen.
+- **`--days 3`** changes the waiting period. **`--as-of 2026-05-04`** judges the versions as of another day.
+- **Build steps** are labelled POISONED when a workflow pins the bad commit, or uses a label that an attack moved while the attack is still going on. They are never TOO FRESH: how new the code behind a label is cannot be read from the files.
+- **Exit status** is 1 when any version is POISONED or TOO FRESH, and 2 when the registry could not be read, so a failed check never looks like a clean one.
+- **On a build machine**, check out the full history (`fetch-depth: 0` on GitHub Actions). With only the newest commit the labels are the same, but the tool cannot tell when a version was taken. [examples/scheduled-check.yml](examples/scheduled-check.yml) runs `feed` and then `versions` every morning.
+
 ## What it does not check
 
 - **Build records.** LISTED and POSSIBLE mean the files allowed the poisoned version, not that a build installed it.
@@ -159,4 +215,4 @@ The incident files that `mad-act feed` makes from OSV records are in the same fo
 go test ./...
 ```
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. After an intended change to the report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt` and `testdata/expected-feed-report.txt` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-feed-report.txt` and `testdata/expected-versions.txt` before committing.

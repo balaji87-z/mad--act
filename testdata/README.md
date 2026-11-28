@@ -41,3 +41,24 @@ above and this feed.
 | MAL-0000-103 | markdown-thing, every version | a whole package; npm's placeholder version is not a poisoned one | docs-site POSSIBLE |
 | MAL-0000-104 | some-linter 1.0.0 up to 1.2.0 | a run of versions instead of a list | tools-image POSSIBLE, through `npx some-linter` |
 | MAL-0000-105 | web-kit "2.x" | a record with no exact version | not converted, named in the opening lines |
+
+## Versions
+
+`versions/release-times.json` holds made-up release times for the packages
+of the planted organisation, in step with `feed/registry/`. The tests serve
+them from a local server in place of the npm registry.
+`expected-versions.txt` is the safe-version report for the planted
+organisation and three more projects that the test builds as git checkouts,
+because a checkout cannot be kept inside this repository. It is judged as of
+2026-05-04 12:00 UTC, two days after tiny-queue 2.4.0 was released.
+
+| Project | Result | Why |
+|---|---|---|
+| checkout-api, admin-portal | POISONED and TOO FRESH | fast-cache 6.0.0 is named in an incident; tiny-queue 2.4.0 is two days old |
+| data-pipeline, locked-down | POISONED | fast-cache 6.0.0 |
+| infra-scripts | POISONED | a build step pinned to the bad commit |
+| release-tools | FINE | the label v2 was moved back when the attack ended |
+| quick-shop | TOO FRESH | updated tiny-queue three hours after each release; three updates in its history |
+| slow-shop | FINE | two updates, both to versions months old |
+| new-shop | FINE | only the first commit of its lockfile, so no updates; its private package, which the registry does not have, is listed as not judged |
+| docs-site, legacy-widget, mobile-backend | not recorded | no lockfile |

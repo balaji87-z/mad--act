@@ -26,6 +26,10 @@ Usage:
   mad-act check [options] [folder ...]   check projects on this computer
   mad-act feed [options] [folder ...]    the same, and also pick up new
                                          incidents from the public OSV list
+  mad-act versions [options] [folder ...]
+                                         label every version in use as
+                                         poisoned, too fresh or fine (see
+                                         "mad-act versions --help")
   mad-act incidents [options]            list the incidents the tool knows
   mad-act validate file ...              check incident files for mistakes
   mad-act version
@@ -75,6 +79,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheck(args[1:], stdout, stderr)
 	case "feed":
 		return runFeed(args[1:], stdout, stderr)
+	case "versions":
+		return runVersions(args[1:], stdout, stderr)
 	case "incidents":
 		return runIncidents(args[1:], stdout, stderr)
 	case "validate":

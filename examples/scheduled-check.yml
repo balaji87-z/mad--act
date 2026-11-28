@@ -1,9 +1,11 @@
 # Checks one repository every morning for poisoned packages and hijacked
-# build steps, including the ones reported since the day before.
+# build steps, including the ones reported since the day before, and for
+# versions too new to trust yet.
 #
 # To use it, copy this file into .github/workflows/ of the repository to
 # check. The job fails while the repository is LISTED or POSSIBLE for any
-# incident, and GitHub then tells the people who watch its builds.
+# incident, or uses a version that is POISONED or TOO FRESH, and GitHub then
+# tells the people who watch its builds.
 #
 # The job is given no secrets and a read-only token, and it names every build
 # step by a full commit ID.
@@ -29,11 +31,16 @@ jobs:
           go-version: stable
       # Once you have read the code, put a commit ID in place of "latest".
       - run: go install github.com/balaji87-z/mad-act/cmd/mad-act@latest
-      # Keeps the incident files made from the feed, so each run only fetches
-      # the records that are new or have changed.
+      # Keeps the incident files made from the feed and the release times of
+      # package versions, so each run only fetches what is new or has changed.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .mad-act
           key: mad-act-feed-${{ github.run_id }}
           restore-keys: mad-act-feed-
       - run: mad-act feed --state .mad-act .
+      # Labels every version in use, with the incidents the step above saved.
+      # It runs even when that step failed the job. Take it out if a version
+      # less than a week old should not fail the job.
+      - if: ${{ !cancelled() }}
+        run: mad-act versions --state .mad-act .

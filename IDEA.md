@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Two things are built, both working on projects on disk: the check itself (`mad-act check`, the first step of stage 1) and the feed reader with the two report improvements that need nothing else (`mad-act feed`, the first step of stage 2). The GitHub scan, which most of what remains in both stages waits for, is not built (see "Stage 1 in steps" and "Stage 2 in steps"). "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Three things are built, all working on projects on disk: the check itself (`mad-act check`, the first step of stage 1), the feed reader with the two report improvements that need nothing else (`mad-act feed`, the first step of stage 2), and the safe-version check (`mad-act versions`, the second step of stage 2). The GitHub scan, which most of what remains in both stages waits for, is not built (see "Stage 1 in steps" and "Stage 2 in steps"). "Am I affected?" is a working title.
 
 ## Summary
 
@@ -61,7 +61,7 @@ Being on the newest version protects against the first problem and exposes a tea
 For this tool, each version in use gets one of three labels:
 
 - **Poisoned.** The version is named in a known incident. Act now.
-- **Too fresh.** The version was installed within a few days of being published. It is not known to be bad, but this is how projects get hit, because nobody has had time to notice a problem yet.
+- **Too fresh.** The version was published less than 7 days ago. It is not known to be bad, but this is how projects get hit, because nobody has had time to notice a problem yet.
 - **Fine.** Neither of the above.
 
 ## What the tool does
@@ -215,6 +215,8 @@ Not checked: developer laptops, build systems other than GitHub.
     This project usually takes new versions within 1 day.
     ```
 
+    Built on 2026-11-27 as `mad-act versions`. The report it prints differs from this sketch in two places, both explained under "Stage 2 in steps".
+
 16. **Cover the rest of the stack.** Packages are not the only thing that gets poisoned. In the last year attackers also hit the Ruby, PHP and Rust package stores and editor extensions ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). The same check applies to each; only the place the version is recorded differs.
 
 **Remove the guessing**
@@ -255,7 +257,7 @@ What step A gave:
 | Step | What is built | State |
 |---|---|---|
 | A | The feed reader (`mad-act feed`), and a state folder so it can run on a schedule and report only what is new. Secrets ranked by power (8). What would have kept each exposed project out (11). | Built on 2026-11-27 |
-| B | The safe-version check (15): poisoned, too fresh or fine for every version in use. | Next |
+| B | The safe-version check (15), `mad-act versions`: poisoned, too fresh or fine for every version in use, and how soon after release each project updates. | Built on 2026-11-27 |
 | C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | After stage 1 step B |
 
 How the feed reader works:
@@ -304,6 +306,32 @@ What the advice covers (11). Each exposed project gets only the lines that apply
 | A build step is named by a label that was moved | Name it by a full commit ID |
 | The job that installs packages also holds secrets | Keep secrets out of that job |
 | The built-in token is not restricted | Set `permissions:` in the workflow |
+
+How the safe-version check works (step B):
+
+1. It reads every lockfile and workflow file as they are now, and lists each package version and build step in use.
+2. A version that a known incident names is **poisoned**. The known incidents are the built-in ones and the ones the feed reader saved on its last run; this command does not read the feed itself.
+3. For the rest it asks the npm registry when the version was published. Less than 7 days before the check (`--days` changes this) is **too fresh**. Everything else is **fine**.
+4. For a git checkout it reads every past lockfile and notes the first commit that named each version. That gives two things: the line "this project took it 3 hours after its release" beside a too-fresh version, and the pace table at the end of the report.
+5. The publish times are kept in the state folder, next to what the feed saved. A publish time never changes, so a second run only asks about versions it has not seen.
+
+What step B gave, measured on 2026-11-27:
+
+- A real run over the author's own 18 checkouts asked the registry about 166 packages. The first run took 9 seconds and the second, with every answer already kept, under half a second.
+- One project, whose lockfile was first committed that same day, held 43 package versions less than 7 days old out of 147. The newest had been published 20 hours earlier. No incident names any of them; they are the ones to hold back for a few days.
+- Another project, with 654 package versions, had none that were too fresh. Its lockfile made 16 updates in the last 365 days, half of them to a version 4 weeks old or less and 2 to a version less than 7 days old. The quickest took a version 19 hours after its release, which was checked by hand against the registry (published 2026-07-24 21:56 UTC, committed 2026-07-25 17:21 UTC).
+- The tests use made-up publish times served from a local server, and build three small git checkouts to test the history: `testdata/versions`.
+
+Choices made for the safe-version check, and why:
+
+- **Too fresh is judged by the version's age today, not by how fast it was taken.** The first plan was "installed within a few days of being published". By that rule a version taken 3 hours after its release two years ago would be flagged for ever, long after anyone could act on it. So the label only asks whether the version is still inside the waiting period now. How fast the project took versions in the past is in the pace table.
+- **The pace counts updates only.** An update is a lockfile moving a package it already had to another version. The first attempt counted every version that was new to the lockfile, and for the 654-package project it reported "half within 19 months of release", because adding one new package brings in dozens of old ones with it. Counting updates only gave "4 weeks", which matches how that project is kept up to date.
+- **The first commit of a lockfile says nothing about speed.** The versions in it were chosen at some earlier time that git did not record, so they are judged by age only.
+- **A build step is poisoned only while the attack lasts.** A package version number always means the same code. A label such as `v2` meant bad code only until it was moved back, so a workflow that uses `v2` is flagged from the start of the incident's time window to its end, and for ever if the incident file gives no end. A workflow pinned to the bad commit is always flagged.
+- **Build steps are never too fresh.** How new the code behind a label is cannot be read from the project's files. The report counts the build steps that are named by a label and says this was not checked.
+- **A version that has been in the lockfile for the whole waiting period is not looked up.** A lockfile cannot name a version before it is published, so such a version is certainly old enough to be fine. On a project with history, a daily run only has to ask about the versions that changed.
+- **A registry that cannot be reached is not a pass.** The poisoned versions are still reported, since they need no registry, but the run ends with exit status 2.
+- **Shallow checkouts.** A build machine usually fetches only the newest commit, whose date says nothing about when its versions were taken. The tool notices this, judges by age alone, and says how to fetch the full history.
 
 ## Incident file
 
@@ -383,6 +411,7 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 
 - **Programming language: Go.** It builds into one self-contained program, so the tool does not depend on the npm ecosystem it investigates. It uses two outside libraries, one to read YAML and one to compare version rules.
 - **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
+- **The safe-version check is a separate command too.** `mad-act versions` asks a different question from `check` (every version in use today, not one attack), sends package names to the npm registry, and shares the feed's state folder.
 - **The feed is a separate command.** `mad-act check` stays offline and gives the same answer every time. `mad-act feed` is the one that uses the network and keeps state between runs. The other choices made for the feed are under "Stage 2 in steps".
 
 ## Open decisions
