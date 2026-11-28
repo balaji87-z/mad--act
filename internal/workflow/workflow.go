@@ -35,6 +35,9 @@ type Job struct {
 	// Reusable is the workflow this job hands over to, when it has no steps
 	// of its own. The tool does not follow it.
 	Reusable string `json:"reusable,omitempty"`
+	// Environment is the deployment environment the job names, whose
+	// secrets it is handed on top of the repository's.
+	Environment string `json:"environment,omitempty"`
 }
 
 // Token describes the permissions of the token GitHub gives every job.
@@ -60,6 +63,12 @@ type Install struct {
 	// run-once command such as npx.
 	Outside  bool          `json:"outside"`
 	Packages []PackageSpec `json:"packages,omitempty"`
+	// Shown is the name GitHub gives the step in a build record.
+	Shown string `json:"-"`
+	// Dir is the folder of the repository the command runs in: "." for the
+	// top, "" when the tool could not work it out. It can hold expressions,
+	// as in "labs/${{matrix.lab}}".
+	Dir string `json:"dir,omitempty"`
 }
 
 type PackageSpec struct {
@@ -75,6 +84,8 @@ type ActionRef struct {
 	// other code the way a label can.
 	Pinned bool   `json:"pinned"`
 	Step   string `json:"step,omitempty"`
+	// Shown is the name GitHub gives the step in a build record.
+	Shown string `json:"-"`
 }
 
 var (
@@ -103,6 +114,7 @@ func Parse(path string, data []byte) (*File, error) {
 	file := &File{Path: path, Name: scalar(get(root, "name"))}
 	workflowEnv := get(root, "env")
 	workflowPerms := get(root, "permissions")
+	workflowDir := Folder(".", runsIn(root))
 
 	jobs := get(root, "jobs")
 	if jobs == nil || jobs.Kind != yaml.MappingNode {
@@ -132,7 +144,17 @@ func Parse(path string, data []byte) (*File, error) {
 		if uses := scalar(get(node, "uses")); uses != "" {
 			job.Reusable = uses
 		}
+		// "environment: name" or "environment: {name: ..., url: ...}".
+		if env := resolve(get(node, "environment")); env != nil {
+			if job.Environment = scalar(env); env.Kind == yaml.MappingNode {
+				job.Environment = scalar(get(env, "name"))
+			}
+		}
 
+		jobDir := workflowDir
+		if to := runsIn(node); to != "" {
+			jobDir = Folder(".", to)
+		}
 		scriptsOff := envSwitchesScriptsOff(workflowEnv) || envSwitchesScriptsOff(get(node, "env"))
 		steps := get(node, "steps")
 		if steps != nil && steps.Kind == yaml.SequenceNode {
@@ -141,20 +163,27 @@ func Parse(path string, data []byte) (*File, error) {
 				if step.Kind != yaml.MappingNode {
 					continue
 				}
-				label := scalar(get(step, "name"))
+				name := scalar(get(step, "name"))
+				label := name
 				if label == "" {
 					label = fmt.Sprintf("step %d", n+1)
 				}
 				if uses := scalar(get(step, "uses")); uses != "" {
 					if ref, ok := parseUses(uses); ok {
 						ref.Step = label
+						ref.Shown = shownAs(name, uses)
 						job.Actions = append(job.Actions, ref)
 					}
 				}
 				if run := scalar(get(step, "run")); run != "" {
 					off := scriptsOff || envSwitchesScriptsOff(get(step, "env"))
-					for _, install := range FindInstalls(run) {
+					dir := jobDir
+					if to := scalar(get(step, "working-directory")); to != "" {
+						dir = Folder(".", to)
+					}
+					for _, install := range FindInstalls(run, dir) {
 						install.Step = label
+						install.Shown = shownAs(name, run)
 						install.ScriptsOff = install.ScriptsOff || off
 						job.Installs = append(job.Installs, install)
 					}
@@ -172,6 +201,68 @@ func (j Job) Label() string {
 		return fmt.Sprintf("%s (%s)", j.ID, j.Name)
 	}
 	return j.ID
+}
+
+// runsIn returns the folder that "defaults: run: working-directory" sets
+// for a workflow or a job, or "".
+func runsIn(node *yaml.Node) string {
+	return scalar(get(get(get(node, "defaults"), "run"), "working-directory"))
+}
+
+// shownAs is the name GitHub gives a step in a build record: the step's own
+// name, or "Run" and the first line of what it runs.
+func shownAs(name, runs string) string {
+	if name != "" {
+		return name
+	}
+	first, _, _ := strings.Cut(strings.TrimSpace(runs), "\n")
+	return "Run " + strings.TrimSpace(first)
+}
+
+// Shows reports whether a job in a build record, under the name GitHub
+// shows for it, is a run of this job. GitHub shows the job's name, or its ID
+// when it has none, and adds the matrix values or the name of a job in a
+// reusable workflow after it: "test (20, ubuntu)", "release / publish".
+func (j Job) Shows(shown string) bool {
+	written := j.Name
+	if written == "" {
+		written = j.ID
+	}
+	if SameName(written, shown) {
+		return true
+	}
+	for _, mark := range []string{" (", " / "} {
+		for at := 0; ; {
+			i := strings.Index(shown[at:], mark)
+			if i < 0 {
+				break
+			}
+			at += i
+			if SameName(written, shown[:at]) {
+				return true
+			}
+			at += len(mark)
+		}
+	}
+	return false
+}
+
+var expression = regexp.MustCompile(`\$\{\{.*?\}\}`)
+
+// SameName reports whether a name as GitHub shows it in a build record can
+// come from a name as a workflow file writes it. A written name may hold
+// expressions such as "${{ matrix.node }}", which stand for any text.
+func SameName(written, shown string) bool {
+	written, shown = strings.TrimSpace(written), strings.TrimSpace(shown)
+	if !strings.Contains(written, "${{") {
+		return written == shown
+	}
+	parts := expression.Split(written, -1)
+	for i, part := range parts {
+		parts[i] = regexp.QuoteMeta(part)
+	}
+	pattern, err := regexp.Compile("^" + strings.Join(parts, ".*") + "$")
+	return err == nil && pattern.MatchString(shown)
 }
 
 // InstallsPackages reports whether any step of the job downloads packages.

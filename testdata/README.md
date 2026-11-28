@@ -25,6 +25,27 @@ projects are checked against.
 | infra-scripts | CLEAR | LISTED | uses acme/release-step pinned to the bad commit |
 | careful-app | CLEAR | CLEAR | uses acme/release-step pinned to a good commit |
 
+## Scan
+
+The tests of `mad-act scan` turn the folders of `org/` into git repositories
+and serve build records for them from a local server that stands in for
+GitHub: builds, jobs, logs and stored secrets, all made up. The scan is run
+as of 20 February 2026. `expected-scan-report.txt` is its report. The
+records are written out in `cmd/mad-act/scan_test.go`.
+
+| Project | Files alone | With build records | What the records hold |
+|---|---|---|---|
+| checkout-api | LISTED | CONFIRMED | a build at 09:52 on the commit that took fast-cache 6.0.0; its install finished, and a log shows the malware's web address. One secret has been replaced since, two have not |
+| data-pipeline | LISTED | CONFIRMED | a build installed it with install scripts off, so its secret is left off the list |
+| admin-portal | LISTED | LISTED | a build started the install and the step failed: "may have installed it" |
+| locked-down | LISTED | LISTED | no builds at all, so the answer comes from the files alone |
+| mobile-backend | POSSIBLE | POSSIBLE | a build installed packages without a lockfile at 11:20, during the attack |
+| tools-image | POSSIBLE | CLEAR | its only build since the attack began ran three days after it ended |
+| release-tools | POSSIBLE | CONFIRMED | the log of a build names the bad commit behind the label v2. A later build the same day got a clean commit and is not counted |
+| infra-scripts | LISTED | LISTED | pinned to the bad commit, and no build has run since: no build secrets to replace |
+| near-miss, python-service | CLEAR | CLEAR | builds during the attack, with nothing in their logs |
+| forked-lib, empty | | left out | a copy of someone else's project, and a project with no commits |
+
 ## Feed
 
 `feed/osv/` holds made-up OSV records and `feed/registry/` the made-up

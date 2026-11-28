@@ -26,6 +26,10 @@ Usage:
   mad-act check [options] [folder ...]   check projects on this computer
   mad-act feed [options] [folder ...]    the same, and also pick up new
                                          incidents from the public OSV list
+  mad-act scan [options] owner ...       check the projects of a GitHub
+                                         organisation or user, with their
+                                         build records (see "mad-act scan
+                                         --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -61,8 +65,8 @@ Options for feed only:
 feed sends the names of the packages the projects use, and nothing else, to
 OSV, and asks the npm registry when the bad versions were published.
 
-Exit status: 0 when no project is LISTED or POSSIBLE, 1 when one is,
-2 when the check could not run.
+Exit status: 0 when no project is CONFIRMED, LISTED or POSSIBLE, 1 when one
+is, 2 when the check could not run.
 `
 
 func main() {
@@ -79,6 +83,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runCheck(args[1:], stdout, stderr)
 	case "feed":
 		return runFeed(args[1:], stdout, stderr)
+	case "scan":
+		return runScan(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "incidents":

@@ -26,23 +26,141 @@ var flagsWithValue = map[string]bool{
 }
 
 // FindInstalls lists the commands in a shell script that download packages
-// with npm, npx, Yarn, pnpm or Bun.
-func FindInstalls(script string) []Install {
+// with npm, npx, Yarn, pnpm or Bun. The script starts in dir, a folder of
+// the repository ("." for the top, "" when it is not known), and each
+// command is given the folder it runs in.
+func FindInstalls(script, dir string) []Install {
 	var installs []Install
 	script = strings.ReplaceAll(script, "\\\n", " ")
+	// An expression is one word, whatever spaces it is written with.
+	script = expression.ReplaceAllStringFunc(script, squeeze)
+	var stack []string
 	for _, line := range strings.Split(script, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		// A change of folder inside brackets ends with the brackets.
+		outer, bracketed := dir, strings.HasPrefix(line, "(")
 		for _, command := range commandSeparators.Split(line, -1) {
+			words := strings.Fields(strings.Trim(strings.TrimSpace(command), "()"))
+			if len(words) > 0 {
+				switch words[0] {
+				case "cd":
+					dir = enter(dir, words[1:])
+					continue
+				case "pushd":
+					stack = append(stack, dir)
+					dir = enter(dir, words[1:])
+					continue
+				case "popd":
+					dir = ""
+					if n := len(stack); n > 0 {
+						dir, stack = stack[n-1], stack[:n-1]
+					}
+					continue
+				}
+			}
 			if install, ok := parseInstall(strings.TrimSpace(command)); ok {
+				install.Dir = installDir(dir, install.Dir)
 				installs = append(installs, install)
 			}
+		}
+		if bracketed {
+			dir = outer
 		}
 	}
 	return installs
 }
+
+// enter returns the folder a "cd" leaves the script in, or "" when the
+// command does not say: no folder, a shell variable, or a way out of the
+// repository.
+func enter(dir string, args []string) string {
+	if len(args) != 1 {
+		return ""
+	}
+	return Folder(dir, strings.Trim(args[0], "\"'"))
+}
+
+// Folder joins a folder of the repository and a path written in a
+// workflow, which is relative to it. It returns "" when either is not
+// known, or when the result cannot be told from the text: a shell variable,
+// the home folder, or a path that leaves the repository.
+func Folder(dir, to string) string {
+	to = expression.ReplaceAllStringFunc(strings.TrimSpace(to), squeeze)
+	for _, top := range []string{"${{github.workspace}}", "$GITHUB_WORKSPACE", "${GITHUB_WORKSPACE}"} {
+		if rest, ok := strings.CutPrefix(to, top); ok && (rest == "" || strings.HasPrefix(rest, "/")) {
+			dir, to = ".", strings.TrimPrefix(rest, "/")
+		}
+	}
+	if to == "" {
+		return dir
+	}
+	plain := expression.ReplaceAllString(to, "")
+	if dir == "" || strings.HasPrefix(to, "/") || strings.HasPrefix(to, "-") || strings.ContainsAny(plain, "$~`*") {
+		return ""
+	}
+	// path.Clean would mangle an expression that holds a slash or dots, so
+	// the path is cleaned piece by piece.
+	parts := strings.Split(dir, "/")
+	if dir == "." {
+		parts = nil
+	}
+	for _, piece := range splitPath(to) {
+		switch piece {
+		case "", ".":
+		case "..":
+			if len(parts) == 0 {
+				return ""
+			}
+			parts = parts[:len(parts)-1]
+		default:
+			parts = append(parts, piece)
+		}
+	}
+	if len(parts) == 0 {
+		return "."
+	}
+	return strings.Join(parts, "/")
+}
+
+// squeeze takes the spaces out of an expression, so that it is one word.
+func squeeze(e string) string { return strings.Join(strings.Fields(e), "") }
+
+// splitPath splits a path at its slashes, leaving expressions whole.
+func splitPath(p string) []string {
+	var pieces []string
+	var piece strings.Builder
+	for len(p) > 0 {
+		if loc := expression.FindStringIndex(p); loc != nil && loc[0] == 0 {
+			piece.WriteString(p[:loc[1]])
+			p = p[loc[1]:]
+			continue
+		}
+		if p[0] == '/' {
+			pieces = append(pieces, piece.String())
+			piece.Reset()
+		} else {
+			piece.WriteByte(p[0])
+		}
+		p = p[1:]
+	}
+	return append(pieces, piece.String())
+}
+
+// installDir applies the option of an install command that names another
+// folder ("--prefix web") to the folder the command runs in.
+func installDir(dir, option string) string {
+	if option == "" {
+		return dir
+	}
+	return Folder(dir, option)
+}
+
+// folderOptions are the options that make an install command work in
+// another folder.
+var folderOptions = map[string]bool{"--prefix": true, "-C": true, "--dir": true, "--cwd": true}
 
 func parseInstall(command string) (Install, bool) {
 	var words []string
@@ -71,9 +189,16 @@ func parseInstall(command string) (Install, bool) {
 
 	manager, args := words[start], words[start+1:]
 	install := Install{Manager: manager, Command: shorten(command)}
-	for _, a := range args {
+	for i, a := range args {
 		if a == "--ignore-scripts" || a == "--ignore-scripts=true" || a == "--mode=skip-build" || a == "skip-build" {
 			install.ScriptsOff = true
+		}
+		// Until FindInstalls joins it to the folder the command runs in,
+		// Dir holds the folder an option names.
+		if name, value, ok := strings.Cut(a, "="); ok && folderOptions[name] {
+			install.Dir = value
+		} else if folderOptions[a] && i+1 < len(args) {
+			install.Dir = args[i+1]
 		}
 	}
 	global := false

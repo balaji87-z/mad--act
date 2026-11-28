@@ -216,6 +216,54 @@ func (w Window) validate() error {
 	return nil
 }
 
+// Holds reports whether a moment is inside the window. An end that is not
+// known is taken as not yet reached.
+func (w Window) Holds(t time.Time) bool {
+	return (w.Start == nil || !t.Before(*w.Start)) && (w.End == nil || !t.After(*w.End))
+}
+
+// widen returns the window that covers both w and other.
+func (w Window) widen(other Window, first bool) Window {
+	if first {
+		return other
+	}
+	if w.Start != nil && (other.Start == nil || other.Start.Before(*w.Start)) {
+		w.Start = other.Start
+	}
+	if w.End != nil && (other.End == nil || other.End.After(*w.End)) {
+		w.End = other.End
+	}
+	return w
+}
+
+// Span returns the window that covers every package and build step of the
+// incident: from the earliest start to the latest end. An end is only given
+// when every part of the incident has one.
+func (inc *Incident) Span() Window {
+	var span Window
+	first := true
+	for _, p := range inc.Packages {
+		span, first = span.widen(p.Window, first), false
+	}
+	for _, a := range inc.Actions {
+		span, first = span.widen(a.Window, first), false
+	}
+	return span
+}
+
+// PackageWindow returns the window in which the poisoned versions of a
+// package could be downloaded.
+func (inc *Incident) PackageWindow(name string) Window {
+	var span Window
+	first := true
+	for _, p := range inc.Packages {
+		if p.Name == name {
+			span, first = span.widen(p.Window, first), false
+		}
+	}
+	return span
+}
+
 // BadVersions returns the poisoned versions of a package, or nil when the
 // incident does not name it. A package may appear in several entries, each
 // with its own time window.

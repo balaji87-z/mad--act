@@ -1,0 +1,182 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sync"
+	"time"
+
+	"github.com/balaji87-z/mad-act/internal/check"
+	"github.com/balaji87-z/mad-act/internal/github"
+	"github.com/balaji87-z/mad-act/internal/report"
+	"github.com/balaji87-z/mad-act/internal/scan"
+)
+
+const scanUsage = `mad-act scan checks the projects of a GitHub organisation or user.
+
+Usage:
+  mad-act scan [options] owner ...
+  mad-act scan [options] owner/project ...
+
+It reads every project's files from GitHub, on every branch and pull
+request and in every earlier commit, as "mad-act check" reads them from
+disk. Then it reads the build records:
+
+  - which builds ran while the poisoned version could be downloaded, and
+    on which commit, so the lockfile is read exactly as each build had it
+  - whether the install step of each build finished, which is what makes a
+    project CONFIRMED
+  - the build logs, for traces of the malware and for the commit that a
+    build step's label pointed at when the build ran
+  - the names of the stored secrets and the date each was last changed, to
+    show which of the secrets in reach have been replaced since
+
+Every request is a read. The tool never sees the value of a secret.
+
+The token is taken from the environment: MAD_ACT_GITHUB_TOKEN, or GH_TOKEN,
+or GITHUB_TOKEN. Make a fine-grained token with read-only access to
+Contents, Actions, Secrets and Environments (and, for an organisation, its
+Secrets). With the GitHub command-line tool installed, this works too:
+
+  GH_TOKEN=$(gh auth token) mad-act scan acme
+
+Without a token only public projects are read, without logs or secret
+dates, and GitHub allows 60 requests an hour.
+
+Options:
+  --incident path   an incident file, or a folder of them (may be repeated);
+                    without it, the incidents built into the tool are used
+  --forks           also scan copies of other people's projects
+  --no-logs         do not read build logs
+  --cache folder    where the projects' commits are kept between scans
+                    (default: mad-act/repos in the user's cache folder)
+  --api-url url     the API of a GitHub Enterprise Server, such as
+                    https://github.example.com/api/v3
+  --as-of moment    scan as if it were this day (2026-01-14) or moment
+                    (2026-01-14T10:00:00Z): builds made after it are not read
+  --all             also list clear projects and incidents
+  --json            print the results as JSON
+
+Exit status: 0 when no project is CONFIRMED, LISTED or POSSIBLE, 1 when one
+is, 2 when the scan could not run or a project could not be read.
+`
+
+// scanTimeout bounds one scan, so a scheduled job cannot hang.
+const scanTimeout = 2 * time.Hour
+
+var target = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$`)
+
+// scanRetryWait is the pause before GitHub is asked again after a failure.
+// Zero leaves the client's own pause; the tests shorten it.
+var scanRetryWait time.Duration
+
+func runScan(args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("scan", stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, scanUsage) }
+	var incidentPaths paths
+	fs.Var(&incidentPaths, "incident", "")
+	forks := fs.Bool("forks", false, "")
+	noLogs := fs.Bool("no-logs", false, "")
+	cache := fs.String("cache", "", "")
+	apiURL := fs.String("api-url", "", "")
+	asOfText := fs.String("as-of", "", "")
+	all := fs.Bool("all", false, "")
+	asJSON := fs.Bool("json", false, "")
+	targets, err := parse(fs, args)
+	if errors.Is(err, flag.ErrHelp) {
+		return 0
+	}
+	if err != nil {
+		return 2
+	}
+	fail := func(err error) int {
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return 2
+	}
+	if len(targets) == 0 {
+		return fail(errors.New(`scan needs an organisation, a user or a project, as in "mad-act scan acme" (see "mad-act scan --help")`))
+	}
+	for _, t := range targets {
+		if !target.MatchString(t) {
+			return fail(fmt.Errorf("%q is not an organisation or user (acme) or a project (acme/checkout-api)", t))
+		}
+	}
+	now := time.Now()
+	if *asOfText != "" {
+		if now, err = parseMoment(*asOfText); err != nil {
+			return fail(fmt.Errorf("--as-of %q is not a day such as 2026-01-14 or a moment such as 2026-01-14T10:00:00Z", *asOfText))
+		}
+	}
+	if *cache == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return fail(fmt.Errorf("no cache folder to keep the projects' commits in (%v); name one with --cache", err))
+		}
+		*cache = filepath.Join(dir, "mad-act", "repos")
+	}
+	incidents, err := loadIncidents(incidentPaths)
+	if err != nil {
+		return fail(err)
+	}
+
+	token := ""
+	for _, name := range []string{"MAD_ACT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
+		if token = os.Getenv(name); token != "" {
+			break
+		}
+	}
+	logs := !*noLogs
+	if token == "" {
+		fmt.Fprintln(stderr, "mad-act: no token in MAD_ACT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN: reading public projects only, without build logs or secret dates")
+		logs = false
+	}
+	client := github.New(*apiURL, token)
+	client.RetryWait = scanRetryWait
+
+	// What the scan is doing is shown to a person at a terminal, and not
+	// written into the output of a scheduled job.
+	var progress func(string, ...any)
+	if f, ok := stderr.(*os.File); ok {
+		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
+			var mu sync.Mutex
+			progress = func(format string, args ...any) {
+				mu.Lock()
+				defer mu.Unlock()
+				fmt.Fprintf(f, "mad-act: "+format+"\n", args...)
+			}
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
+	defer cancel()
+	outcome, err := scan.Run(ctx, targets, incidents, scan.Options{
+		Client: client, Cache: *cache, Forks: *forks, Logs: logs, Now: now, Progress: progress,
+	})
+	if err != nil {
+		return fail(err)
+	}
+	if outcome.Summary.Projects == 0 && len(outcome.Summary.Failed) == 0 {
+		return fail(errors.New("no project to scan: the owner has none, or the token may not see them"))
+	}
+
+	run := report.Run{Projects: outcome.Summary.Projects, HistoryRead: outcome.Summary.Projects, Scan: &outcome.Summary}
+	for _, inc := range incidents {
+		run.Incidents = append(run.Incidents, report.NewIncident(inc, outcome.Results[inc.ID], nil))
+	}
+	if err := output(stdout, run, report.Options{All: *all}, *asJSON); err != nil {
+		return fail(err)
+	}
+	switch {
+	case len(outcome.Summary.Failed) > 0:
+		return fail(fmt.Errorf("%d of the projects could not be read; the report does not cover them", len(outcome.Summary.Failed)))
+	case worst(outcome.Results) >= check.Possible:
+		return 1
+	}
+	return 0
+}

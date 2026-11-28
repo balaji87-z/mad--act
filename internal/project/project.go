@@ -150,45 +150,8 @@ func Load(root string) (*Project, error) {
 			return nil
 		}
 
-		switch {
-		case name == "package.json":
-			data, err := os.ReadFile(full)
-			if err != nil {
-				p.Problems = append(p.Problems, Problem{rel, err})
-				return nil
-			}
-			m, err := manifest.Parse(data)
-			if err != nil {
-				p.Problems = append(p.Problems, Problem{rel, err})
-				return nil
-			}
-			p.Manifests = append(p.Manifests, ManifestFile{Path: rel, Manifest: m})
-
-		case lockfile.IsUnread(name):
-			p.UnreadLockfiles = append(p.UnreadLockfiles, rel)
-
-		case name == ".npmrc" || name == ".yarnrc.yml":
-			if data, err := os.ReadFile(full); err == nil && switchesScriptsOff(name, data) {
-				p.ScriptsOffConfig = append(p.ScriptsOffConfig, rel)
-			}
-
-		default:
-			kind, ok := lockfile.KindOf(name)
-			if !ok {
-				return nil
-			}
-			data, err := os.ReadFile(full)
-			if err != nil {
-				p.Problems = append(p.Problems, Problem{rel, err})
-				return nil
-			}
-			entries, err := lockfile.Parse(name, data)
-			if err != nil {
-				p.Problems = append(p.Problems, Problem{rel, err})
-				return nil
-			}
-			p.Lockfiles = append(p.Lockfiles, Lockfile{Path: rel, Kind: kind, Entries: entries,
-				Commands: lockfile.Commands(name, data)})
+		if kindOf(name) != otherFile {
+			p.add(rel, func() ([]byte, error) { return os.ReadFile(full) }, nil)
 		}
 		return nil
 	})
@@ -200,6 +163,121 @@ func Load(root string) (*Project, error) {
 	return p, nil
 }
 
+// fileKind says what the tool does with a file, going by its name.
+type fileKind int
+
+const (
+	otherFile fileKind = iota
+	manifestFile
+	unreadLockfile
+	settingsFile
+	lockfileFile
+)
+
+func kindOf(name string) fileKind {
+	switch {
+	case name == "package.json":
+		return manifestFile
+	case lockfile.IsUnread(name):
+		return unreadLockfile
+	case name == ".npmrc" || name == ".yarnrc.yml":
+		return settingsFile
+	}
+	if _, ok := lockfile.KindOf(name); ok {
+		return lockfileFile
+	}
+	return otherFile
+}
+
+// parsedLockfile is what the tool keeps of one lockfile's content.
+type parsedLockfile struct {
+	entries  []lockfile.Entry
+	commands []string
+	err      error
+}
+
+// add takes one file of the project into account, at its path inside the
+// project. parse reads a lockfile; nil means lockfile.Parse, and a caller
+// that sees the same content many times passes one that remembers.
+func (p *Project) add(rel string, read func() ([]byte, error), parse func(data []byte) parsedLockfile) {
+	name := path.Base(rel)
+	kind := kindOf(name)
+	if kind == unreadLockfile {
+		p.UnreadLockfiles = append(p.UnreadLockfiles, rel)
+		return
+	}
+	data, err := read()
+	if err != nil {
+		// A settings file that cannot be read is treated as not there.
+		if kind != settingsFile {
+			p.Problems = append(p.Problems, Problem{rel, err})
+		}
+		return
+	}
+	switch kind {
+	case manifestFile:
+		m, err := manifest.Parse(data)
+		if err != nil {
+			p.Problems = append(p.Problems, Problem{rel, err})
+			return
+		}
+		p.Manifests = append(p.Manifests, ManifestFile{Path: rel, Manifest: m})
+	case settingsFile:
+		if switchesScriptsOff(name, data) {
+			p.ScriptsOffConfig = append(p.ScriptsOffConfig, rel)
+		}
+	case lockfileFile:
+		if parse == nil {
+			parse = func(data []byte) parsedLockfile { return parseLockfile(name, data) }
+		}
+		parsed := parse(data)
+		if parsed.err != nil {
+			p.Problems = append(p.Problems, Problem{rel, parsed.err})
+			return
+		}
+		kind, _ := lockfile.KindOf(name)
+		p.Lockfiles = append(p.Lockfiles, Lockfile{Path: rel, Kind: kind, Entries: parsed.entries, Commands: parsed.commands})
+	}
+}
+
+func parseLockfile(name string, data []byte) parsedLockfile {
+	entries, err := lockfile.Parse(name, data)
+	if err != nil {
+		return parsedLockfile{err: err}
+	}
+	return parsedLockfile{entries: entries, commands: lockfile.Commands(name, data)}
+}
+
+// addWorkflow takes one workflow file into account.
+func (p *Project) addWorkflow(rel string, data []byte, err error) {
+	if err != nil {
+		p.Problems = append(p.Problems, Problem{rel, err})
+		return
+	}
+	wf, err := workflow.Parse(rel, data)
+	if err != nil {
+		p.Problems = append(p.Problems, Problem{rel, err})
+		return
+	}
+	p.Workflows = append(p.Workflows, wf)
+}
+
+// isWorkflow reports whether a path inside a project is a workflow file.
+func isWorkflow(rel string) bool {
+	ext := path.Ext(rel)
+	return path.Dir(rel) == ".github/workflows" && (ext == ".yml" || ext == ".yaml")
+}
+
+// Workflow returns the workflow file at a path inside the project, or nil.
+func (p *Project) Workflow(rel string) *workflow.File {
+	for _, wf := range p.Workflows {
+		if wf.Path == rel {
+			return wf
+		}
+	}
+	return nil
+}
+
 func (p *Project) loadWorkflows() {
 	dir := filepath.Join(p.Root, ".github", "workflows")
 	files, err := os.ReadDir(dir)
@@ -207,22 +285,12 @@ func (p *Project) loadWorkflows() {
 		return
 	}
 	for _, f := range files {
-		ext := filepath.Ext(f.Name())
-		if f.IsDir() || (ext != ".yml" && ext != ".yaml") {
-			continue
-		}
 		rel := path.Join(".github", "workflows", f.Name())
+		if f.IsDir() || !isWorkflow(rel) {
+			continue
+		}
 		data, err := os.ReadFile(filepath.Join(dir, f.Name()))
-		if err != nil {
-			p.Problems = append(p.Problems, Problem{rel, err})
-			continue
-		}
-		wf, err := workflow.Parse(rel, data)
-		if err != nil {
-			p.Problems = append(p.Problems, Problem{rel, err})
-			continue
-		}
-		p.Workflows = append(p.Workflows, wf)
+		p.addWorkflow(rel, data, err)
 	}
 	sort.Slice(p.Workflows, func(i, j int) bool { return p.Workflows[i].Path < p.Workflows[j].Path })
 }
@@ -267,6 +335,16 @@ func (p *Project) nearestLockfile(manifestPath string) (lockfilePath string, rea
 		}
 		dir = path.Dir(dir)
 	}
+}
+
+// HasLockfile reports whether the project has a lockfile at the path.
+func (p *Project) HasLockfile(rel string) bool {
+	for _, lf := range p.Lockfiles {
+		if lf.Path == rel {
+			return true
+		}
+	}
+	return false
 }
 
 // Locks reports whether any lockfile in the project names the package, at

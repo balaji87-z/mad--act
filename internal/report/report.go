@@ -13,6 +13,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/feed"
 	"github.com/balaji87-z/mad-act/internal/incident"
+	"github.com/balaji87-z/mad-act/internal/scan"
 	"github.com/balaji87-z/mad-act/internal/secrets"
 )
 
@@ -21,7 +22,10 @@ type Run struct {
 	// HistoryRead is how many of the projects had their git history read.
 	HistoryRead int `json:"projects_with_history_read"`
 	// Feed is set when incidents were also picked up from a public feed.
-	Feed      *feed.Summary `json:"feed,omitempty"`
+	Feed *feed.Summary `json:"feed,omitempty"`
+	// Scan is set when the projects were read from GitHub, with their
+	// build records, and not from folders on disk.
+	Scan      *scan.Summary `json:"scan,omitempty"`
 	Incidents []Incident    `json:"incidents"`
 }
 
@@ -47,7 +51,29 @@ type Secret struct {
 	// Shielded is set when every job holding the secret installs with
 	// install scripts off and the malware only starts from one.
 	Shielded bool `json:"install_scripts_off,omitempty"`
+	// Stores says, for each of Projects in turn, whether GitHub shows the
+	// secret as changed since the attack. It is empty unless the projects
+	// were read from GitHub.
+	Stores []Store `json:"stored,omitempty"`
 }
+
+// Store is what GitHub records about a secret of one project.
+type Store struct {
+	Project string `json:"project"`
+	// State is "replaced", "not replaced", "not stored" (GitHub holds no
+	// secret of that name for the project now) or "not read".
+	State string `json:"state"`
+	// Where is "repository", "organisation" or "environment <name>".
+	Where   string     `json:"where,omitempty"`
+	Changed *time.Time `json:"last_changed,omitempty"`
+}
+
+const (
+	stateReplaced    = "replaced"
+	stateNotReplaced = "not replaced"
+	stateNotStored   = "not stored"
+	stateNotRead     = "not read"
+)
 
 // everySecret stands in for the names of a job that is handed all of the
 // repository's secrets.
@@ -87,11 +113,23 @@ func rank(inc *incident.Incident, results []check.Result) []Secret {
 		if r.Verdict == check.Possible {
 			project += " (possible)"
 		}
+		// dated is set when GitHub was asked about this project's secrets.
+		dated := r.AtRiskUntil != nil || len(r.Stored) > 0 || r.StoredUnread != ""
 		for _, job := range r.Jobs {
 			shielded := job.ScriptsOff != nil && *job.ScriptsOff && inc.RunsOnInstallOnly()
 			names := job.Secrets
 			if job.AllSecrets {
+				// With the names GitHub gave, the list can say which
+				// secrets "all of them" are.
 				names = []string{everySecret}
+				if len(r.Stored) > 0 {
+					names = nil
+					for _, st := range r.Stored {
+						if !contains(names, st.Name) {
+							names = append(names, st.Name)
+						}
+					}
+				}
 			}
 			for _, name := range names {
 				s := byName[name]
@@ -105,6 +143,9 @@ func rank(inc *incident.Incident, results []check.Result) []Secret {
 				}
 				if !contains(s.Projects, project) {
 					s.Projects = append(s.Projects, project)
+					if dated {
+						s.Stores = append(s.Stores, store(r, project, name))
+					}
 				}
 				if !shielded {
 					s.Shielded = false
@@ -127,6 +168,34 @@ func rank(inc *incident.Incident, results []check.Result) []Secret {
 		out[i] = *s
 	}
 	return out
+}
+
+// store says whether GitHub shows a secret of one project as changed since
+// its builds last ran the poisoned code. A name can be stored in more than
+// one place (an environment and the repository, say); it counts as replaced
+// only when every one of them was changed.
+func store(r check.Result, project, name string) Store {
+	st := Store{Project: project, State: stateNotStored}
+	if r.StoredUnread != "" || name == everySecret || r.AtRiskUntil == nil {
+		st.State = stateNotRead
+		return st
+	}
+	for _, have := range r.Stored {
+		if have.Name != name {
+			continue
+		}
+		changed := have.Changed
+		replaced := changed.After(*r.AtRiskUntil)
+		switch {
+		case st.State == stateNotStored, !replaced && st.State == stateReplaced:
+			st.Where, st.Changed = have.Where, &changed
+			st.State = stateNotReplaced
+			if replaced {
+				st.State = stateReplaced
+			}
+		}
+	}
+	return st
 }
 
 func JSON(w io.Writer, run Run, opts Options) error {
@@ -171,7 +240,11 @@ func Text(w io.Writer, run Run, opts Options) {
 	case run.HistoryRead > 0:
 		source = fmt.Sprintf("files on disk, and git history for %d of them", run.HistoryRead)
 	}
-	p.line("Checked %s against %s (%s).", count(run.Projects, "project"), count(known, "known incident"), source)
+	if run.Scan != nil {
+		p.scan(run, known)
+	} else {
+		p.line("Checked %s against %s (%s).", count(run.Projects, "project"), count(known, "known incident"), source)
+	}
 	if opts.NewOnly {
 		p.line("Only what the last run did not report is shown.")
 	}
@@ -215,7 +288,11 @@ func Text(w io.Writer, run Run, opts Options) {
 
 	p.line("")
 	p.line("What this check did not cover")
-	p.bullet("Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version, not that a build installed it. Confirming that needs the build records on GitHub.")
+	if run.Scan != nil {
+		p.scanLimits(run)
+	} else {
+		p.bullet("Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version, not that a build installed it. Confirming that needs the build records on GitHub, which \"mad-act scan\" reads.")
+	}
 	p.bullet("Developer laptops, and build systems other than GitHub Actions.")
 	if run.Feed != nil {
 		p.bullet("Malware that no public record names yet. The feed is only as fast and as complete as the reports behind it, and it reads malicious-package records only: an old attack that was filed as an ordinary advisory is not picked up.")
@@ -230,6 +307,89 @@ func Text(w io.Writer, run Run, opts Options) {
 	if missing := run.Projects - run.HistoryRead; missing > 0 {
 		p.bullet(fmt.Sprintf("Past versions of lockfiles for %s (not a git checkout, or history was switched off).", count(missing, "project")))
 	}
+}
+
+// scan prints what a scan of GitHub read.
+func (p *printer) scan(run Run, known int) {
+	s := run.Scan
+	// "3 projects of acme", or "1 project (acme/checkout-api)" when the
+	// projects were asked for by name.
+	whose := " of " + strings.Join(s.Targets, ", ")
+	if strings.Contains(strings.Join(s.Targets, ""), "/") {
+		whose = " (" + shorten(s.Targets, 4) + ")"
+	}
+	p.wrapped("", "  ", fmt.Sprintf("Scanned %s%s on GitHub against %s (files on every branch and pull request, git history, and build records).",
+		count(run.Projects, "project"), whose, count(known, "known incident")))
+	read := fmt.Sprintf("Read %s", count(s.Builds, "build"))
+	switch {
+	case s.LogsOff:
+		read += "; build logs were not read"
+	default:
+		read += fmt.Sprintf(" and searched %s", count(s.Logs, "build log"))
+		if s.LogsGone > 0 {
+			read += fmt.Sprintf(" (GitHub no longer holds %s)", countVerb(s.LogsGone, "other log", "other logs"))
+		}
+	}
+	p.wrapped("  ", "    ", fmt.Sprintf("%s, in %s to GitHub.", read, count(s.Requests, "request")))
+	var left []string
+	if n := len(s.Forks); n > 0 {
+		left = append(left, fmt.Sprintf("%s of other people's projects (--forks includes them)", countVerb(n, "copy", "copies")))
+	}
+	if n := len(s.Empty); n > 0 {
+		left = append(left, fmt.Sprintf("%s with no commits", count(n, "project")))
+	}
+	if len(left) > 0 {
+		p.wrapped("  ", "    ", "Left out: "+strings.Join(left, ", ")+".")
+	}
+	for _, f := range s.Failed {
+		p.wrapped("  ", "    ", fmt.Sprintf("COULD NOT BE READ, so not covered by this report: %s (%s)", f.Project, f.Reason))
+	}
+}
+
+// scanLimits lists what a scan of GitHub does not cover.
+func (p *printer) scanLimits(run Run) {
+	s := run.Scan
+	for _, f := range s.Failed {
+		p.bullet(fmt.Sprintf("%s, which could not be read: %s.", f.Project, f.Reason))
+	}
+	if n := len(s.NoRecords); n > 0 {
+		names := make([]string, n)
+		for i, f := range s.NoRecords {
+			names[i] = f.Project
+		}
+		p.bullet(fmt.Sprintf("The build records of %s: %s. Their verdicts come from the files alone.", shorten(names, 4), s.NoRecords[0].Reason))
+	}
+	p.bullet("Builds and logs that GitHub has deleted. It keeps them for 90 days unless the organisation chose another period. Where the records do not reach back to the attack, the project says so and its verdict comes from the files alone.")
+	switch {
+	case s.LogsOff:
+		p.bullet("Build logs, which were not read. They hold the traces the malware leaves, and the commit a build step's label pointed at when a build ran.")
+	default:
+		p.bullet("Build logs outside the attack. Logs are searched for the builds that ran while the poisoned version could be downloaded; where an incident does not record when it was removed, that is taken as the 3 days after it appeared.")
+		if s.LogsSkipped > 0 {
+			p.bullet(fmt.Sprintf("%s left unread, because one project had more than the tool reads for a single project.", count(s.LogsSkipped, "build log")))
+		}
+	}
+	p.bullet("Workflows and build steps kept in another file or repository (reusable workflows, composite steps), and installs inside a Dockerfile. A build that hands over to one is listed under its project as not checked.")
+	p.bullet("A build that was run again. It is dated by its first run, so a second run during the attack of a build first made before it is missed.")
+	if anySecrets(run) {
+		p.bullet("Whether the old value of a replaced secret was cancelled where it was issued. GitHub records that a secret was given a new value, and nothing more.")
+	}
+	if n := len(s.SecretsUnread); n > 0 {
+		names := make([]string, n)
+		for i, f := range s.SecretsUnread {
+			names[i] = f.Project
+		}
+		p.bullet(fmt.Sprintf("The dates of the secrets of %s: %s.", shorten(names, 4), s.SecretsUnread[0].Reason))
+	}
+}
+
+func anySecrets(run Run) bool {
+	for _, in := range run.Incidents {
+		if len(in.Secrets) > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 type printer struct {
@@ -296,7 +456,7 @@ func (p *printer) incident(in Incident, opts Options) {
 			p.line("")
 		}
 	}
-	p.secrets(in.Secrets)
+	p.secrets(in.Secrets, check.Worst(in.Results) == check.Confirmed)
 
 	if unknown > 0 {
 		p.line("%-*s%s (listed at the end)", len(column), check.Unknown, count(unknown, "project"))
@@ -307,18 +467,18 @@ func (p *printer) incident(in Incident, opts Options) {
 	p.line("%-*s%s", len(column), check.Clear, count(len(clear), "project"))
 	noted := 0
 	for _, r := range clear {
-		if len(r.Notes) > 0 {
-			noted++
-		}
-	}
-	if opts.All {
-		for _, r := range clear {
+		// What the build records ruled out is part of the answer, so
+		// those projects are shown without being asked for.
+		if opts.All || r.RuledOut {
 			p.line("%s%s", column, r.Project)
 			for _, note := range r.Notes {
 				p.wrapped(column+"  Note: ", column+"  ", note)
 			}
+		} else if len(r.Notes) > 0 {
+			noted++
 		}
-	} else if noted > 0 {
+	}
+	if noted > 0 {
 		p.wrapped(column, column, fmt.Sprintf("%s a note about something the tool did not follow. Run with --all to see them.",
 			countVerb(noted, "of them has", "of them have")))
 	}
@@ -332,9 +492,23 @@ func (p *printer) project(inc *incident.Incident, r check.Result, fresh bool) {
 	p.line("%-*s%s", len(column), r.Verdict, name)
 	for _, f := range r.Findings {
 		p.wrapped(column, column+"  ", f.Text)
+		for _, link := range f.Links {
+			p.line("%s  %s", column, link)
+		}
 	}
 	if len(r.Jobs) > 0 {
-		p.line("%sBuild jobs that would have fetched it:", column)
+		heading := "Build jobs that would have fetched it:"
+		if r.JobsRan {
+			heading = "Build jobs that ran it, going by the build records:"
+			unsure := true
+			for _, job := range r.Jobs {
+				unsure = unsure && strings.HasPrefix(job.Why, "may have ")
+			}
+			if unsure {
+				heading = "Build jobs that may have run it, going by the build records:"
+			}
+		}
+		p.line("%s%s", column, heading)
 		for _, job := range r.Jobs {
 			p.wrapped(column+"  ", column+"    ", fmt.Sprintf("%s, job %s (%s)",
 				strings.TrimPrefix(job.Workflow, ".github/workflows/"), job.Job, job.Why))
@@ -357,8 +531,30 @@ func (p *printer) project(inc *incident.Incident, r check.Result, fresh bool) {
 	}
 }
 
-// secrets prints the secrets to replace for one incident.
-func (p *printer) secrets(list []Secret) {
+// describeStore says in words whether a secret was replaced.
+func describeStore(st Store) string {
+	const day = "2006-01-02"
+	where := ""
+	if st.Where != "" && st.Where != "repository" {
+		where = " (" + st.Where + " secret)"
+		if strings.HasPrefix(st.Where, "environment ") {
+			where = " (secret of " + st.Where + ")"
+		}
+	}
+	switch st.State {
+	case stateReplaced:
+		return "replaced on " + st.Changed.UTC().Format(day) + where
+	case stateNotReplaced:
+		return "NOT REPLACED, last changed " + st.Changed.UTC().Format(day) + where
+	case stateNotStored:
+		return "GitHub has no secret of this name for the project now"
+	}
+	return "date not read"
+}
+
+// secrets prints the secrets to replace for one incident. confirmed is set
+// when a build record shows the poisoned code ran in some project.
+func (p *printer) secrets(list []Secret, confirmed bool) {
 	var exposed, shielded []Secret
 	nameWidth, kindWidth := 0, 0
 	for _, s := range list {
@@ -371,14 +567,50 @@ func (p *printer) secrets(list []Secret) {
 		kindWidth = max(kindWidth, len(s.Label))
 	}
 	if len(exposed) > 0 {
-		todo := fmt.Sprintf("To do: if a build ran the poisoned code, replace %s, most powerful first.", count(len(exposed), "secret"))
+		// Build records settle whether a build ran the poisoned code, so
+		// the "if" is only for a list made from files alone.
+		condition := "if a build ran the poisoned code, "
+		open, changed, dated := 0, 0, 0
+		for _, s := range exposed {
+			states := map[string]bool{}
+			for _, st := range s.Stores {
+				states[st.State] = true
+			}
+			switch {
+			case len(s.Stores) == 0:
+				continue
+			case states[stateNotReplaced]:
+				open++
+			case len(states) == 1 && states[stateReplaced]:
+				changed++
+			}
+			dated++
+		}
+		if confirmed {
+			condition = ""
+		}
+		todo := fmt.Sprintf("To do: %sreplace %s, most powerful first.", condition, count(len(exposed), "secret"))
 		if len(exposed) == 1 {
-			todo = "To do: if a build ran the poisoned code, replace this secret."
+			todo = fmt.Sprintf("To do: %sreplace this secret.", condition)
+		}
+		switch {
+		case open > 0:
+			todo += fmt.Sprintf(" GitHub shows %s as not changed since the attack.", count(open, "secret"))
+		case dated > 0 && changed == dated:
+			todo += " GitHub shows every one as changed since the attack."
 		}
 		p.wrapped("", "", todo)
 		for i, s := range exposed {
 			first := fmt.Sprintf("  %2d. %-*s  %-*s  ", i+1, nameWidth, s.Name, kindWidth, s.Label)
-			p.wrapped(first, strings.Repeat(" ", len(first)), strings.Join(s.Projects, ", "))
+			text := strings.Join(s.Projects, ", ")
+			if len(s.Stores) > 0 {
+				parts := make([]string, len(s.Stores))
+				for n, st := range s.Stores {
+					parts[n] = st.Project + ": " + describeStore(st)
+				}
+				text = strings.Join(parts, "; ")
+			}
+			p.wrapped(first, strings.Repeat(" ", len(first)), text)
 		}
 		if len(exposed) > 1 {
 			p.wrapped("  ", "  ", "The order is a guess from each name; the tool cannot see what a secret gives access to.")

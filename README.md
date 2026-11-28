@@ -2,11 +2,11 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk today, picks up new incidents from the public [OSV](https://osv.dev) list by itself, and labels every version in use as poisoned, too fresh or fine. The scan of a whole GitHub organisation, with build records, is not built yet. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, and labels every version in use as poisoned, too fresh or fine. The scan has been run on real projects, but so far it has only found a poisoned build in the made-up organisation the tests use. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
-Give it a folder of projects and it compares each one with a list of known attacks:
+Give it a folder of projects, or the name of a GitHub organisation, and it compares each project with a list of known attacks:
 
 - reads npm, Yarn and pnpm lockfiles, as they are now and in every earlier commit
 - reads the version rules in `package.json` where there is no lockfile
@@ -17,7 +17,14 @@ Give it a folder of projects and it compares each one with a list of known attac
 - says, for each project that was exposed, what would keep the next attack out
 - labels every version in use as poisoned, too fresh or fine, and shows how soon after release each project updates
 
-It never sees secret values. `mad-act check` does not use the network. `mad-act feed` and `mad-act versions` do, and what each sends is described below ([feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe)).
+On GitHub it also reads the build records:
+
+- which builds ran during the attack, and the lockfile exactly as each build had it
+- whether the install step of each build finished, which is what makes a project CONFIRMED
+- the build logs, for traces of the malware
+- the date each stored secret was last changed, to show which have been replaced since
+
+It never sees secret values. `mad-act check` does not use the network. `mad-act scan`, `mad-act feed` and `mad-act versions` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe)).
 
 ## Try it
 
@@ -28,6 +35,7 @@ go build -o mad-act ./cmd/mad-act
 
 ./mad-act check ~/code            # every project in a folder
 ./mad-act check .                 # one project
+./mad-act scan your-org           # every project of a GitHub organisation or user
 ./mad-act versions ~/code         # is every version in use safe?
 ./mad-act incidents               # the attacks the tool knows
 ```
@@ -77,18 +85,87 @@ To do: if a build ran the poisoned code, replace 7 secrets, most powerful first.
 
 The full report is in [testdata/expected-report.txt](testdata/expected-report.txt).
 
+## Scan a GitHub organisation
+
+`mad-act check` reads files, so the most it can say is LISTED: the lockfile names the poisoned version. Whether a build installed it is in GitHub's build records, and `mad-act scan` reads those.
+
+```
+export GH_TOKEN=...               # see "The token" below
+./mad-act scan your-org           # an organisation or a user
+./mad-act scan your-org/one-project
+```
+
+The report below is from the tests, so every name in it is made up. It is the planted organisation from above as it would be on GitHub, with builds, logs and stored secrets.
+
+```
+CONFIRMED checkout-api
+          1 build installed fast-cache 6.0.0: build 41 of ci.yml on 2026-01-12 at 09:52 UTC
+            https://github.example/acme/checkout-api/actions/runs/1002
+          "example-exfil.invalid", a web address this malware contacts, is in the log of 1
+            build: build 41 of ci.yml on 2026-01-12 at 09:52 UTC
+            https://github.example/acme/checkout-api/actions/runs/1002
+          package-lock.json named fast-cache 6.0.0 in the past, first in commit 1771a43 on
+            2026-01-12; the current file does not
+          Build jobs that ran it, going by the build records:
+            ci.yml, job test (installed it in 1 build)
+              ...
+            ci.yml, job deploy (installed it, left a trace in its log in 1 build)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+
+To do: replace 6 secrets, most powerful first. GitHub shows 3 secrets as not changed since the
+attack.
+   1. AWS_DEPLOY_KEY  cloud account                 checkout-api: replaced on 2026-01-14
+   2. NPM_TOKEN       publishes packages or images  checkout-api: NOT REPLACED, last changed
+                                                    2025-11-02
+   ...
+   5. STRIPE_API_KEY  payments                      checkout-api: NOT REPLACED, last changed
+                                                    2025-06-01 (organisation secret)
+```
+
+The full report is in [testdata/expected-scan-report.txt](testdata/expected-scan-report.txt).
+
+**What the build records change.** The same project can get a different answer from `check` and from `scan`:
+
+| The files say | The build records show | Verdict from `scan` |
+|---|---|---|
+| The lockfile names the poisoned version | A build on that commit, and its install step finished | CONFIRMED |
+| The lockfile names it | A build on that commit, and its install step failed part-way | LISTED, and the job is listed as "may have installed it" |
+| The lockfile names it | The records go back past the attack, and no build installed it | LISTED, with no build secrets to replace. Someone installed it on their own computer |
+| No lockfile, and the version rule allows it | A build installed packages while it could be downloaded | POSSIBLE, with the build named |
+| No lockfile, and the version rule allows it | The records go back past the attack, and no build did | CLEAR, with a note |
+| A build step is used by a label that the attack moved | The log of a build during the attack names the bad commit | CONFIRMED |
+| A build step is used by a moved label | The log names another commit | CLEAR, with a note |
+| Nothing | A trace of the malware in a build log | CONFIRMED for a web address or other text, POSSIBLE for a file name |
+
+"The records go back past the attack" means GitHub still holds a build of the project from before the attack began. GitHub deletes old builds and logs (after 90 days, unless the organisation chose another period), so an empty list from a project with no older build proves nothing. In that case the verdict stays what the files give, and the project says so.
+
+**The token.** The scan reads, and never writes. Make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the organisation with read-only access to Contents, Actions, Secrets and Environments, and for an organisation its Secrets too. Put it in `MAD_ACT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; it is never given on the command line. If you use the GitHub command-line tool, `GH_TOKEN=$(gh auth token) ./mad-act scan your-org` works, with whatever access that login has. Without a token only public projects are read, without logs or secret dates, and GitHub allows 60 requests an hour.
+
+**What it reads, and where it keeps it.** Every project's commits are fetched with git into a cache folder (`--cache`, by default `mad-act/repos` in your cache folder), on every branch and every pull request. Nothing is checked out: the files are read straight from git, so no code from a project is ever written out as a file or run. A second scan fetches only what changed. The cache holds the commits of your private projects too, so treat it like a checkout. From the API the scan reads the list of projects, the builds, their jobs and logs, and the names and dates of the stored secrets. GitHub never reveals a secret's value.
+
+Things to know:
+
+- **How many builds are read.** For a project whose files name or allow the poisoned version, every build since the attack began. For any other project, only the builds during the attack, to search their logs. Where an incident does not record when the poisoned version was removed, "during the attack" is taken as the 3 days after it appeared.
+- **A later build counts.** A build after the attack whose lockfile names the poisoned version is CONFIRMED like any other, because a cache or a company mirror can hand the version out after the public store removed it.
+- **Replaced means changed after the last build that ran it.** A secret that was changed during the attack, before a later poisoned build, is not replaced. GitHub records that a secret was given a new value; whether the old one was cancelled where it was issued is not something GitHub knows.
+- **Projects with several lockfiles.** A job is counted when it installs from the lockfile that names the poisoned version, going by the folder its install command runs in (`working-directory`, `cd`, `--prefix`). Where the workflow takes the folder from a shell variable, the job is listed as "may have installed it".
+- **`--no-logs`** skips the logs, which are most of the requests. CONFIRMED for packages does not need them; traces and build-step labels do.
+- **`--forks`** also scans copies of other people's projects, which are left out otherwise.
+- **Exit status** is 1 when any project is CONFIRMED, LISTED or POSSIBLE, and 2 when the scan could not run or one project could not be read. The report names any project it could not read.
+
 ## Verdicts
 
 | Verdict | Meaning |
 |---|---|
+| CONFIRMED | A build record shows the poisoned code ran: a build installed the poisoned version, or ran the hijacked build step, or left a trace of the malware in its log. Only `mad-act scan` can say this. |
 | LISTED | The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to a bad commit. |
 | POSSIBLE | The files allowed the poisoned version but do not record which version was installed. |
 | UNKNOWN | The files do not record enough to say either way, usually because there is no lockfile. |
 | CLEAR | The files rule the poisoned version out. |
 
-A fifth verdict, CONFIRMED, needs build records and arrives with the GitHub scan.
-
-The command exits with status 1 when any project is LISTED or POSSIBLE, so it can be used in a script.
+The command exits with status 1 when any project is CONFIRMED, LISTED or POSSIBLE, so it can be used in a script.
 
 ## Pick up new incidents by itself
 
@@ -184,14 +261,17 @@ Things to know:
 
 ## What it does not check
 
-- **Build records.** LISTED and POSSIBLE mean the files allowed the poisoned version, not that a build installed it.
+- **Build records, in `mad-act check`.** From files alone, LISTED and POSSIBLE mean the files allowed the poisoned version, not that a build installed it. `mad-act scan` reads the build records.
+- **Builds and logs that GitHub has deleted.** For an attack older than GitHub keeps them, `scan` can say no more than `check`.
+- **A build that was run again.** `scan` dates a build by its first run, so a second run during an attack of a build first made before it is missed.
 - **What a secret can do.** The order of the to-do list is a guess from each secret's name. A name the tool does not recognise is placed in the middle.
 - **Attacks nobody has reported**, and old attacks that OSV holds only as an ordinary advisory, not as a malicious-package record. The well-known ones of that kind are among the built-in incident files.
 - **Indirect packages of projects without a lockfile.** Their names are written down nowhere, so the feed cannot be asked about them.
 - **Developer laptops**, and build systems other than GitHub Actions.
 - **Bun lockfiles.** A project that only has one is reported as UNKNOWN.
 - **What build commands outside the lockfile bring in**, such as `npx some-tool`. These are listed with `--all`, not followed.
-- **Reusable workflows and build steps kept in other repositories.** The tool reads the workflow files in the project only.
+- **Reusable workflows and build steps kept in other repositories.** The tool reads the workflow files in the project only. `scan` names a build that hands over to one as not checked.
+- **Who owns each secret.** The report says which project a secret belongs to, not which person.
 
 ## Incident files
 
@@ -215,4 +295,4 @@ The incident files that `mad-act feed` makes from OSV records are in the same fo
 go test ./...
 ```
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-feed-report.txt` and `testdata/expected-versions.txt` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt` and `testdata/expected-versions.txt` before committing.

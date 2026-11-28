@@ -145,8 +145,9 @@ func TestInstallsAndBuildSteps(t *testing.T) {
 		t.Error("test installs with --ignore-scripts")
 	}
 	wantActions := []ActionRef{
-		{Name: "actions/checkout", Ref: "v4", Step: "step 1"},
-		{Name: "actions/setup-node", Ref: "49933ea5288caeca8642d1e84afbd3f7d6820020", Pinned: true, Step: "step 2"},
+		{Name: "actions/checkout", Ref: "v4", Step: "step 1", Shown: "Run actions/checkout@v4"},
+		{Name: "actions/setup-node", Ref: "49933ea5288caeca8642d1e84afbd3f7d6820020", Pinned: true, Step: "step 2",
+			Shown: "Run actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020"},
 	}
 	if !reflect.DeepEqual(test.Actions, wantActions) {
 		t.Errorf("test actions = %+v, want %+v", test.Actions, wantActions)
@@ -237,9 +238,89 @@ func TestFindInstalls(t *testing.T) {
 		{"npm publish --access public", nil},
 	}
 	for _, tt := range tests {
-		if got := FindInstalls(tt.script); !reflect.DeepEqual(got, tt.want) {
+		got := FindInstalls(tt.script, ".")
+		for i := range got {
+			got[i].Dir = "" // the folders are tested below
+		}
+		if !reflect.DeepEqual(got, tt.want) {
 			t.Errorf("FindInstalls(%q)\n got %+v\nwant %+v", tt.script, got, tt.want)
 		}
+	}
+}
+
+// Which lockfile an install uses depends on the folder it runs in. A
+// project with several lockfiles needs this to tell which builds installed
+// from the one that names a poisoned version.
+func TestInstallFolders(t *testing.T) {
+	tests := []struct {
+		script, start string
+		want          []string // the folder of each install, in order
+	}{
+		{"npm ci", ".", []string{"."}},
+		{"npm ci", "web", []string{"web"}},
+		{"npm ci --prefix studio/app", ".", []string{"studio/app"}},
+		{"npm --prefix=web ci", "apps", []string{"apps/web"}},
+		{"pnpm install -C packages/api", ".", []string{"packages/api"}},
+		{"yarn --cwd ./web install", ".", []string{"web"}},
+		{"cd web && npm ci && npm run build", ".", []string{"web"}},
+		// A change of folder lasts for the rest of the script.
+		{"cd web\nnpm ci\ncd ../api\nnpm ci", ".", []string{"web", "api"}},
+		// Unless it is inside brackets.
+		{"(cd web && npm ci)\nnpm ci", ".", []string{"web", "."}},
+		{"pushd web\nnpm ci\npopd\nnpm ci", ".", []string{"web", "."}},
+		// An expression stands for a folder the file does not name.
+		{"npm ci", "labs/${{ matrix.lab }}/web", []string{"labs/${{matrix.lab}}/web"}},
+		{"cd labs/${{ matrix.lab }} && npm ci", ".", []string{"labs/${{matrix.lab}}"}},
+		{"cd ${{ github.workspace }}/web && npm ci", "tools", []string{"web"}},
+		{"cd \"$GITHUB_WORKSPACE\" && npm ci", "tools", []string{"."}},
+		// Where the text does not say, the folder is not known.
+		{"cd \"$APP_DIR\" && npm ci", ".", []string{""}},
+		{"cd ../.. && npm ci", "web", []string{""}},
+		{"cd /srv/app && npm ci", ".", []string{""}},
+		{"cd && npm ci", ".", []string{""}},
+		{"npm ci", "", []string{""}},
+	}
+	for _, tt := range tests {
+		var got []string
+		for _, in := range FindInstalls(tt.script, Folder(".", tt.start)) {
+			got = append(got, in.Dir)
+		}
+		if tt.start == "" {
+			got = nil
+			for _, in := range FindInstalls(tt.script, "") {
+				got = append(got, in.Dir)
+			}
+		}
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%q starting in %q: folders %q, want %q", tt.script, tt.start, got, tt.want)
+		}
+	}
+
+	// The starting folder comes from the step, or else the job, or else
+	// the workflow.
+	file, err := Parse(".github/workflows/ci.yml", []byte(`
+defaults:
+  run:
+    working-directory: services
+jobs:
+  api:
+    defaults:
+      run:
+        working-directory: ./services/api/
+    steps:
+      - run: npm ci
+      - run: npm ci
+        working-directory: docs
+  web:
+    steps:
+      - run: npm ci
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api, web := file.Jobs[0], file.Jobs[1]
+	if api.Installs[0].Dir != "services/api" || api.Installs[1].Dir != "docs" || web.Installs[0].Dir != "services" {
+		t.Errorf("folders: api %q and %q, web %q", api.Installs[0].Dir, api.Installs[1].Dir, web.Installs[0].Dir)
 	}
 }
 
@@ -249,5 +330,63 @@ func TestParseRejectsFilesThatAreNotWorkflows(t *testing.T) {
 	}
 	if _, err := Parse("x.yml", []byte("jobs: [unclosed")); err == nil {
 		t.Error("want an error for broken YAML")
+	}
+}
+
+// The names in a build record are the ones GitHub shows, which are not
+// always the ones the workflow file writes.
+func TestNamesInBuildRecords(t *testing.T) {
+	file, err := Parse(".github/workflows/ci.yml", []byte(`
+jobs:
+  test:
+    strategy:
+      matrix:
+        node: [18, 20]
+    steps:
+      - run: |
+          npm ci
+          npm test
+      - name: Install ${{ matrix.node }} tools
+        run: npm install -g some-tool
+  deploy:
+    name: Deploy to ${{ inputs.target }}
+    environment: production
+    steps:
+      - run: npm ci
+  publish:
+    name: Publish
+    environment:
+      name: registry
+      url: https://example.com
+    uses: acme/workflows/.github/workflows/publish.yml@v1
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	test, deploy, publish := file.Jobs[0], file.Jobs[1], file.Jobs[2]
+
+	if got := test.Installs[0].Shown; got != "Run npm ci" {
+		t.Errorf("an unnamed step is shown as %q, want the first line of its script", got)
+	}
+	if got := test.Installs[1].Shown; !SameName(got, "Install 20 tools") || SameName(got, "Install") {
+		t.Errorf("step name %q does not match as it should", got)
+	}
+	if deploy.Environment != "production" || publish.Environment != "registry" {
+		t.Errorf("environments = %q, %q", deploy.Environment, publish.Environment)
+	}
+
+	for shown, want := range map[string]Job{
+		"test (18)":              test,
+		"test (20)":              test,
+		"Deploy to staging":      deploy,
+		"Deploy to (eu) cluster": deploy,
+		"Publish / upload":       publish,
+		"Publish / upload (npm)": publish,
+	} {
+		for _, job := range file.Jobs {
+			if got := job.Shows(shown); got != (job.ID == want.ID) {
+				t.Errorf("job %s shows %q = %v", job.ID, shown, got)
+			}
+		}
 	}
 }

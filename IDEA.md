@@ -88,7 +88,7 @@ The tool never checks for old versions with known bugs (other free tools do), an
 
 ### Example
 
-The names below are made up for illustration. This is the full report, which needs the build records from GitHub. The part built so far reads files on disk and prints the same layout with the verdicts "listed" and "possible"; a sample is in `testdata/expected-report.txt`.
+The names below are made up for illustration. This is the report the idea started from. `mad-act scan` now produces it from GitHub's build records, in more words; a sample is in `testdata/expected-scan-report.txt`. `mad-act check` reads files on disk and prints the same layout with the verdicts "listed" and "possible"; a sample is in `testdata/expected-report.txt`. The owners in the last lines are not built yet: the tool says which project a secret belongs to, not which person.
 
 ```
 Incident: fast-cache 6.0.0 (poisoned 09:35-13:00)
@@ -112,7 +112,7 @@ Not checked: developer laptops, build systems other than GitHub.
 
 | Verdict | Meaning | Needs |
 |---|---|---|
-| **Confirmed** | A build record shows the poisoned version was installed. | Build records from GitHub |
+| **Confirmed** | A build record shows the poisoned code ran: a build installed the poisoned version, or ran the hijacked build step, or left a known trace of the malware in its log. | Build records from GitHub |
 | **Listed** | The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to the bad commit of a build step. Whether a build installed it is not known. | Files only |
 | **Possible** | The files allowed the poisoned version but do not record which version was installed: no lockfile and a version rule that accepts it, a build command that fetches the package fresh, or a build step used by a label that was moved. | Files only |
 | **Unknown** | The files do not record enough to say either way. Usually there is no lockfile, so packages brought in by other packages are not written down anywhere. | |
@@ -149,7 +149,7 @@ Not checked: developer laptops, build systems other than GitHub.
 **Possible, but only partly**
 
 - **Projects without a lockfile.** The verdict is "possible" when the project's own version rule accepts the bad version, and "unknown" when the bad package could only arrive through another package, because nothing records those. It is never "confirmed" from files alone. Improvements 17 and 19 narrow this gap.
-- **Old incidents.** GitHub deletes build logs after 90 days by default, and since 1 October 2026 it deletes the record of the build itself on the same schedule ([GitHub docs](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization)). An organisation can set this period to between 1 and 90 days for public projects and between 1 and 400 days for private ones. Past that point the tool cannot list which builds ran or search their logs. Lockfile history still shows that the bad version was in the project, and the workflow file shows which secrets a build would have been given, so the verdict is "listed".
+- **Old incidents.** GitHub deletes build logs after 90 days by default, and since 1 October 2026 it deletes the record of the build itself on the same schedule ([GitHub docs](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization)). An organisation can set this period to between 1 and 90 days for public projects and between 1 and 400 days for private ones. Past that point the tool cannot list which builds ran or search their logs. The scan does not rely on these periods: it asks GitHub whether a build from before the attack is still there. Lockfile history still shows that the bad version was in the project, and the workflow file shows which secrets a build would have been given, so the verdict is "listed".
 - **Installs that skip the lockfile.** Commands such as `npx some-tool` and `npm install -g some-tool`, and installs inside a Dockerfile, fetch packages without consulting the project's lockfile. The tool searches workflow files and build logs for these and marks the project "possible" when one could have fetched the bad package. It cannot follow every script.
 - **Caches and internal mirrors.** A build cache or a company's own package mirror can keep a copy of the bad version and hand it out after the public store has removed it ([Cycode](https://cycode.com/blog/malicious-package-detection/)). So the end of the window is not a hard cut-off: a later build whose lockfile names the bad version still counts as confirmed if its install step succeeded.
 - **Poisoned build steps.** A build step has no lockfile. Workflows usually name a step by a label such as `v4`, and an attacker can move that label to bad code without any file in the project changing; the Trivy Action had 76 of its 77 labels moved ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). The record of the exact code that ran is in the build log, so this search only reaches back as far as GitHub keeps the log. Projects that name steps by their full commit ID can be checked from the workflow file alone, at any age.
@@ -235,16 +235,16 @@ Not checked: developer laptops, build systems other than GitHub.
 | 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
-Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk.
+Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
 
 ### Stage 1 in steps
 
 | Step | What is built | State |
 |---|---|---|
 | A | Check projects on disk: incident files, the three lockfile formats, version rules, workflow files, past lockfiles from git, and the report as text or JSON. | Built on 2026-11-27 |
-| B | The GitHub scan: list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and the "replaced since the attack" tracking. | Next |
-| C | More incident files for past attacks, and a command that starts a new incident file from the public record (package, versions and publish times). | After B |
-| D | The planted test organisation on GitHub, with the results published. | After B |
+| B | The GitHub scan (`mad-act scan`): list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and shows which secrets have been replaced since the attack. | Built on 2026-11-27 |
+| C | More incident files for past attacks, and a command that starts a new incident file from the public record (package, versions and publish times). | Next |
+| D | The planted test organisation on GitHub, with the results published. | Next |
 
 What step A gave:
 
@@ -252,13 +252,49 @@ What step A gave:
 - A planted organisation of 14 made-up projects in `testdata/org`, one per case. The tests fail if any verdict changes.
 - The four lockfile formats (npm, pnpm, Yarn 1, Yarn 4) were generated with the real tools for the same project and read back: the tool found the same 164 packages in each as npm's own lockfile lists, apart from 6 that Yarn 4 resolved to a different version.
 
+How the scan works (step B):
+
+1. It lists the projects of the organisation or user through the GitHub API. Copies of other people's projects are left out unless asked for.
+2. It fetches each project's commits with git into a cache folder: every branch and every pull request. Nothing is checked out. The files are read straight from git's store, as they were at any commit.
+3. It checks the files as `mad-act check` does, with the lockfile history of every branch and pull request. That gives the verdict from the files alone.
+4. It asks GitHub for the builds that matter. For a project whose files name or allow the poisoned version, that is every build since the attack began. For any other project it is only the builds during the attack.
+5. For each build it reads the project as it was at the build's commit, and asks GitHub how each job and each step ended. A lockfile that names the poisoned version, in a job whose install step finished, is **confirmed**.
+6. For the builds during the attack it reads the logs. A log names the commit that each build step's label pointed at when the job ran, which settles a build step used by label. A known trace of the malware in a log is evidence by itself.
+7. It asks whether GitHub still holds a build from before the attack began. If it does, the list of builds has no gap, and "no build installed it" can be believed. If it does not, the verdict stays what the files give.
+8. For the secrets in reach of the jobs that ran the poisoned code, it reads the date GitHub last recorded a change, and marks each as replaced or not.
+
+What step B gave, measured on 2026-11-27:
+
+- A real scan of the author's own GitHub account: 7 projects, one of them private, against the five built-in incidents. The first run took 35 seconds, most of it fetching 94 MB of commits, and later runs 9 seconds. It made 36 requests to GitHub. Every project came out clear, apart from this one, which is unknown because of the test projects without lockfiles that it holds.
+- That scan read 7 builds that ran during the axios and keyv attacks of 2026, all in one project with a scheduled workflow. GitHub no longer held any of their logs, and the report says so.
+- Those builds were from April and August 2026, on a public project, and GitHub still listed them at the time of the scan although their logs were gone. So the record of a build can outlive its log. The tool does not assume either way: it asks.
+- A drill on real build records. A made-up incident file named a version that one of the author's projects really uses. That project has 44 lockfiles and a build matrix of 20 jobs. The scan read 5 builds and 105 logs in 19 seconds and reported "5 builds installed it", which was checked by hand against GitHub for one build: the lockfile at that commit names the version, and the step `Run npm ci` succeeded.
+- The drill found a mistake in the first version. It also blamed the 20 matrix jobs, which install from other lockfiles in other folders. The tool now works out the folder each install command runs in.
+- The planted organisation as it would be on GitHub: the tests turn the 14 projects into git repositories and serve made-up builds, logs and secrets from a local server. Three projects come out confirmed, and one that the files alone call possible is cleared: `testdata/README.md` has the table.
+
+Choices made for the scan, and why:
+
+- **Fetch the commits with git, and read the rest from the API.** The API could serve the files too, but one request per file per commit is far too many, and git brings the whole history in one go. The price is disk space: the cache holds every project's commits.
+- **Nothing is checked out.** The files are read from git's store. No file of a scanned project is written out, so nothing in a project can run, and a project with a very large or odd working tree costs nothing.
+- **"No build installed it" needs proof that the records are complete.** GitHub deletes old builds. An empty list from a project with no older build could mean "nothing ran" or "everything was deleted", so the tool only rules a project out when a build from before the attack is still there.
+- **A build that cannot be checked rules nothing out.** A build on a commit that GitHub no longer hands over, or one that hands over to a workflow in another file, is counted and named, and the project keeps the verdict the files give.
+- **The install step must have finished.** A step that failed part-way may still have run the install script of the poisoned package, so it is reported as "may have installed it" and the project stays at listed.
+- **A later build counts.** After the attack, only builds whose own files name or allow the poisoned version are looked at, and one that installed it is confirmed. A cache or a mirror can hand the version out after the public store removed it.
+- **Which lockfile a job installs from is read from its folder.** A project can hold many lockfiles. The tool follows `working-directory`, `cd` and options such as `--prefix`. Where the folder comes from a shell variable it says "may have".
+- **Traces are two kinds.** A web address or other text the malware is known for, found in a log, makes the project confirmed. A file name only makes it possible, because other programs use the same names.
+- **Replaced means changed after the last build that ran it.** GitHub's date for a secret is compared with the end of the last such build, or with the end of the attack when there is none.
+- **The token is read from the environment**, never from the command line, where other users of the computer and the shell history could see it. It is sent to the API and, for fetching, to the same server, and nowhere else.
+- **A project that cannot be read is named, and the run fails.** The rest is still reported, with exit status 2.
+
+Not built yet in the scan: the owner of each secret, incidents saved by `mad-act feed` (the scan uses the built-in ones or `--incident`), and following a workflow into another file.
+
 ### Stage 2 in steps
 
 | Step | What is built | State |
 |---|---|---|
 | A | The feed reader (`mad-act feed`), and a state folder so it can run on a schedule and report only what is new. Secrets ranked by power (8). What would have kept each exposed project out (11). | Built on 2026-11-27 |
 | B | The safe-version check (15), `mad-act versions`: poisoned, too fresh or fine for every version in use, and how soon after release each project updates. | Built on 2026-11-27 |
-| C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | After stage 1 step B |
+| C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | Not started; the scan they need is built |
 
 How the feed reader works:
 
@@ -381,6 +417,7 @@ Two details of the conversion come from how npm handles a removed package. npm p
 ## How it will be shown to work
 
 - Done, on disk: `testdata/org` holds 14 planted projects and the tests check the verdict of each.
+- Done, against a stand-in for GitHub: the tests give the same 14 projects builds, logs and stored secrets, served from a local server, and check the verdict of each with build records.
 - Build a test GitHub organisation with planted cases: projects that installed a poisoned version, projects that narrowly missed it, projects without lockfiles, projects on Yarn and pnpm, projects that installed with install scripts off, projects that install outside the lockfile, and clean projects.
 - Write incident files for real past attacks and run the tool against the test organisation.
 - Report how many planted cases were found, how many were missed, and how many clean projects were wrongly flagged.
@@ -389,6 +426,8 @@ Two details of the conversion come from how npm handles a removed package. npm p
 ## Access the tool needs
 
 Read-only access to GitHub: read code, read build runs and logs, read secret names and dates. It never needs write access for stage 1, and it never receives secret values.
+
+`mad-act scan` is the part that uses this access. It takes the token from the environment, fetches the commits with git and reads the builds, logs and secret dates from the API. Every request is a read.
 
 `mad-act check` uses no network at all. `mad-act feed` contacts two public services and needs no account for either: it sends the names of the packages in use to OSV, and asks the npm registry for the publish times of the packages that have a record. No versions, project names or file contents are sent.
 
@@ -412,6 +451,7 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - **Programming language: Go.** It builds into one self-contained program, so the tool does not depend on the npm ecosystem it investigates. It uses two outside libraries, one to read YAML and one to compare version rules.
 - **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
 - **The safe-version check is a separate command too.** `mad-act versions` asks a different question from `check` (every version in use today, not one attack), sends package names to the npm registry, and shares the feed's state folder.
+- **The GitHub scan is a separate command.** `mad-act scan` needs a token and the network, and its answer can change as GitHub deletes old builds. `mad-act check` needs neither. The choices made for the scan are under "Stage 1 in steps".
 - **The feed is a separate command.** `mad-act check` stays offline and gives the same answer every time. `mad-act feed` is the one that uses the network and keeps state between runs. The other choices made for the feed are under "Stage 2 in steps".
 
 ## Open decisions

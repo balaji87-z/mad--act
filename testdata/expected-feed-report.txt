@@ -293,7 +293,8 @@ UNKNOWN: the files of 3 projects do not record enough to say either way.
 
 What this check did not cover
   - Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version,
-    not that a build installed it. Confirming that needs the build records on GitHub.
+    not that a build installed it. Confirming that needs the build records on GitHub, which
+    "mad-act scan" reads.
   - Developer laptops, and build systems other than GitHub Actions.
   - Malware that no public record names yet. The feed is only as fast and as complete as the
     reports behind it, and it reads malicious-package records only: an old attack that was filed

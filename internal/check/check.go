@@ -5,6 +5,7 @@ package check
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/manifest"
 	"github.com/balaji87-z/mad-act/internal/project"
+	"github.com/balaji87-z/mad-act/internal/workflow"
 )
 
 // Verdict is how strong the evidence is that a project met the poisoned
@@ -60,6 +62,10 @@ type Finding struct {
 	Version string  `json:"version,omitempty"`
 	Commit  string  `json:"commit,omitempty"`
 	Date    string  `json:"date,omitempty"`
+	// Builds counts the builds a finding from the build records rests on,
+	// and Links are the pages of the first and the last of them.
+	Builds int      `json:"builds,omitempty"`
+	Links  []string `json:"links,omitempty"`
 }
 
 // Job is a build job that would have run the poisoned code, with what the
@@ -74,6 +80,9 @@ type Job struct {
 	AllSecrets bool     `json:"all_secrets,omitempty"`
 	Token      string   `json:"built_in_token"`
 	CloudKeys  bool     `json:"can_request_cloud_keys,omitempty"`
+	// Environment is the deployment environment the job names, whose
+	// secrets it is handed as well.
+	Environment string `json:"environment,omitempty"`
 }
 
 type Result struct {
@@ -86,41 +95,105 @@ type Result struct {
 	// this kind. It is only given for LISTED and POSSIBLE.
 	Advice []string `json:"advice,omitempty"`
 	Notes  []string `json:"notes,omitempty"`
+
+	// The rest is filled in only when build records were read.
+
+	// RuledOut is set when the files alone gave POSSIBLE and the build
+	// records show that no build could have fetched the poisoned code.
+	RuledOut bool `json:"ruled_out_by_build_records,omitempty"`
+	// JobsRan is set when Jobs are the jobs that build records show ran the
+	// poisoned code, and not the ones the files say would have.
+	JobsRan bool `json:"jobs_from_build_records,omitempty"`
+	// AtRiskUntil is the last moment the secrets in reach were exposed: the
+	// end of the last build that ran the poisoned code, or else the end of
+	// the attack. A secret counts as replaced when it was changed after it.
+	AtRiskUntil *time.Time `json:"secrets_at_risk_until,omitempty"`
+	// Stored says when GitHub last recorded a change to each secret in
+	// reach. A name that is in reach and not here is not stored on GitHub
+	// under that name now.
+	Stored []Stored `json:"stored_secrets,omitempty"`
+	// StoredUnread says why the dates of the secrets could not be read.
+	StoredUnread string `json:"stored_secrets_unread,omitempty"`
+}
+
+// Stored is what GitHub records about one stored secret.
+type Stored struct {
+	Name string `json:"name"`
+	// Where it is stored: "repository", "organisation" or "environment
+	// <name>".
+	Where   string    `json:"where"`
+	Changed time.Time `json:"last_changed"`
 }
 
 // Project checks one project against one incident. past holds earlier
 // versions of the project's lockfiles, or nil when history was not read.
 func Project(inc *incident.Incident, p *project.Project, past []project.PastLockfile) Result {
+	return ProjectWithRecords(inc, p, past, nil)
+}
+
+// FromFiles reports the verdict the project's files give by themselves, for
+// deciding how many build records are worth reading.
+func FromFiles(inc *incident.Incident, p *project.Project, past []project.PastLockfile) Verdict {
+	c := &checker{inc: inc, p: p}
+	c.files(past)
+	return c.verdict()
+}
+
+// ProjectWithRecords is Project with GitHub's build records as well, which
+// can show that a build installed the poisoned version, or that none did.
+// records may be nil.
+func ProjectWithRecords(inc *incident.Incident, p *project.Project, past []project.PastLockfile, records *Records) Result {
 	c := &checker{inc: inc, p: p, result: Result{Project: p.Name, Path: p.Root}}
+	c.files(past)
+	if records != nil {
+		c.records(records)
+	}
 
-	if len(inc.Packages) > 0 {
-		c.lockfiles()
-		c.history(past)
-		c.rulesWithoutLockfile()
-		c.installsOutsideLockfile()
-	}
-	if len(inc.Actions) > 0 {
-		c.buildSteps()
-	}
-	c.unreadableFiles()
-
-	for _, f := range c.result.Findings {
-		if f.Verdict > c.result.Verdict {
-			c.result.Verdict = f.Verdict
-		}
-	}
+	c.result.Verdict = c.verdict()
 	sort.SliceStable(c.result.Findings, func(i, j int) bool {
 		return c.result.Findings[i].Verdict > c.result.Findings[j].Verdict
 	})
 	// Malware that only acts in the browser cannot reach build secrets, so
 	// listing them would send people to replace keys that were never at risk.
 	if c.result.Verdict >= Possible && inc.Target != incident.TargetBrowser {
-		c.jobs()
+		switch {
+		case len(c.exposures) > 0:
+			c.jobsThatRan()
+		case !c.noBuild:
+			c.jobs()
+		}
 	}
 	if c.result.Verdict >= Possible {
 		c.advice()
+		if records != nil {
+			c.result.AtRiskUntil = c.atRiskUntil()
+		}
 	}
 	return c.result
+}
+
+// files reads what the project's own files say.
+func (c *checker) files(past []project.PastLockfile) {
+	if len(c.inc.Packages) > 0 {
+		c.lockfiles()
+		c.history(past)
+		c.rulesWithoutLockfile()
+		c.installsOutsideLockfile()
+	}
+	if len(c.inc.Actions) > 0 {
+		c.buildSteps()
+	}
+	c.unreadableFiles()
+}
+
+func (c *checker) verdict() Verdict {
+	worst := Clear
+	for _, f := range c.result.Findings {
+		if f.Verdict > worst {
+			worst = f.Verdict
+		}
+	}
+	return worst
 }
 
 type checker struct {
@@ -140,6 +213,19 @@ type checker struct {
 	fetched    []string // build commands that fetch a poisoned package fresh
 	labels     []string // build steps named by a label that was moved
 	looseToken []string // workflow files whose exposed jobs leave the token wide
+
+	rules   []ruleHit
+	fetches []fetchHit
+
+	// asks marks, by its place in the findings, a finding that says the
+	// files cannot tell whether a build ran the code.
+	asks map[int]bool
+
+	// The rest comes from build records.
+	exposures []exposure
+	// noBuild is set when the records show that no build ran the poisoned
+	// code, so no build secrets were in reach.
+	noBuild bool
 }
 
 // taken is a poisoned version that a lockfile recorded.
@@ -270,6 +356,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
+					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
 						Text: fmt.Sprintf("%s asks for %s %q, and every version of %s is malicious; there is no lockfile to say which version was installed",
 							mf.Path, name, rule.Spec, name)})
@@ -281,6 +368,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
+					c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name, Version: version,
 						Text: fmt.Sprintf("%s asks for %s %q, which accepts the poisoned %s, and there is no lockfile to say which version was installed",
 							mf.Path, name, rule.Spec, version)})
@@ -288,6 +376,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
+					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
 						Text: fmt.Sprintf("%s asks for %s %q; the tool cannot work out which versions that accepts, and there is no lockfile",
 							mf.Path, name, rule.Spec)})
@@ -334,6 +423,7 @@ func (c *checker) installsOutsideLockfile() {
 					}
 					c.packageHit = true
 					c.fetched = appendNew(c.fetched, in.Command)
+					c.fetches = append(c.fetches, fetchHit{pkg: pkg.Name, path: wf.Path, job: job.ID, install: in})
 					c.add(Finding{Verdict: Possible, File: wf.Path, Package: pkg.Name,
 						Text: fmt.Sprintf("%s, job %s, runs %q, which fetches %s fresh instead of using the lockfile",
 							wf.Path, job.Label(), in.Command, pkg.Name)})
@@ -372,6 +462,10 @@ func (c *checker) buildSteps() {
 							wf.Path, job.Label(), ref.Name, short(ref.Ref))})
 				case !ref.Pinned && bad.TagMoved(ref.Ref):
 					c.labels = appendNew(c.labels, ref.Name+"@"+ref.Ref)
+					if c.asks == nil {
+						c.asks = map[int]bool{}
+					}
+					c.asks[len(c.result.Findings)] = true
 					c.add(Finding{Verdict: Possible, File: wf.Path, Package: ref.Name, Version: ref.Ref,
 						Text: fmt.Sprintf("%s, job %s, runs %s@%s, a label that pointed at bad code during the attack; the files cannot show whether a build ran then",
 							wf.Path, job.Label(), ref.Name, ref.Ref)})
@@ -403,7 +497,7 @@ func (c *checker) jobs() {
 	for _, wf := range c.p.Workflows {
 		for _, job := range wf.Jobs {
 			why, usesAction := c.actionJobs[[2]string{wf.Path, job.ID}]
-			installs := c.packageHit && job.InstallsPackages()
+			installs := c.packageHit && c.reaches(wf.Path, &job)
 			if !usesAction && !installs {
 				if c.packageHit && job.Reusable != "" {
 					c.note("%s, job %s, hands over to %s, which the tool did not read", wf.Path, job.Label(), job.Reusable)
@@ -421,6 +515,8 @@ func (c *checker) jobs() {
 				AllSecrets: job.AllSecrets,
 				Token:      job.Token.Describe(),
 				CloudKeys:  job.Token.CanRequestCloudKeys(),
+
+				Environment: job.Environment,
 			}
 			if installs && scriptsMatter {
 				off := job.ScriptsOff() || len(c.p.ScriptsOffConfig) > 0
@@ -438,6 +534,86 @@ func (c *checker) jobs() {
 	if c.pastOnly && len(c.result.Jobs) > 0 {
 		c.note("the build jobs are read from the workflow files as they are now, which may differ from the ones at that commit")
 	}
+}
+
+// reaches reports whether a job would have fetched the poisoned package:
+// it runs a command that fetches it fresh, or it installs from one of the
+// files the findings rest on. In a project with several lockfiles, a job
+// that installs from another one is left out.
+func (c *checker) reaches(workflowPath string, job *workflow.Job) bool {
+	for _, hit := range c.fetches {
+		if hit.path == workflowPath && hit.job == job.ID {
+			return true
+		}
+	}
+	for _, in := range job.Installs {
+		if in.Outside {
+			continue
+		}
+		for _, t := range c.taken {
+			if follows(c.p, in, t.path) != no {
+				return true
+			}
+		}
+		for _, hit := range c.rules {
+			if follows(c.p, in, hit.path) != no {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// follows reports whether an install command installs the packages of one
+// file of the project: a lockfile, or a package.json that no lockfile
+// governs. The answer is maybe when the workflow does not say which folder
+// the command runs in.
+func follows(p *project.Project, in workflow.Install, file string) answer {
+	if in.Dir == "" {
+		return maybe
+	}
+	dir := path.Dir(file)
+	_, isLockfile := lockfile.KindOf(path.Base(file))
+	if !strings.Contains(in.Dir, "${{") {
+		if !isLockfile {
+			// An install in a folder above it installs it too, as in a
+			// workspace.
+			if in.Dir == "." || in.Dir == dir || strings.HasPrefix(dir, in.Dir+"/") {
+				return yes
+			}
+			return no
+		}
+		used, ok := p.LockfileFor(path.Join(in.Dir, "package.json"))
+		switch {
+		case ok && used == file:
+			return yes
+		case !p.HasLockfile(file):
+			// A lockfile of an earlier commit that is gone now. Where the
+			// commands of today run says nothing about it.
+			return maybe
+		}
+		return no
+	}
+
+	// The folder holds an expression, such as the value of a build matrix,
+	// which stands for any text.
+	if workflow.SameName(in.Dir, dir) {
+		return yes
+	}
+	if !isLockfile {
+		return no
+	}
+	// A folder with no lockfile of its own uses the nearest one above it.
+	// When the folders the expression can name have their own, they do not.
+	for _, lf := range p.Lockfiles {
+		if workflow.SameName(in.Dir, path.Dir(lf.Path)) {
+			return no
+		}
+	}
+	if fixed, _, _ := strings.Cut(in.Dir, "${{"); dir == "." || strings.HasPrefix(fixed, dir+"/") {
+		return maybe
+	}
+	return no
 }
 
 // waitLimit is the longest gap between a version's release and a project

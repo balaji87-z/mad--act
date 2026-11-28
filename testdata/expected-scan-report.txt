@@ -1,0 +1,206 @@
+Scanned 14 projects of acme on GitHub against 2 known incidents (files on every branch and pull
+  request, git history, and build records).
+  Read 9 builds and searched 12 build logs, in 74 requests to GitHub.
+  Left out: 1 copy of other people's projects (--forks includes them), 1 project with no
+    commits.
+
+  2026-fast-cache    2 confirmed, 2 listed, 1 possible, 2 unknown, 7 clear
+  2026-release-step  1 confirmed, 1 listed, 12 clear
+
+------------------------------------------------------------------------
+Incident 2026-fast-cache: fast-cache 6.0.0 poisoned
+  Poisoned: fast-cache 6.0.0
+  Available from 2026-01-12 09:35 UTC to 2026-01-12 13:00 UTC.
+  This malware steals secrets from the machine that runs it. It starts from an install script,
+  so a build with install scripts switched off did not run it.
+
+CONFIRMED checkout-api
+          1 build installed fast-cache 6.0.0: build 41 of ci.yml on 2026-01-12 at 09:52 UTC
+            https://github.example/acme/checkout-api/actions/runs/1002
+          "example-exfil.invalid", a web address this malware contacts, is in the log of 1
+            build: build 41 of ci.yml on 2026-01-12 at 09:52 UTC
+            https://github.example/acme/checkout-api/actions/runs/1002
+          package-lock.json named fast-cache 6.0.0 in the past, first in commit 1771a43 on
+            2026-01-12; the current file does not
+          Build jobs that ran it, going by the build records:
+            ci.yml, job test (installed it in 1 build)
+              install scripts: not switched off
+              secrets in reach: none named in the workflow
+              built-in token: read only
+            ci.yml, job deploy (installed it, left a trace in its log in 1 build)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc. package-lock.json took fast-cache 6.0.0 less than an hour after it was
+              published.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job deploy holds 3.
+
+CONFIRMED data-pipeline
+          1 build installed fast-cache 6.0.0: build 3 of ci.yml on 2026-01-12 at 11:01 UTC
+            https://github.example/acme/data-pipeline/actions/runs/1202
+          pnpm-lock.yaml names fast-cache 6.0.0
+          Build jobs that ran it, going by the build records:
+            ci.yml, job build (installed it in 1 build)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: WAREHOUSE_PASSWORD
+              built-in token: read only
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: minimumReleaseAge in
+              pnpm's settings. pnpm-lock.yaml took fast-cache 6.0.0 about 1 hour after it was
+              published.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+LISTED    admin-portal
+          yarn.lock names fast-cache 6.0.0
+          1 build started to install fast-cache 6.0.0 and the record does not show the install
+            finishing: build 8 of build.yml on 2026-01-12 at 10:31 UTC
+            https://github.example/acme/admin-portal/actions/runs/1102
+          Build jobs that may have run it, going by the build records:
+            build.yml, job test (may have installed it in 1 build)
+              install scripts: not switched off
+              secrets in reach: DATABASE_URL, SLACK_WEBHOOK
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: npmMinimalAgeGate in
+              .yarnrc.yml (Yarn 4). yarn.lock took fast-cache 6.0.0 less than an hour after it
+              was published.
+            - Switch install scripts off: enableScripts: false in .yarnrc.yml. This malware
+              would not have run.
+            - Keep secrets out of jobs that install packages: job test holds 2.
+            - Set "permissions:" in build.yml, so the built-in token is read-only unless a job
+              needs more.
+
+LISTED    locked-down
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: VAULT_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc. package-lock.json took fast-cache 6.0.0 about 2 hours after it was
+              published.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+            - Set "permissions:" in ci.yml, so the built-in token is read-only unless a job
+              needs more.
+          Note: GitHub holds no build of this project from before the attack began. It deletes
+            old builds, after 90 days unless the organisation chose another period. So the
+            records cannot show whether a build ran the poisoned code, and this comes from the
+            files alone.
+
+POSSIBLE  mobile-backend
+          package.json asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0, and there
+            is no lockfile to say which version was installed
+          1 build installed packages without a lockfile while fast-cache 6.0.0 could be
+            downloaded: build 2 of ci.yml on 2026-01-12 at 11:20 UTC
+            https://github.example/acme/mobile-backend/actions/runs/1402
+          Build jobs that may have run it, going by the build records:
+            ci.yml, job build (may have installed it in 1 build)
+              install scripts: not switched off
+              secrets in reach: PUSH_KEY
+              built-in token: could request short-lived cloud keys
+          To keep the next one out:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+To do: replace 6 secrets, most powerful first. GitHub shows 3 secrets as not changed since the
+attack.
+   1. AWS_DEPLOY_KEY  cloud account                 checkout-api: replaced on 2026-01-14
+   2. NPM_TOKEN       publishes packages or images  checkout-api: NOT REPLACED, last changed
+                                                    2025-11-02
+   3. PUSH_KEY        can change code               mobile-backend (possible): GitHub has no
+                                                    secret of this name for the project now
+   4. DATABASE_URL    database                      admin-portal: replaced on 2026-01-13
+   5. STRIPE_API_KEY  payments                      checkout-api: NOT REPLACED, last changed
+                                                    2025-06-01 (organisation secret)
+   6. SLACK_WEBHOOK   chat or notification          admin-portal: NOT REPLACED, last changed
+                                                    2024-09-09
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
+  (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
+
+UNKNOWN   2 projects (listed at the end)
+CLEAR     7 projects
+          tools-image
+            Note: 1 build command fetches packages outside the lockfile; the tool did not follow
+            what they bring in: "npx some-linter ."
+            Note: going by the files alone this would be POSSIBLE: .github/workflows/image.yml,
+            job image, runs "sudo npm install -g fast-cache", which fetches fast-cache fresh
+            instead of using the lockfile. GitHub's build records go back past the start of the
+            attack and show no build that could have fetched the poisoned code, so builds are
+            ruled out.
+
+------------------------------------------------------------------------
+Incident 2026-release-step: acme/release-step build step hijacked
+  Poisoned: build step acme/release-step
+  Available from 2026-02-03 08:00 UTC to 2026-02-03 19:30 UTC.
+  This malware steals secrets from the machine that runs it.
+
+CONFIRMED release-tools
+          1 build ran acme/release-step@v2 while that label pointed at the bad commit 1111111,
+            which the build log names: build 12 of release.yml on 2026-02-03 at 10:15 UTC
+            https://github.example/acme/release-tools/actions/runs/2002
+          Build jobs that ran it, going by the build records:
+            release.yml, job publish (ran the build step in 1 build)
+              secrets in reach: RELEASE_TOKEN, SIGNING_KEY
+              built-in token: could change code
+          To keep the next one out:
+            - Name acme/release-step by a full commit ID, not the label v2, which can be moved
+              to other code.
+          Note: 1 build ran acme/release-step@v2 during the attack and got a commit that the
+            incident does not name as bad, going by the build log; not counted
+
+LISTED    infra-scripts
+          .github/workflows/release.yml, job publish, runs acme/release-step pinned to the bad
+            commit 1111111
+          Note: GitHub's build records go back past the start of the attack and show no build
+            that ran the poisoned code, so no build secrets are listed.
+
+To do: replace 2 secrets, most powerful first. GitHub shows 1 secret as not changed since the
+attack.
+   1. RELEASE_TOKEN  publishes packages or images  release-tools: replaced on 2026-02-04
+   2. SIGNING_KEY    signs releases                release-tools: NOT REPLACED, last changed
+                                                   2025-08-08
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+
+CLEAR     12 projects
+
+------------------------------------------------------------------------
+UNKNOWN: the files of 2 projects do not record enough to say either way.
+
+          docs-site
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache
+          legacy-widget
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache
+
+What this check did not cover
+  - Builds and logs that GitHub has deleted. It keeps them for 90 days unless the organisation
+    chose another period. Where the records do not reach back to the attack, the project says so
+    and its verdict comes from the files alone.
+  - Build logs outside the attack. Logs are searched for the builds that ran while the poisoned
+    version could be downloaded; where an incident does not record when it was removed, that is
+    taken as the 3 days after it appeared.
+  - Workflows and build steps kept in another file or repository (reusable workflows, composite
+    steps), and installs inside a Dockerfile. A build that hands over to one is listed under its
+    project as not checked.
+  - A build that was run again. It is dated by its first run, so a second run during the attack
+    of a build first made before it is missed.
+  - Whether the old value of a replaced secret was cancelled where it was issued. GitHub records
+    that a secret was given a new value, and nothing more.
+  - Developer laptops, and build systems other than GitHub Actions.
