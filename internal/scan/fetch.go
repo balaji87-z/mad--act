@@ -145,10 +145,12 @@ var downloaded = regexp.MustCompile(`Download action repository '([^'@\s]+)@([^'
 // log reads the log of one job once, looking for the traces every incident
 // names and for the lines in which the job says which commit it downloaded
 // for each build step.
-func (r *repoScan) log(ctx context.Context, job int64) (*check.Log, error) {
+// With limited set, a project that has had more logs read than the limit
+// gets no more.
+func (r *repoScan) log(ctx context.Context, job int64, limited bool) (*check.Log, error) {
 	r.mu.Lock()
 	log, ok := r.logs[job]
-	if !ok && r.logsStarted >= logLimit {
+	if !ok && limited && r.logsStarted >= logLimit {
 		r.logsSkipped++
 		r.mu.Unlock()
 		return nil, nil

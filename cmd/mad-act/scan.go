@@ -14,6 +14,7 @@ import (
 
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/github"
+	"github.com/balaji87-z/mad-act/internal/history"
 	"github.com/balaji87-z/mad-act/internal/report"
 	"github.com/balaji87-z/mad-act/internal/scan"
 )
@@ -65,6 +66,16 @@ Options:
   --registry-url url
                     (with --rebuild-tree) ask a mirror instead of
                     registry.npmjs.org
+  --state folder    keep the tool's own record of builds there: every scan
+                    writes down the builds it has not seen before (time,
+                    commit, jobs, how their steps ended, the names of their
+                    secrets, the commit each build step ran, and the list
+                    of installed packages when a build prints one), and
+                    reads builds from it that GitHub has deleted since
+  --record-requests n
+                    the most requests one scan spends on that record
+                    (default 1500); a scan that runs out carries on next
+                    time
   --as-of moment    scan as if it were this day (2026-01-14) or moment
                     (2026-01-14T10:00:00Z): builds made after it are not read
   --all             also list clear projects and incidents
@@ -93,6 +104,8 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	cache := fs.String("cache", "", "")
 	apiURL := fs.String("api-url", "", "")
 	asOfText := fs.String("as-of", "", "")
+	state := fs.String("state", "", "")
+	recordRequests := fs.Int("record-requests", 0, "")
 	rebuild := fs.Bool("rebuild-tree", false, "")
 	registryURL := fs.String("registry-url", "", "")
 	all := fs.Bool("all", false, "")
@@ -166,6 +179,10 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 	options := scan.Options{Client: client, Cache: *cache, Forks: *forks, Logs: logs, Now: now, Progress: progress}
 	options.Check.Now = now
+	if *state != "" {
+		options.History = &history.Store{Dir: *state}
+		options.HistoryRequests = *recordRequests
+	}
 	if *rebuild {
 		options.Check.Trees = newTrees(ctx, *registryURL, now)
 	}

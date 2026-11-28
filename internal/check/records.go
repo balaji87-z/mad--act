@@ -22,6 +22,9 @@ type Records struct {
 	Problem string
 	// Runs are the builds that were read, oldest first.
 	Runs []Run
+	// Kept counts the builds among them that GitHub no longer holds and
+	// that come from the record the tool kept itself.
+	Kept int
 }
 
 // Run is one build.
@@ -283,6 +286,10 @@ func (c *checker) records(rec *Records) {
 		c.note("some builds could not be checked: %s", strings.Join(reasons, "; "))
 	}
 
+	if rec.Kept > 0 {
+		c.note("%s read here %s no longer on GitHub; %s from the record this tool kept at the time, which holds how each step ended and not the whole log",
+			plural(rec.Kept, "build", "builds"), isAre(rec.Kept), itThey(rec.Kept))
+	}
 	c.exposureFindings()
 	c.dropAnswered()
 	switch {
@@ -741,4 +748,18 @@ func (c *checker) atRiskUntil() *time.Time {
 		return span.End
 	}
 	return span.Start
+}
+
+func isAre(n int) string {
+	if n == 1 {
+		return "is"
+	}
+	return "are"
+}
+
+func itThey(n int) string {
+	if n == 1 {
+		return "it comes"
+	}
+	return "they come"
 }

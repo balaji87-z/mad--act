@@ -13,10 +13,12 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/github"
+	"github.com/balaji87-z/mad-act/internal/history"
 	"github.com/balaji87-z/mad-act/internal/incident"
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/project"
@@ -61,6 +63,13 @@ type Options struct {
 	// Check holds the sources the check of each project may use beyond
 	// its files and build records.
 	Check check.Options
+	// History is the tool's own record of builds, or nil to keep none.
+	// With it the scan writes down every build it has not seen before,
+	// and reads builds from it that GitHub has deleted since.
+	History *history.Store
+	// HistoryRequests is the most requests one scan spends on bringing
+	// the record up to date. A scan that runs out carries on next time.
+	HistoryRequests int
 	// Progress is told what the scan is doing; nil means nobody is.
 	Progress func(format string, args ...any)
 }
@@ -97,6 +106,24 @@ type Summary struct {
 	// SecretsUnread names the projects whose secret dates could not be read.
 	SecretsUnread []Failure `json:"secret_dates_not_read,omitempty"`
 	Requests      int       `json:"requests_to_github"`
+
+	// OwnRecord is set when the scan kept its own record of builds.
+	OwnRecord *OwnRecord `json:"own_record,omitempty"`
+}
+
+// OwnRecord says what the scan did with the tool's own record of builds.
+type OwnRecord struct {
+	Folder string `json:"folder"`
+	// Added counts the builds written down by this scan, and Held all
+	// the builds on record for the projects scanned.
+	Added int `json:"builds_added"`
+	Held  int `json:"builds_held"`
+	// Used counts the builds read from the record because GitHub no
+	// longer holds them.
+	Used int `json:"builds_read_from_it,omitempty"`
+	// Behind names the projects whose record this scan did not bring up
+	// to date, having spent the requests it may.
+	Behind []string `json:"not_yet_up_to_date,omitempty"`
 }
 
 type Failure struct {
@@ -151,6 +178,13 @@ func Run(ctx context.Context, targets []string, incidents []*incident.Incident, 
 	}
 
 	s := &scanner{opts: opts, incidents: incidents, wanted: wantedIn(incidents), names: map[string]bool{}}
+	if opts.History != nil {
+		if opts.HistoryRequests < 1 {
+			opts.HistoryRequests = 1500
+		}
+		s.historyLeft.Store(int64(opts.HistoryRequests))
+		out.Summary.OwnRecord = &OwnRecord{Folder: opts.History.Dir}
+	}
 	for _, inc := range incidents {
 		for _, name := range inc.PackageNames() {
 			s.names[name] = true
@@ -221,6 +255,14 @@ func Run(ctx context.Context, targets []string, incidents []*incident.Incident, 
 		if r.stored != nil && r.stored.problem != "" {
 			out.Summary.SecretsUnread = append(out.Summary.SecretsUnread, Failure{full, r.stored.problem})
 		}
+		if own := out.Summary.OwnRecord; own != nil && r.hist != nil {
+			own.Added += r.recorded
+			own.Held += len(r.hist.Builds)
+			own.Used += len(r.fromRecord)
+			if r.behind {
+				own.Behind = append(own.Behind, full)
+			}
+		}
 	}
 	out.Summary.Requests = opts.Client.Requests()
 	return out, nil
@@ -235,6 +277,9 @@ type scanner struct {
 	wanted [][]byte
 	// names are the package names the incidents name.
 	names map[string]bool
+	// historyLeft is how many requests may still be spent on the tool's
+	// own record of builds.
+	historyLeft atomic.Int64
 }
 
 func wantedIn(incidents []*incident.Incident) [][]byte {
@@ -278,6 +323,13 @@ type repoScan struct {
 	builds map[int64]bool
 	stored *stored
 
+	// hist is the tool's own record of the repository's builds, and
+	// fromRecord the builds read from it that GitHub no longer lists.
+	hist       *history.Repo
+	fromRecord map[int64]*history.Build
+	recorded   int
+	behind     bool
+
 	// mu guards the logs and their counts, which are read several at once.
 	mu                                           sync.Mutex
 	logsRead, logsGone, logsSkipped, logsStarted int
@@ -291,12 +343,18 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	r.jobs = map[int64][]github.Job{}
 	r.logs = map[int64]*check.Log{}
 	r.builds = map[int64]bool{}
+	r.fromRecord = map[int64]*history.Build{}
 
 	dir, err := r.fetch(ctx)
 	if err != nil {
 		return nil, err
 	}
 	r.dir = dir
+	if r.opts.History != nil {
+		if r.hist, err = r.opts.History.Load(r.host(), r.repo.FullName); err != nil {
+			return nil, fmt.Errorf("reading the tool's own record of builds: %w", err)
+		}
+	}
 	r.commits = project.NewCommits(dir, r.name)
 	p, err := r.commits.At("refs/remotes/origin/" + r.repo.DefaultBranch)
 	if errors.Is(err, project.ErrNoCommit) {
@@ -354,6 +412,11 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 		}
 		results[i] = result
 	}
+	if r.hist != nil {
+		if err := r.keep(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return results, nil
 }
 
@@ -388,7 +451,7 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 		if err != nil {
 			return r.unreadable(err)
 		}
-		if n == 0 {
+		if n == 0 && (r.hist == nil || r.hist.Before(upTo) == 0) {
 			r.noneBefore = upTo
 			return &check.Records{}, nil
 		}
@@ -399,6 +462,7 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 	if err != nil {
 		return r.unreadable(err)
 	}
+	runs = r.withRecord(runs, from, to)
 	rec := &check.Records{}
 	if fromFiles >= check.Possible || len(runs) > 0 {
 		// Any build from before the attack began shows that the list has
@@ -409,6 +473,9 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 				rec.Complete = true
 				break
 			}
+		}
+		if r.hist != nil && r.hist.Before(start) > 0 {
+			rec.Complete = true
 		}
 		if !rec.Complete {
 			n, err := r.runsBefore(ctx, from)
@@ -428,12 +495,19 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 		if !inAttack && (files == nil || r.opts.Check.FromFiles(inc, files, nil) < check.Possible) {
 			continue
 		}
+		out := check.Run{Number: run.Number, URL: run.HTMLURL, Workflow: run.Path, Commit: run.Commit, Started: run.Created, Files: files}
+		if kept := r.fromRecord[run.ID]; kept != nil {
+			r.builds[run.ID] = true
+			out.Jobs = r.keptJobs(kept)
+			rec.Kept++
+			rec.Runs = append(rec.Runs, out)
+			continue
+		}
 		jobs, err := r.jobsOf(ctx, run.ID)
 		if err != nil {
 			return r.unreadable(err)
 		}
 		r.builds[run.ID] = true
-		out := check.Run{Number: run.Number, URL: run.HTMLURL, Workflow: run.Path, Commit: run.Commit, Started: run.Created, Files: files}
 		for _, job := range jobs {
 			rj := check.RunJob{Name: job.Name, Conclusion: job.Conclusion}
 			if job.Started != nil {
@@ -465,7 +539,7 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 		go func() {
 			defer wg.Done()
 			defer func() { <-limit }()
-			logs[i], errs[i] = r.log(ctx, w.id)
+			logs[i], errs[i] = r.log(ctx, w.id, true)
 		}()
 	}
 	wg.Wait()

@@ -331,6 +331,16 @@ func (p *printer) scan(run Run, known int) {
 		}
 	}
 	p.wrapped("  ", "    ", fmt.Sprintf("%s, in %s to GitHub.", read, count(s.Requests, "request")))
+	if own := s.OwnRecord; own != nil {
+		text := fmt.Sprintf("Own record of builds: %s added, %s held, in %s.", count(own.Added, "build"), count(own.Held, "build"), own.Folder)
+		if own.Used > 0 {
+			text += fmt.Sprintf(" %s read from it that GitHub no longer holds.", countVerb(own.Used, "build was", "builds were"))
+		}
+		if n := len(own.Behind); n > 0 {
+			text += fmt.Sprintf(" Not yet up to date for %s (%s); the next scan carries on.", count(n, "project"), shorten(own.Behind, 4))
+		}
+		p.wrapped("  ", "    ", text)
+	}
 	var left []string
 	if n := len(s.Forks); n > 0 {
 		left = append(left, fmt.Sprintf("%s of other people's projects (--forks includes them)", countVerb(n, "copy", "copies")))
