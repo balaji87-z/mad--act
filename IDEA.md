@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Five commands are built. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (the first three steps of stage 1). `mad-act feed` picks up new incidents from a public list, and `mad-act versions` labels every version in use (the first two steps of stage 2). The last step of stage 1, a planted test organisation on GitHub, was run on 2026-11-28: no planted case was missed and no clean project wrongly flagged (see "Stage 1 in steps"). Stage 1 is complete. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built; stages 3 to 5 are not started. There are seven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). "Am I affected?" is a working title.
 
 ## Summary
 
@@ -189,7 +189,7 @@ Not checked: developer laptops, build systems other than GitHub.
 
 8. **Rank secrets by power.** A production cloud key comes before a chat webhook.
 9. **Replacement guides.** Step-by-step instructions per secret type, and automatic replacement where the provider allows it.
-10. **Automatic follow-up.** Open a task for each project owner with a checklist, and produce a final incident report for management and auditors.
+10. **Automatic follow-up.** Open a task for each project owner with a checklist, and produce a final incident report for management and auditors. Built on 2026-11-28 as `mad-act tasks` and `mad-act report`; the task is opened in the project, and nobody is assigned.
 11. **Explain why each project was exposed** and how to avoid it next time: add a lockfile, switch install scripts off, wait a few days before taking new versions, give each job fewer secrets.
 
 **Reach more people**
@@ -199,7 +199,7 @@ Not checked: developer laptops, build systems other than GitHub.
 
 **Prove it works**
 
-14. **Time-to-safe.** Measure the hours from the news breaking to every secret replaced.
+14. **Time-to-safe.** Measure the hours from the news breaking to every secret replaced. Built on 2026-11-28, in the scan's report.
 
 **Check the whole stack, every day**
 
@@ -221,9 +221,9 @@ Not checked: developer laptops, build systems other than GitHub.
 
 **Remove the guessing**
 
-17. **Record what was installed.** An optional one-line step that teams add to a build. It saves the full list of installed packages, so every later incident gets "confirmed" or "clear" for that build instead of "possible" or "unknown".
-18. **Keep its own build history.** Once the tool runs on a schedule, it stores a small record of each build: time, commit, job and secret names. That record outlives the 90 days GitHub keeps.
-19. **Rebuild the package tree for projects without a lockfile.** The npm registry records when every version was published, and keeps that record for versions it later removed. This was checked on 2026-11-27 for keyv 6.0.0, axios 1.14.1, ua-parser-js 0.7.29 and chalk 5.6.1: all four are gone from the registry, and all four still have their publish time. With those times the tool can work out which versions npm would have picked at the minute a build ran. Not built or tested yet.
+17. **Record what was installed.** An optional one-line step that teams add to a build. It saves the full list of installed packages, so every later incident gets "confirmed" or "clear" for that build instead of "possible" or "unknown". Built on 2026-11-28: the line is `npm ls --all`, and the scan reads the list from the build log.
+18. **Keep its own build history.** Once the tool runs on a schedule, it stores a small record of each build: time, commit, job and secret names. That record outlives the 90 days GitHub keeps. Built on 2026-11-28 as `mad-act scan --state`.
+19. **Rebuild the package tree for projects without a lockfile.** The npm registry records when every version was published, and keeps that record for versions it later removed. This was checked on 2026-11-27 for keyv 6.0.0, axios 1.14.1, ua-parser-js 0.7.29 and chalk 5.6.1: all four are gone from the registry, and all four still have their publish time. With those times the tool can work out which versions npm would have picked at a past moment. Built on 2026-11-28 as `--rebuild-tree`, for the end of the attack and not for the minute of each build; the reason is under "Stage 2 in steps".
 
 ## Build plan
 
@@ -286,6 +286,8 @@ Choices made for the scan, and why:
 - **The token is read from the environment**, never from the command line, where other users of the computer and the shell history could see it. It is sent to the API and, for fetching, to the same server, and nowhere else.
 - **A project that cannot be read is named, and the run fails.** The rest is still reported, with exit status 2.
 
+Since then the scan has learnt to read the lists of installed packages that builds print, to keep its own record of builds, to work out the package tree of a project without a lockfile and to measure the time to safe; these are described under "Stage 2 in steps".
+
 Not built yet in the scan: the owner of each secret, incidents saved by `mad-act feed` (the scan uses the built-in ones or `--incident`), and following a workflow into another file.
 
 How a new incident file is started (step C):
@@ -335,7 +337,7 @@ What step D gave, from the run on GitHub of 2026-11-28:
 - The planted projects are public, in the account `balaji87-z`, each with `planted-` before its name. The scan read them together with the 8 real projects of that account: 36 builds and 62 build logs, in 174 requests.
 - Of the 10 cases the poisoned code reached, 5 are confirmed, 4 are flagged without being confirmed, 1 has no answer and none is missed. Of the 28 cases it never reached, 26 are clear, 2 have no answer and none is wrongly flagged. Every verdict is the one the tool is designed to give.
 - The first scan wrongly flagged one project. The tool believed "no build installed it" only with a build from more than six hours before the attack, and these projects were minutes old. A build from just before the attack is now enough. The numbers above are from the scan after that repair.
-- The poisoned code ran in three builds that the tool could not confirm, all in projects with no lockfile entry for the package. Their build logs name the installed version. Reading installed versions from build logs is the next thing that would raise the count of confirmed cases; it is not built.
+- The poisoned code ran in three builds that the tool could not confirm, all in projects with no lockfile entry for the package. Their build logs name the installed version. Reading those lists was built the same day as part of stage 2 (step C), and the three are confirmed since.
 - The real projects came out clear, except this repository, which is listed for the package because it holds the planted lockfiles.
 
 Choices made for the planted organisation, and why:
@@ -352,7 +354,7 @@ Choices made for the planted organisation, and why:
 |---|---|---|
 | A | The feed reader (`mad-act feed`), and a state folder so it can run on a schedule and report only what is new. Secrets ranked by power (8). What would have kept each exposed project out (11). | Built on 2026-11-27 |
 | B | The safe-version check (15), `mad-act versions`: poisoned, too fresh or fine for every version in use, and how soon after release each project updates. | Built on 2026-11-27 |
-| C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | Not started; the scan they need is built |
+| C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | Built on 2026-11-28 |
 
 How the feed reader works:
 
@@ -427,6 +429,38 @@ Choices made for the safe-version check, and why:
 - **A registry that cannot be reached is not a pass.** The poisoned versions are still reported, since they need no registry, but the run ends with exit status 2.
 - **Shallow checkouts.** A build machine usually fetches only the newest commit, whose date says nothing about when its versions were taken. The tool notices this, judges by age alone, and says how to fetch the full history.
 
+How the last parts of stage 2 work (step C):
+
+1. **What a build installed (17).** A build that runs `npm ls --all`, `pnpm ls --depth Infinity` or `yarn list` after its install prints the versions it really has. The scan already reads the logs of the builds that ran during an attack, and now finds these lists in them. A list that names the poisoned version makes the project confirmed. A full list that does not name it rules that build out, and when every build that could have fetched the version printed one, the project is clear.
+2. **The package tree (19).** With `--rebuild-tree`, the tool takes each `package.json` that has no lockfile and asks the registry about the packages it names: the newest version each rule accepted at the end of the attack, then the rules of that version, and so on down. If a package below asks for the poisoned one with a rule that accepts the poisoned version, the project is possible, and the report names the way in. If the whole tree has no way to it, the project is clear, marked as a calculation.
+3. **The tool's own record (18).** With `--state`, every scan writes down each build it has not seen before: time, commit, jobs, how each step ended, the names of the secrets each job was handed, the commit each build step ran, and the list of installed packages when one was printed. A later scan adds the builds on record that GitHub no longer lists to the ones GitHub does list, and checks them the same way.
+4. **Time to safe (14).** An incident file can say when the attack was made public (`reported`). The scan measures from there to the latest change among the secrets in reach, once GitHub shows every one as changed since the last build that ran the poisoned code. Until then it says how long it has been.
+5. **Tasks (10).** `mad-act tasks` scans and writes one task for each project that is confirmed, listed or possible: the findings with links, the jobs and what they could reach, and a checklist. With `--open` it opens the task as an issue in the project, or rewrites the issue an earlier run opened.
+6. **The report (10).** `mad-act report` scans and writes one Markdown report for each incident that reached a project: summary, time to safe, timeline, each project with what was found and what is done, open items, what could not be settled, what was not covered, and how the report was made.
+
+What step C gave, measured on 2026-11-28 on the planted organisation on GitHub:
+
+- The three builds that ran the poisoned code without a lockfile entry (mobile-backend, hidden-dep, tools-image) are now confirmed, from the lists they printed. The planted cases the code reached stand at 8 confirmed and 2 flagged, from 5 and 4 with 1 unknown.
+- The two projects without a lockfile that the code never reached (docs-site, legacy-widget) are now clear with `--rebuild-tree`, pointed at the planted package store: the tool worked out that they would have installed 1 and 2 packages, none of them poisoned. All 28 clean cases are clear, from 26.
+- A scan with `--state` wrote down the 6 builds of two planted projects in 28 requests. Whether the record is read back correctly once GitHub deletes those builds cannot be seen for 90 days; the tests show it against a stand-in for GitHub that drops its builds.
+- `mad-act report` and `mad-act tasks` were run on the 19 planted projects. Their output is in `planted/results`: a report on each of the two incidents and ten tasks. The tasks were printed, not opened as issues; opening is tested against the stand-in only.
+- The time to safe for the planted package reads "not there yet: 7 of the 9 secrets are not replaced", which is what was planted: two of the secrets in its reach were replaced and seven left.
+
+Choices made for step C, and why:
+
+- **The list is read from the build log, and the step is a plain `npm ls`.** A step of the tool's own would have to be installed in every build, and would be one more thing in the build to trust. `npm ls` is already there, many projects already run it, and the scan already reads the logs. The price is that the list lives only as long as the log, which is what the tool's own record is for.
+- **Only a full list rules a build out.** `npm ls` without `--all` shows the packages the project asks for and not what they bring in, so it can confirm and cannot clear. A list in JSON or one line per package is not read yet.
+- **The tree is worked out for the end of the attack, once for each `package.json`, and not for the minute of each build.** What matters is whether any package below accepts the poisoned version, and that depends on the rules, which do not change from minute to minute. Whether a build then fetched it is decided as before, by whether a build installed during the attack.
+- **A worked-out tree gives "possible" or "clear", never "confirmed".** npm can settle two rules for one package on an older version than the newest, and a mirror or a cache can hand out something else. So a way in is only possible, and a clear from the tree is marked as a calculation in the report.
+- **`--rebuild-tree` is off unless asked for.** It sends the names of a project's packages to the registry, and `mad-act check` is otherwise offline. A tree that cannot be followed to its end (a private package, a package from git, a removed version) changes nothing.
+- **The record holds what a later check needs, not the logs.** How each step ended, the commit each build step ran and the list of installed packages are a few hundred bytes for a build. A log can be megabytes. The price: a trace of malware cannot be searched for in a build that GitHub has deleted.
+- **The record is filled oldest build first, with a limit on requests.** GitHub deletes the oldest builds first, and a scan that stops half-way has still saved the ones most at risk. The next scan carries on.
+- **A task is an issue in the project, found again by a hidden first line.** Whoever watches the project sees it, and nobody has to be looked up. The marker makes a second run rewrite the same issue, and a run that finds nothing new writes nothing. The tool never closes an issue: the last item on every list is one it cannot check.
+- **Writing to GitHub needs `--open`.** Everything else the tool does is a read, and a token that can only read is enough for it.
+- **The clock for time to safe starts when the attack was made public.** Before that nobody could have acted. Where the incident file does not say, it starts when the attack ended, and the report says which.
+
+Not built yet in step C: lists in JSON; the tree for the minute of each build; assigning a task to a person; closing a task; and a record of what earlier scans reported, so that the report could say when the tool first flagged a project.
+
 ## Incident file
 
 One small file per attack. The format below is the one the tool reads, shown with the made-up incident from the example. The real files are in `incidents/`.
@@ -437,6 +471,8 @@ title: fast-cache 6.0.0 poisoned
 target: build-secrets  # or: browser (acts on the site's users, not the build),
                        # or: unknown (the source does not say)
 incomplete: ""         # a note when the list of packages is known to be partial
+reported: 2026-01-12T12:40:00Z   # when the attack was made public; the time to
+                                 # safe is measured from here (left out when not known)
 packages:
   - ecosystem: npm
     name: fast-cache
@@ -479,7 +515,7 @@ Two details of the conversion come from how npm handles a removed package. npm p
 - Done, on disk: `testdata/org` holds 14 planted projects and the tests check the verdict of each.
 - Done, against a stand-in for GitHub: the tests give the same 14 projects builds, logs and stored secrets, served from a local server, and check the verdict of each with build records.
 - Done, on GitHub: a test organisation with planted cases: projects that installed a poisoned version, projects that narrowly missed it, projects without lockfiles, projects on Yarn and pnpm, projects that installed with install scripts off, projects that install outside the lockfile, and clean projects. Its attack is made up and played out live, because the projects of a test cannot install a version that npm removed years ago; the incident files for real past attacks are in `incidents/` and are tested on disk.
-- Done: of the 38 planted cases, none was missed and none wrongly flagged; 9 of the 10 that the poisoned code reached were found, and 5 of those confirmed.
+- Done: of the 38 planted cases, none is missed and none wrongly flagged. All 10 that the poisoned code reached are found, 8 of them confirmed, and all 28 that it did not reach are clear.
 - Done: the test organisation and the results are public, in `planted/README.md`, with the commands to repeat them.
 
 ## Access the tool needs

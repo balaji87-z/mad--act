@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -33,11 +34,11 @@ var store = map[string]string{
 	"@acme/tool":     `{"time": {"1.0.0": "2025-01-01T00:00:00Z"}, "versions": {"1.0.0": {"dependencies": {"cache": "npm:fast-cache@^6.0.0"}}}}`,
 }
 
-func resolver(t *testing.T) (*Resolver, *int) {
+func resolver(t *testing.T) (*Resolver, *atomic.Int64) {
 	t.Helper()
-	asked := 0
+	asked := &atomic.Int64{}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		asked++
+		asked.Add(1)
 		name := strings.Replace(strings.TrimPrefix(req.URL.EscapedPath(), "/"), "%2F", "/", 1)
 		doc, ok := store[name]
 		if !ok {
@@ -47,7 +48,7 @@ func resolver(t *testing.T) (*Resolver, *int) {
 		w.Write([]byte(doc))
 	}))
 	t.Cleanup(server.Close)
-	return &Resolver{Source: registry.New(server.URL), Now: day("2026-02-20T12:00:00Z")}, &asked
+	return &Resolver{Source: registry.New(server.URL), Now: day("2026-02-20T12:00:00Z")}, asked
 }
 
 func day(stamp string) time.Time {
@@ -153,21 +154,21 @@ func TestAnswersAreKept(t *testing.T) {
 	trees := &Trees{Resolver: r}
 	manifestRules := rules(t, `{"dependencies": {"web-kit": "^2.0.0"}}`)
 	first := trees.Walk(manifestRules, day("2026-01-12T13:00:00Z"), []string{"fast-cache"})
-	n := *asked
-	if n == 0 || trees.Walk(manifestRules, day("2026-01-12T13:00:00Z"), []string{"fast-cache"}) != first || *asked != n {
-		t.Errorf("asked %d times, then %d", n, *asked)
+	n := asked.Load()
+	if n == 0 || trees.Walk(manifestRules, day("2026-01-12T13:00:00Z"), []string{"fast-cache"}) != first || asked.Load() != n {
+		t.Errorf("asked %d times, then %d", n, asked.Load())
 	}
 
 	again, askedAgain := resolver(t)
 	again.Cache = r.Cache
 	res := again.Walk(context.Background(), manifestRules, day("2026-01-12T13:00:00Z"), []string{"fast-cache"})
-	if *askedAgain != 0 || !reflect.DeepEqual(res, first) {
-		t.Errorf("a second check asked the registry %d times; %+v", *askedAgain, res)
+	if askedAgain.Load() != 0 || !reflect.DeepEqual(res, first) {
+		t.Errorf("a second check asked the registry %d times; %+v", askedAgain.Load(), res)
 	}
 	again.Now = again.Now.Add(48 * time.Hour)
 	again.packs = nil
 	again.Walk(context.Background(), manifestRules, day("2026-01-12T13:00:00Z"), []string{"fast-cache"})
-	if *askedAgain == 0 {
+	if askedAgain.Load() == 0 {
 		t.Error("an answer two days old was used again")
 	}
 }

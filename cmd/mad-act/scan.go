@@ -34,8 +34,9 @@ disk. Then it reads the build records:
     on which commit, so the lockfile is read exactly as each build had it
   - whether the install step of each build finished, which is what makes a
     project CONFIRMED
-  - the build logs, for traces of the malware and for the commit that a
-    build step's label pointed at when the build ran
+  - the build logs, for traces of the malware, for the commit that a
+    build step's label pointed at when the build ran, and for the list of
+    installed packages when a build prints one ("npm ls --all")
   - the names of the stored secrets and the date each was last changed, to
     show which of the secrets in reach have been replaced since
 

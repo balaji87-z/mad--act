@@ -46,6 +46,14 @@ records are written out in `cmd/mad-act/scan_test.go`.
 | near-miss, python-service | CLEAR | CLEAR | builds during the attack, with nothing in their logs |
 | forked-lib, empty | | left out | a copy of someone else's project, and a project with no commits |
 
+The same stand-in serves the tests of the parts that follow a scan:
+
+- `expected-incident-report.md` is what `mad-act report` writes about the two incidents. The fast-cache incident file says when the attack was made public (`reported`), which is where its time to safe is measured from.
+- `mad-act tasks --open` opens its tasks as issues on the stand-in, which fails any test in which another command tries to write.
+- For the tool's own record of builds (`--state`), a first scan writes the builds down, the stand-in then drops them, and a second scan must reach the same verdicts from the record.
+- For the lists of installed packages, the log of a build gets the output of `npm ls --all`. The lists in `internal/scan/lists_test.go` are cut from the logs of real builds.
+- For `--rebuild-tree`, a made-up registry in `cmd/mad-act/tree_test.go` says when each version of web-kit, fast-cache and markdown-thing was published and what it asks for. With it docs-site comes out CLEAR, and legacy-widget POSSIBLE through web-kit.
+
 ## Feed
 
 `feed/osv/` holds made-up OSV records and `feed/registry/` the made-up

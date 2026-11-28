@@ -347,11 +347,10 @@ func TestScore(t *testing.T) {
 		t.Fatalf("%d rows, want one for each project and incident", len(rows))
 	}
 	got := tally(rows)
-	// Of the ten cases the poisoned code reached, four are flagged without
-	// being confirmed: admin-portal and locked-down (LISTED), mobile-backend
-	// and tools-image (POSSIBLE).
+	// Of the ten cases the poisoned code reached, two are flagged without
+	// being confirmed: admin-portal and locked-down (LISTED).
 	want := Tally{
-		Reached: 10, Confirmed: 4, Flagged: 4, NoAnswer: 1, Missed: 1,
+		Reached: 10, Confirmed: 7, Flagged: 2, NoAnswer: 0, Missed: 1,
 		Clean: 28, Cleared: 25, CleanNoAnswer: 2, WronglyFlagged: 1,
 		NotAsDesigned: 2,
 	}
@@ -362,7 +361,7 @@ func TestScore(t *testing.T) {
 	for _, fragment := range []string{
 		"| pr-preview |", "| CLEAR | missed (designed to say CONFIRMED) |",
 		"| near-miss |", "| POSSIBLE | wrongly flagged (designed to say CLEAR) |",
-		"| hidden-dep |", "| UNKNOWN | no answer: without a lockfile nothing records the packages that other packages bring in |",
+		"| docs-site |", "| UNKNOWN | no answer: without a lockfile the tool cannot rule the package out, unless it works out the package tree |",
 		"Clear, and rightly so, because they have nothing to do with it: ",
 	} {
 		if !strings.Contains(text, fragment) {

@@ -8,6 +8,7 @@ summary: >-
   published to the organisation's own package store, with an install script,
   to stand for a poisoned version, and removed again a few minutes later.
 target: build-secrets
+reported: 2026-11-28T17:53:22Z
 packages:
   - ecosystem: npm
     name: fast-cache-planted

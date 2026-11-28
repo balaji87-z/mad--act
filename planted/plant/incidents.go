@@ -39,6 +39,7 @@ summary: >-
   published to the organisation's own package store, with an install script,
   to stand for a poisoned version, and removed again a few minutes later.
 target: build-secrets
+reported: %s
 packages:
   - ecosystem: npm
     name: %s
@@ -51,7 +52,7 @@ traces:
   domains: ["example-exfil.invalid"]
 references:
   - %s
-`, packageIncident, s.Owner, poisonedPackage, poisonedVersion, stamp(*s.Began), stamp(packageEnd(*s.Ended)), source),
+`, packageIncident, s.Owner, stamp(*s.Ended), poisonedPackage, poisonedVersion, stamp(*s.Began), stamp(packageEnd(*s.Ended)), source),
 
 		stepIncident + ".yaml": fmt.Sprintf(`# The planted attack of the mad-act test organisation. It is not a real
 # attack: release-step is a made-up build step, and the hijacked copy only
@@ -63,6 +64,7 @@ summary: >-
   moved to a commit that stands for a hijacked copy, a new label v2.4.0 was
   added there, and both were undone a few minutes later.
 target: build-secrets
+reported: %s
 actions:
   - name: %s
     commits: ["%s"]
@@ -72,7 +74,7 @@ actions:
       end: %s
 references:
   - %s
-`, stepIncident, step, s.Owner, step, s.BadCommit, stamp(*s.Began), stamp(*s.Ended), source),
+`, stepIncident, step, s.Owner, stamp(*s.Ended), step, s.BadCommit, stamp(*s.Began), stamp(*s.Ended), source),
 	}
 	for name, text := range files {
 		if _, err := incident.Parse([]byte(text)); err != nil {

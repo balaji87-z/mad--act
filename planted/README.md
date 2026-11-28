@@ -2,7 +2,7 @@
 
 This folder builds a small organisation on GitHub in which an attack is acted out, so that `mad-act scan` can be tested against real projects, real builds and real build logs, and the answers compared with what is known to have happened.
 
-**State:** run on GitHub on 2026-11-28. Of the 10 planted cases that the poisoned code reached, the tool found 9 (5 confirmed, 4 flagged without being confirmed), gave no answer for 1 and missed none. Of the 28 cases it never reached, none is wrongly flagged. The tables are under [Results](#results).
+**State:** run on GitHub on 2026-11-28. Of the 10 planted cases that the poisoned code reached, the tool finds all 10: 8 confirmed, and 2 flagged without being confirmed. Of the 28 cases it never reached, all 28 are clear. The tables are under [Results](#results), with what the first scan of that day said and what changed since.
 
 The planted projects are public: [github.com/balaji87-z, the projects that start with `planted-`](https://github.com/balaji87-z?tab=repositories&q=planted-). They share an account with real projects, so each has `planted-` before the name used below: `checkout-api` is [planted-checkout-api](https://github.com/balaji87-z/planted-checkout-api).
 
@@ -51,12 +51,19 @@ The run of 2026-11-28, with times in UTC:
 | The package store stopped handing out 6.0.0, at the latest | 17:59:00 |
 | The builds after the attack | 17:59 and later |
 
-`mad-act scan balaji87-z` read 27 projects: the 19 planted ones and the 8 real ones of the same account. It read 36 builds and searched 62 build logs, in 174 requests to GitHub.
+The tables below are from this scan of the 19 planted projects, made the same day with the tool as it is now:
+
+```
+mad-act scan balaji87-z/planted-admin-portal ... --incident planted/results/incidents --all \
+    --rebuild-tree --registry-url https://raw.githubusercontent.com/balaji87-z/planted-registry/main
+```
+
+It read 32 builds and searched 37 build logs, in 147 requests to GitHub.
 
 | | Cases | What the tool said |
 |---|---|---|
-| The poisoned code reached the project, or its files name it | 10 | 5 confirmed, 4 flagged without being confirmed, 1 unknown, **0 missed** |
-| It never reached the project | 28 | 26 clear, 2 unknown, **0 wrongly flagged** |
+| The poisoned code reached the project, or its files name it | 10 | 8 confirmed, 2 flagged without being confirmed, 0 unknown, **0 missed** |
+| It never reached the project | 28 | 28 clear, 0 unknown, **0 wrongly flagged** |
 
 Incident `planted-fast-cache`:
 
@@ -66,12 +73,12 @@ Incident `planted-fast-cache`:
 | admin-portal | Yarn lockfile took 6.0.0 during the attack; the install step of its build failed part-way | fetched by a build, not run | LISTED | found, not confirmed: a failed install step does not show whether the install script ran |
 | data-pipeline | pnpm lockfile took 6.0.0 during the attack; its build installed it with install scripts switched off | fetched by a build, not run | CONFIRMED | found |
 | locked-down | npm lockfile took 6.0.0 during the attack; the project has never been built | named in its files, never built | LISTED | found, not confirmed |
-| mobile-backend | no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack | ran in a build | POSSIBLE | found, not confirmed: without a lockfile nothing records which version a build installed |
-| hidden-dep | no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack | ran in a build | UNKNOWN | no answer: without a lockfile nothing records the packages that other packages bring in |
-| tools-image | a build ran "npm install -g fast-cache-planted" during the attack | ran in a build | POSSIBLE | found, not confirmed: an install outside the lockfile does not record which version it fetched |
+| mobile-backend | no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack and printed what it had installed | ran in a build | CONFIRMED | found |
+| hidden-dep | no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack, and the build printed what it had installed | ran in a build | CONFIRMED | found |
+| tools-image | a build ran "npm install -g fast-cache-planted" during the attack and printed the packages of the machine | ran in a build | CONFIRMED | found |
 | late-image | the same build command as tools-image, but its builds ran before the attack began and after it ended | never reached it | CLEAR | cleared |
-| docs-site | no lockfile and no builds; it does not use the package | never reached it | UNKNOWN | no answer: without a lockfile the tool cannot rule the package out |
-| legacy-widget | no lockfile and no builds; its own version rule keeps to 4.x | never reached it | UNKNOWN | no answer: without a lockfile the tool cannot rule the package out |
+| docs-site | no lockfile and no builds; it does not use the package | never reached it | CLEAR | cleared |
+| legacy-widget | no lockfile and no builds; its own version rule keeps to 4.x | never reached it | CLEAR | cleared |
 | near-miss | npm lockfile pins 4.5.4; built during the attack | never reached it | CLEAR | cleared |
 | monorepo | a workspace asks for a range that accepts 6.0.0, but the lockfile at the top pins 5.2.0; built during the attack | never reached it | CLEAR | cleared |
 | python-service | does not use npm packages; built during the attack | never reached it | CLEAR | cleared |
@@ -89,18 +96,23 @@ Incident `planted-release-step`:
 
 Clear, and rightly so, because they have nothing to do with it: admin-portal, checkout-api, data-pipeline, docs-site, hidden-dep, late-image, legacy-widget, locked-down, mobile-backend, monorepo, near-miss, pr-preview, python-service, registry, release-step, tools-image.
 
-The files of the run are in [results/](results/): the two incident files, the times and commits (`run.json`), and every case with its verdict (`results.json`).
+The files of the run are in [results/](results/): the two incident files, the times and commits (`run.json`), every case with its verdict (`results.json`), the report on the two incidents as `mad-act report` writes it ([incident-report.md](results/incident-report.md)), and the task for each project that was reached as `mad-act tasks` writes it ([tasks.md](results/tasks.md)). The tasks were printed and not opened as issues.
 
 **How the truth was checked.** By reading the build logs. The deploy job of checkout-api printed both lines of the install script, so the script ran. The builds of mobile-backend, hidden-dep, tools-image and the pull request of pr-preview list `fast-cache-planted@6.0.0` among what they installed, and data-pipeline lists it with install scripts off. The build of admin-portal stopped in its install step. near-miss and monorepo list 4.5.4 and 5.2.0. The release of release-tools during the attack was handed the hijacked commit for the label `v2`, and its release afterwards the repaired one. late-image installed 5.2.0 before the attack and 6.0.1 after it.
 
-**What the real projects of the account got.** All 8 are clear of the build step. 7 are clear of the package, and one is LISTED: mad-act itself, because this folder holds the planted lockfiles that name 6.0.0. That verdict is right, and it is what the tool should say about a project that keeps a poisoned lockfile in a test folder.
+**What the real projects of the account got.** The account also holds 8 real projects, which a scan of the whole account (`mad-act scan balaji87-z`, 27 projects) reads with the planted ones. All 8 are clear of the build step. 7 are clear of the package, and one is LISTED: mad-act itself, because this folder holds the planted lockfiles that name 6.0.0. That verdict is right, and it is what the tool should say about a project that keeps a poisoned lockfile in a test folder.
 
 **What the run turned up.** Two faults, both repaired:
 
 - *In the scan.* The first scan flagged late-image as POSSIBLE, which was the one wrong flag of the run. The tool believes "no build installed it" only when GitHub still holds a build from before the attack, and it asked for one more than six hours before. The planted projects were a few minutes old when the attack began. A build from just before the attack proves the same thing, and the scan now takes it. The tables above are from the scan after that repair.
 - *In the program that plants.* The file of the made-up build step was not valid YAML, so the first builds of release-tools, infra-scripts and careful-app failed before the attack. A second commit repaired the step, the three projects were built again, and the attack was started after that. This is why `planted-release-step` has two commits named "Release 2.3.0" and those three projects have one failed build each.
 
-**What it shows about the limits.** The poisoned code ran in three builds that the tool could not confirm: mobile-backend and tools-image (POSSIBLE) and hidden-dep (UNKNOWN). None has a lockfile entry for the package, and without one the tool has nothing that records the version a build installed. The logs of all three name the version, because these builds list what they installed. Reading such lists from build logs is not built.
+**What the first scan said, and what changed.** The first whole scan of the run, of all 27 projects of the account, gave 5 confirmed, 4 flagged without being confirmed and 1 with no answer for the 10 cases the code reached, and 26 clear and 2 with no answer for the 28 it did not (after the repair above). Two things built later the same day account for the difference:
+
+- *The lists that builds print.* The poisoned code ran in three builds that the first scan could not confirm: mobile-backend, tools-image and hidden-dep. None has a lockfile entry for the package, so nothing in the files records the version a build installed. But each of these builds prints what it installed (`npm ls --all`, `npm ls -g`), and the tool now reads those lists from the logs. All three are confirmed.
+- *The package tree.* docs-site and legacy-widget have no lockfile and no builds, and the first scan could not rule the package out for them. With `--rebuild-tree` the tool follows their rules through the package store as it was at the end of the attack: docs-site would have installed 1 package and legacy-widget 2, and no poisoned version among them. Both are clear, marked as a calculation.
+
+**What is left.** Two cases are flagged and not confirmed, and rightly: the build of admin-portal failed inside its install step, and locked-down was never built. No record says whether the install script ran in the first, and no build exists for the second.
 
 ## How the attack is played out
 
@@ -125,9 +137,12 @@ go run ./planted/plant --owner YOUR-ORG end
 go run ./planted/plant --owner YOUR-ORG incidents --out /tmp/planted
 
 go build -o mad-act ./cmd/mad-act
-GH_TOKEN=$(gh auth token) ./mad-act scan YOUR-ORG --incident /tmp/planted/incidents --all --json > /tmp/planted/scan.json
+GH_TOKEN=$(gh auth token) ./mad-act scan YOUR-ORG --incident /tmp/planted/incidents --all --json \
+    --rebuild-tree --registry-url https://raw.githubusercontent.com/YOUR-ORG/registry/main > /tmp/planted/scan.json
 go run ./planted/plant --out /tmp/planted score /tmp/planted/scan.json
 ```
+
+`--rebuild-tree` is what clears the two projects without a lockfile; without it they come out UNKNOWN, which the results count as no answer. `mad-act tasks` and `mad-act report` take the same arguments as the scan.
 
 The three steps take about half an hour together, most of it waiting for builds and for the file server. Every command the program runs is printed. A step that stops half-way can be run again and carries on.
 

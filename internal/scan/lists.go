@@ -107,6 +107,10 @@ var (
 )
 
 func (r *listReader) line(line []byte) {
+	// Most lines of a log are the output of steps that print no list.
+	if r.list == nil && !r.header && !bytes.Contains(line, anyGroup) {
+		return
+	}
 	line = bytes.TrimRight(stamped.ReplaceAll(line, nil), "\r\n")
 	switch {
 	case bytes.HasPrefix(line, groupRun):

@@ -43,6 +43,10 @@ type expectation struct {
 	// the truth, Limit says which known limit of the tool it shows.
 	Want  string
 	Limit string
+	// Rebuilt is the verdict the tool should reach when the scan also
+	// works out the package tree from the package store (--rebuild-tree),
+	// where that differs from Want.
+	Rebuilt string
 }
 
 // project is one planted project. Its files are in planted/projects/NAME:
@@ -110,9 +114,8 @@ var projects = []plantedProject{
 		Secrets:  []string{"PUSH_KEY"},
 		Rotated:  []string{"PUSH_KEY"},
 		Dispatch: map[Phase][]string{During: {"ci.yml"}},
-		Package: expectation{Truth: Ran, Want: "POSSIBLE",
-			What:  "no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack",
-			Limit: "without a lockfile nothing records which version a build installed"},
+		Package: expectation{Truth: Ran, Want: "CONFIRMED",
+			What: "no lockfile, and its own version rule accepts 6.0.0; a build installed it during the attack and printed what it had installed"},
 		Step: untouched,
 	},
 	{
@@ -120,18 +123,16 @@ var projects = []plantedProject{
 		OnPush:   true,
 		Secrets:  []string{"SEARCH_API_KEY"},
 		Dispatch: map[Phase][]string{During: {"ci.yml"}},
-		Package: expectation{Truth: Ran, Want: "UNKNOWN",
-			What:  "no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack",
-			Limit: "without a lockfile nothing records the packages that other packages bring in"},
+		Package: expectation{Truth: Ran, Want: "CONFIRMED",
+			What: "no lockfile, and it does not ask for the package itself: web-kit-planted brought 6.0.0 in during the attack, and the build printed what it had installed"},
 		Step: untouched,
 	},
 	{
 		Name:     "tools-image",
 		Secrets:  []string{"REGISTRY_PASSWORD"},
 		Dispatch: map[Phase][]string{Before: {"image.yml"}, During: {"image.yml"}},
-		Package: expectation{Truth: Ran, Want: "POSSIBLE",
-			What:  "a build ran \"npm install -g fast-cache-planted\" during the attack",
-			Limit: "an install outside the lockfile does not record which version it fetched"},
+		Package: expectation{Truth: Ran, Want: "CONFIRMED",
+			What: "a build ran \"npm install -g fast-cache-planted\" during the attack and printed the packages of the machine"},
 		Step: untouched,
 	},
 	{
@@ -144,16 +145,16 @@ var projects = []plantedProject{
 	},
 	{
 		Name: "docs-site",
-		Package: expectation{Truth: Untouched, Want: "UNKNOWN",
+		Package: expectation{Truth: Untouched, Want: "UNKNOWN", Rebuilt: "CLEAR",
 			What:  "no lockfile and no builds; it does not use the package",
-			Limit: "without a lockfile the tool cannot rule the package out"},
+			Limit: "without a lockfile the tool cannot rule the package out, unless it works out the package tree"},
 		Step: untouched,
 	},
 	{
 		Name: "legacy-widget",
-		Package: expectation{Truth: Untouched, Want: "UNKNOWN",
+		Package: expectation{Truth: Untouched, Want: "UNKNOWN", Rebuilt: "CLEAR",
 			What:  "no lockfile and no builds; its own version rule keeps to 4.x",
-			Limit: "without a lockfile the tool cannot rule the package out"},
+			Limit: "without a lockfile the tool cannot rule the package out, unless it works out the package tree"},
 		Step: untouched,
 	},
 	{

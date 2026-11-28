@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has not yet been pointed at an organisation that a real attack reached. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has not yet been pointed at an organisation that a real attack reached. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -21,10 +21,13 @@ On GitHub it also reads the build records:
 
 - which builds ran during the attack, and the lockfile exactly as each build had it
 - whether the install step of each build finished, which is what makes a project CONFIRMED
-- the build logs, for traces of the malware
-- the date each stored secret was last changed, to show which have been replaced since
+- the build logs, for traces of the malware, and for the list of installed packages when a build prints one
+- the date each stored secret was last changed, to show which have been replaced since, and how long that took
+- and it can keep its own record of builds, which outlives the 90 days GitHub keeps them
 
-It never sees secret values. `mad-act check` does not use the network. `mad-act scan`, `mad-act feed`, `mad-act versions` and `mad-act new` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
+After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, and a report on the incident for managers and auditors.
+
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act scan` (and `tasks` and `report`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
 
 ## Try it
 
@@ -142,7 +145,7 @@ The full report is in [testdata/expected-scan-report.txt](testdata/expected-scan
 
 "The records go back past the attack" means GitHub still holds a build of the project from before the attack began. GitHub deletes old builds and logs (after 90 days, unless the organisation chose another period), so an empty list from a project with no older build proves nothing. In that case the verdict stays what the files give, and the project says so.
 
-**The token.** The scan reads, and never writes. Make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the organisation with read-only access to Contents, Actions, Secrets and Environments, and for an organisation its Secrets too. Put it in `MAD_ACT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; it is never given on the command line. If you use the GitHub command-line tool, `GH_TOKEN=$(gh auth token) ./mad-act scan your-org` works, with whatever access that login has. Without a token only public projects are read, without logs or secret dates, and GitHub allows 60 requests an hour.
+**The token.** The scan reads, and never writes (`mad-act tasks --open` is the one command that writes, and it needs Issues access on top of what follows). Make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the organisation with read-only access to Contents, Actions, Secrets and Environments, and for an organisation its Secrets too. Put it in `MAD_ACT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; it is never given on the command line. If you use the GitHub command-line tool, `GH_TOKEN=$(gh auth token) ./mad-act scan your-org` works, with whatever access that login has. Without a token only public projects are read, without logs or secret dates, and GitHub allows 60 requests an hour.
 
 **What it reads, and where it keeps it.** Every project's commits are fetched with git into a cache folder (`--cache`, by default `mad-act/repos` in your cache folder), on every branch and every pull request. Nothing is checked out: the files are read straight from git, so no code from a project is ever written out as a file or run. A second scan fetches only what changed. The cache holds the commits of your private projects too, so treat it like a checkout. From the API the scan reads the list of projects, the builds, their jobs and logs, and the names and dates of the stored secrets. GitHub never reveals a secret's value.
 
@@ -156,11 +159,103 @@ Things to know:
 - **`--forks`** also scans copies of other people's projects, which are left out otherwise.
 - **Exit status** is 1 when any project is CONFIRMED, LISTED or POSSIBLE, and 2 when the scan could not run or one project could not be read. The report names any project it could not read.
 
+## Remove the guessing
+
+Three things turn "possible" and "unknown" into an answer. Each is optional.
+
+### Let builds say what they installed
+
+A project without a lockfile leaves no record of the versions a build installed, and neither does `npm install -g some-tool`. One line in the workflow, after the install, makes the build print them:
+
+```yaml
+      - run: npm ci
+      - run: npm ls --all || true     # pnpm: pnpm ls --depth Infinity    Yarn 1: yarn list
+```
+
+For packages installed for the whole machine, `npm ls -g`. The scan reads these lists from the logs of the builds that ran during an attack:
+
+- A list that names the poisoned version makes the project CONFIRMED, with or without a lockfile.
+- A full list that does not name it rules that build out. When every build that could have fetched the poisoned version printed such a list, and the records go back past the attack, the project is CLEAR.
+
+Only the tree that the commands above draw is read, not `--json` or `--parseable`. A list of the top level alone (`npm ls` without `--all`) can confirm, and cannot rule out. The list must come after the install, in the same job.
+
+### Work out what a project without a lockfile would have installed
+
+```
+./mad-act check --rebuild-tree path/to/projects
+./mad-act scan --rebuild-tree your-org
+```
+
+The npm registry records when every version was published, and keeps that for versions it later removed. With `--rebuild-tree` the tool follows the rules of a `package.json` that has no lockfile the way npm would have at the end of the attack: the newest version each rule accepted then, and from it the rules of the packages below.
+
+- A package below that asks for the poisoned one with a rule that accepts the poisoned version makes the project POSSIBLE where it was UNKNOWN, and names the way in.
+- A tree with no way to the poisoned version makes the project CLEAR, with a note that this is a calculation and not a record.
+- A tree that cannot be followed to its end (a package the registry does not know, one fetched from git, a removed version) changes nothing, and the report says what stopped it.
+
+This sends the names of the project's packages to the registry, which is why it is not done unless asked. `--registry-url` asks a mirror. What the registry says is kept for a day in your cache folder. npm can settle two rules for one package on an older version than the newest, so the calculation errs towards POSSIBLE.
+
+### Keep a record that outlives GitHub's
+
+```
+./mad-act scan --state ~/.mad-act your-org
+```
+
+GitHub deletes builds and logs after 90 days unless the organisation chose another period, and an attack can come to light later than that. With `--state` every scan writes down the builds it has not seen before, as one line of JSON each under `builds/` in that folder: the time, the commit, the jobs with how each step ended and the names of the secrets they were handed, the commit each build step ran, and the list of installed packages when the build printed one. Run on a schedule, it holds every build from then on.
+
+A later scan reads from this record the builds that GitHub no longer lists, and says so in the report. That is enough to confirm that a build installed a poisoned version, that it ran a hijacked build step by a moved label, or that its list of installed packages names the version. The logs themselves are not kept, so traces of malware cannot be searched for in them later.
+
+The first scan with `--state` reads every build GitHub still holds, one request for each build and one for each of its logs. `--record-requests` (default 1500) is the most a single scan spends on this; a scan that runs out says so and the next one carries on.
+
+## After the incident
+
+### Time to safe
+
+Under the list of secrets, the scan says how long the response took: from the attack being made public to the last secret in reach being replaced, or how long it has been so far.
+
+```
+Time to safe: not there yet. 3 of the 5 secrets are not replaced, 39 days after the attack was
+  made public on 2026-01-12 at 12:40 UTC. 1 secret is not counted, because GitHub gave no date
+  for it.
+```
+
+The clock starts at `reported` in the incident file, which is when the attack was made public. Without it, it starts when the attack ended. A secret counts as replaced when GitHub shows it as changed after the last build that ran the poisoned code.
+
+### A task for each project
+
+```
+./mad-act tasks your-org            # prints the tasks
+./mad-act tasks --open your-org     # opens them as issues
+```
+
+`mad-act tasks` scans, and writes a task for every project that is CONFIRMED, LISTED or POSSIBLE: what was found, with links to the builds, and a checklist. A secret that GitHub shows as replaced is ticked, and so is a file that no longer names the poisoned code. This is a task from the tests, shortened:
+
+```
+**CONFIRMED: a build ran the poisoned code.** Incident `2026-fast-cache`: fast-cache 6.0.0 poisoned
+
+## To do
+
+- [x] Replace `AWS_DEPLOY_KEY` (cloud account): replaced on 2026-01-14
+- [ ] Replace `NPM_TOKEN` (publishes packages or images): NOT REPLACED, last changed 2025-11-02
+- [ ] Replace `STRIPE_API_KEY` (payments): NOT REPLACED, last changed 2025-06-01 (organisation secret)
+- [x] Move off the poisoned code: no file names it now (`package-lock.json` named fast-cache 6.0.0, first in commit 1771a43)
+- [ ] Where a secret was replaced, check that its old value was cancelled where it was issued, and look there for any use of it since the attack began. The tool cannot see either.
+```
+
+With `--open`, each task is opened as an issue in its own project. **This is the only thing the tool ever writes to GitHub**, and only with `--open`. The token then needs read and write access to Issues as well. A later run finds the issue again by a hidden first line, and brings its text and ticks up to date. It opens no second issue for the same incident, changes nothing when nothing changed, and never closes one.
+
+### The report on an incident
+
+```
+./mad-act report --incident incidents/2026-03-axios.yaml --out axios-report.md your-org
+```
+
+`mad-act report` scans, and writes one report in Markdown for each incident that reached a project, for the people who were not part of the response: a summary, the time to safe, a timeline (the attack, each build that ran it, each secret replaced), every project that was reached with what was found and what is done, the open items, the projects that could not be settled, what the report does not cover, and how it was made. [testdata/expected-incident-report.md](testdata/expected-incident-report.md) is the report on the made-up incident of the tests, and [planted/results/incident-report.md](planted/results/incident-report.md) the one on the planted attack that was played out on GitHub.
+
 ## Verdicts
 
 | Verdict | Meaning |
 |---|---|
-| CONFIRMED | A build record shows the poisoned code ran: a build installed the poisoned version, or ran the hijacked build step, or left a trace of the malware in its log. Only `mad-act scan` can say this. |
+| CONFIRMED | A build record shows the poisoned code ran: a build installed the poisoned version, or listed it among its installed packages, or ran the hijacked build step, or left a trace of the malware in its log. Only `mad-act scan` can say this. |
 | LISTED | The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to a bad commit. |
 | POSSIBLE | The files allowed the poisoned version but do not record which version was installed. |
 | UNKNOWN | The files do not record enough to say either way, usually because there is no lockfile. |
@@ -263,16 +358,16 @@ Things to know:
 ## What it does not check
 
 - **Build records, in `mad-act check`.** From files alone, LISTED and POSSIBLE mean the files allowed the poisoned version, not that a build installed it. `mad-act scan` reads the build records.
-- **Builds and logs that GitHub has deleted.** For an attack older than GitHub keeps them, `scan` can say no more than `check`.
+- **Builds and logs that GitHub has deleted**, unless the tool kept its own record of them at the time (`scan --state`). Without that, for an attack older than GitHub keeps them, `scan` can say no more than `check`.
 - **A build that was run again.** `scan` dates a build by its first run, so a second run during an attack of a build first made before it is missed.
 - **What a secret can do.** The order of the to-do list is a guess from each secret's name. A name the tool does not recognise is placed in the middle.
 - **Attacks nobody has reported**, and old attacks that OSV holds only as an ordinary advisory, not as a malicious-package record. The well-known ones of that kind are among the built-in incident files.
-- **Indirect packages of projects without a lockfile.** Their names are written down nowhere, so the feed cannot be asked about them.
+- **Indirect packages of projects without a lockfile**, unless asked to work them out (`--rebuild-tree`) or a build printed what it installed. Their names are written down nowhere, so the feed cannot be asked about them.
 - **Developer laptops**, and build systems other than GitHub Actions.
 - **Bun lockfiles.** A project that only has one is reported as UNKNOWN.
 - **What build commands outside the lockfile bring in**, such as `npx some-tool`. These are listed with `--all`, not followed.
 - **Reusable workflows and build steps kept in other repositories.** The tool reads the workflow files in the project only. `scan` names a build that hands over to one as not checked.
-- **Who owns each secret.** The report says which project a secret belongs to, not which person.
+- **Who owns each secret.** The report says which project a secret belongs to, not which person. A task is opened in the project, for whoever watches it; nobody is assigned or mentioned.
 - **What `mad-act new` leaves out.** It fills in versions, publish times and links. What the malware does, how it starts and when the versions were removed must be added by hand from a report. For a build step it finds the advisory and nothing more: OSV holds no times for one, and does not say which commit is the bad one.
 - **A build step used inside another build step.** In the reviewdog attack, five build steps ran the hijacked one inside themselves. The incident file names them, but a workflow that pins one of the five to a commit ID is not flagged.
 
@@ -348,4 +443,4 @@ The incident files that `mad-act feed` makes from OSV records are in the same fo
 go test ./...
 ```
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt` and `testdata/expected-new-incident.yaml` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml` and `testdata/expected-incident-report.md` before committing.

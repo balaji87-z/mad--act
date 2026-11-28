@@ -281,6 +281,9 @@ func Final(run Run, in Incident, now time.Time, tool string) string {
 	whose := ""
 	if run.Scan != nil && len(run.Scan.Targets) > 0 {
 		whose = " of " + strings.Join(run.Scan.Targets, ", ")
+		if strings.Contains(strings.Join(run.Scan.Targets, ""), "/") {
+			whose = " (" + shorten(run.Scan.Targets, 4) + ")"
+		}
 	}
 	say("- **Checked:** %s%s: %s.", count(len(in.Results), "project"), whose, tally(in.Results))
 	switch {

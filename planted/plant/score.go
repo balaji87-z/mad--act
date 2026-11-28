@@ -108,7 +108,7 @@ func score(scanJSON []byte, prefix string) ([]Row, error) {
 			rows = append(rows, Row{
 				Project: pr.Name, Incident: c.incident, Truth: c.expect.Truth, What: c.expect.What,
 				Want: c.expect.Want, Got: got, Outcome: outcome(c.expect.Truth, got),
-				AsDesigned: got == c.expect.Want, Limit: c.expect.Limit,
+				AsDesigned: got == c.expect.Want || (c.expect.Rebuilt != "" && got == c.expect.Rebuilt), Limit: c.expect.Limit,
 			})
 		}
 	}
