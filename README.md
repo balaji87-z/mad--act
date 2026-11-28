@@ -31,11 +31,27 @@ It never sees secret values. `mad-act check` does not use the network unless ask
 
 ## Try it
 
-You need [Go](https://go.dev/dl/) 1.24 or newer.
+Download the file for your system from the [latest release](https://github.com/balaji87-z/mad-act/releases/latest), unpack it, and run the `mad-act` program inside it from a terminal. There are downloads for macOS (`darwin`), Linux and Windows, each for Intel and AMD processors (`amd64`) and for ARM processors such as Apple's M series (`arm64`). On a Mac with an M-series processor, for example:
 
 ```
-go build -o mad-act ./cmd/mad-act
+curl -LO https://github.com/balaji87-z/mad-act/releases/latest/download/mad-act_darwin_arm64.tar.gz
+tar -xzf mad-act_darwin_arm64.tar.gz
+cd mad-act_darwin_arm64
+./mad-act version
+```
 
+`checksums.txt` in the release lists the SHA-256 of each download, to compare with what `shasum -a 256 mad-act_darwin_arm64.tar.gz` prints. A Mac stops a program that a web browser downloaded and Apple has not checked, and these are not checked by Apple. Downloading with `curl` as above avoids that; after a download with a browser, run `xattr -d com.apple.quarantine mad-act` once.
+
+Or build it yourself, which needs [Go](https://go.dev/dl/) 1.24 or newer:
+
+```
+go install github.com/balaji87-z/mad-act/cmd/mad-act@latest    # puts mad-act in ~/go/bin
+go build -o mad-act ./cmd/mad-act                              # or this, in a copy of this repository
+```
+
+Then:
+
+```
 ./mad-act check ~/code            # every project in a folder
 ./mad-act check .                 # one project
 ./mad-act scan your-org           # every project of a GitHub organisation or user
@@ -44,7 +60,7 @@ go build -o mad-act ./cmd/mad-act
 ./mad-act new nx@21.5.0           # start the incident file for an attack
 ```
 
-To see every verdict, run it on the planted test organisation. All names in it are made up.
+To see every verdict, run it on the planted test organisation, which is in this repository. All names in it are made up.
 
 ```
 ./mad-act check --incident testdata/incidents testdata/org
@@ -443,4 +459,10 @@ The incident files that `mad-act feed` makes from OSV records are in the same fo
 go test ./...
 ```
 
+To publish a release, add a section for the new version to [CHANGELOG.md](CHANGELOG.md) and push a tag for it, such as `v0.2.0`. The [release workflow](.github/workflows/release.yml) then runs the tests, builds the downloads with `scripts/build-release.sh` and publishes them with that section as the text of the release.
+
 [testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml` and `testdata/expected-incident-report.md` before committing.
+
+## Licence
+
+mad-act is free to use, change and share under the [Apache License 2.0](LICENSE), at work and in paid products too, as long as the licence and the copyright notice stay with it. Copyright 2026 Kavin Harish.

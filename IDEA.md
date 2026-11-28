@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1 and 2 are built; stages 3 to 5 are not started. There are seven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built; stages 3 to 5 are not started. There are seven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -544,6 +544,8 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 ## Decisions made
 
 - **Programming language: Go.** It builds into one self-contained program, so the tool does not depend on the npm ecosystem it investigates. It uses two outside libraries, one to read YAML and one to compare version rules.
+- **Licence: Apache License 2.0.** Anyone may use, change and share the tool, at work and in paid products too. It was chosen over the shorter MIT licence because it also gives users the right to any patents on the code, which a company's lawyers look for.
+- **Releases are built on GitHub when a version tag is pushed**, not on anyone's computer. The job that runs the project's code and its libraries can only read the repository; a second job, which runs none of that code, publishes the files. That follows the advice the tool gives the projects it checks: keep secrets out of jobs that install packages.
 - **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
 - **The safe-version check is a separate command too.** `mad-act versions` asks a different question from `check` (every version in use today, not one attack), sends package names to the npm registry, and shares the feed's state folder.
 - **The GitHub scan is a separate command.** `mad-act scan` needs a token and the network, and its answer can change as GitHub deletes old builds. `mad-act check` needs neither. The choices made for the scan are under "Stage 1 in steps".

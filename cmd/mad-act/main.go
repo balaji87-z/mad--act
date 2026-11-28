@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -24,7 +25,20 @@ import (
 	"github.com/balaji87-z/mad-act/internal/tree"
 )
 
-const version = "0.1.0-dev"
+// version is the release this program was built as, set by the release
+// build. A program built any other way reports what Go recorded about its
+// source instead.
+var version = ""
+
+func versionString() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "dev"
+}
 
 const usage = `mad-act checks projects for poisoned packages and build steps.
 
@@ -124,7 +138,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "validate":
 		return runValidate(args[1:], stdout, stderr)
 	case "version", "--version":
-		fmt.Fprintln(stdout, "mad-act", version)
+		fmt.Fprintln(stdout, "mad-act", versionString())
 		return 0
 	case "help", "--help", "-h":
 		fmt.Fprint(stdout, usage)

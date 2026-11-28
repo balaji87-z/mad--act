@@ -1,0 +1,72 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 builds the downloads and publishes them as a
+# release. Starting this workflow by hand only builds them, which tries the
+# build without publishing anything.
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The job that runs the code of this project and of its libraries can read
+  # the repository and nothing else.
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # go.mod names the oldest Go the code builds with. The downloads are
+          # built with a Go that still gets security fixes.
+          go-version: 1.27.x
+          # A release is built from the source alone, not from files an
+          # earlier build left behind.
+          cache: false
+      - run: go test ./...
+      - name: Build the downloads
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=0.0.0-$(git rev-parse --short HEAD)
+          fi
+          scripts/build-release.sh "$version"
+          cat dist/checksums.txt
+      - name: Take the notes for this version from CHANGELOG.md
+        if: github.ref_type == 'tag'
+        run: |
+          scripts/release-notes.sh "${GITHUB_REF_NAME#v}" > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: downloads
+          path: |
+            dist/
+            notes.md
+          if-no-files-found: error
+
+  # The job that may write to the repository runs no code from it: it only
+  # uploads the files the build job made.
+  publish:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: downloads
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --verify-tag \
+            --title "mad-act ${GITHUB_REF_NAME#v}" \
+            --notes-file notes.md

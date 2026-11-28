@@ -143,6 +143,11 @@ func TestVersionAndHelp(t *testing.T) {
 	if out, _ := mustRun(t, 0, "version"); !strings.HasPrefix(out, "mad-act ") {
 		t.Errorf("version output = %q", out)
 	}
+	defer func(v string) { version = v }(version)
+	version = "1.2.3"
+	if out, _ := mustRun(t, 0, "--version"); out != "mad-act 1.2.3\n" {
+		t.Errorf("version output of a release build = %q", out)
+	}
 	if out, _ := mustRun(t, 0, "help"); !strings.Contains(out, "mad-act check") {
 		t.Errorf("help output = %q", out)
 	}

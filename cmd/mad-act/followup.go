@@ -227,7 +227,7 @@ func runReport(args []string, stdout, stderr io.Writer) int {
 	var reports []string
 	for _, in := range done.run.Incidents {
 		if *all || check.Worst(in.Results) >= check.Possible {
-			reports = append(reports, report.Final(done.run, in, done.now, version))
+			reports = append(reports, report.Final(done.run, in, done.now, versionString()))
 		}
 	}
 	text := strings.Join(reports, "\n\n")

@@ -96,6 +96,8 @@ func TestTasksThatCannotBeOpened(t *testing.T) {
 // The reports on the two made-up incidents must be exactly the ones in
 // testdata/expected-incident-report.md.
 func TestIncidentReport(t *testing.T) {
+	defer func(v string) { version = v }(version)
+	version = "1.2.3"
 	g := newFakeGitHub(t)
 	out, _ := g.scan0(t, "report", 1, "acme")
 	if *update {
