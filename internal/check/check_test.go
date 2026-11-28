@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/balaji87-z/mad-act/internal/incident"
 	"github.com/balaji87-z/mad-act/internal/lockfile"
@@ -274,6 +275,146 @@ func TestHistoryFindsAVersionThatWasLaterRemoved(t *testing.T) {
 	}
 	if len(f.Commit) != 40 {
 		t.Errorf("finding should carry the full commit ID, got %q", f.Commit)
+	}
+	// The commit is dated 25 minutes after the version was published.
+	if want := "web/package-lock.json took fast-cache 6.0.0 less than an hour after it was published."; !adviceMentions(r, want) {
+		t.Errorf("advice %q does not mention %q", r.Advice, want)
+	}
+}
+
+func adviceMentions(r Result, fragment string) bool {
+	for _, advice := range r.Advice {
+		if strings.Contains(advice, fragment) {
+			return true
+		}
+	}
+	return false
+}
+
+func parseIncident(t *testing.T, text string) *incident.Incident {
+	t.Helper()
+	inc, err := incident.Parse([]byte(text))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return inc
+}
+
+// The advice to wait before taking new versions is only given where waiting
+// would have helped, and says how soon the project took the version when git
+// history shows it.
+func TestAdviceToWaitDependsOnHowSoonTheVersionWasTaken(t *testing.T) {
+	root := t.TempDir()
+	write(t, root, "package.json", `{"name": "app", "dependencies": {"fast-cache": "^6.0.0"}}`)
+	write(t, root, "package-lock.json", `{"lockfileVersion": 3, "packages": {"": {"name": "app"}, "node_modules/fast-cache": {"version": "6.0.0"}}}`)
+	write(t, root, ".github/workflows/ci.yml", "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm ci\n        env:\n          TOKEN: ${{ secrets.NPM_TOKEN }}\n")
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	published := *inc.Packages[0].Window.Start
+	taken := func(after time.Duration) []project.PastLockfile {
+		return []project.PastLockfile{
+			{Commit: strings.Repeat("b", 40), Date: published.Add(after + 24*time.Hour), Path: "package-lock.json",
+				Entries: []lockfile.Entry{{Name: "fast-cache", Version: "6.0.0"}}},
+			{Commit: strings.Repeat("a", 40), Date: published.Add(after), Path: "package-lock.json",
+				Entries: []lockfile.Entry{{Name: "fast-cache", Version: "6.0.0"}}},
+		}
+	}
+
+	const wait = "Make installs wait a few days"
+	for _, tt := range []struct {
+		name   string
+		past   []project.PastLockfile
+		advice bool
+		says   string
+	}{
+		{"history not read", nil, true, "min-release-age in .npmrc."},
+		{"taken the same morning", taken(3 * time.Hour), true, "package-lock.json took fast-cache 6.0.0 about 3 hours after it was published."},
+		{"taken three days later", taken(74 * time.Hour), true, "about 3 days after it was published."},
+		{"taken a month later, from a cache or a mirror", taken(30 * 24 * time.Hour), false, ""},
+	} {
+		r := Project(inc, p, tt.past)
+		if r.Verdict != Listed || len(r.Findings) != 1 {
+			t.Fatalf("%s: verdict %s, findings %+v", tt.name, r.Verdict, r.Findings)
+		}
+		if got := adviceMentions(r, wait); got != tt.advice {
+			t.Errorf("%s: advice to wait given = %v, want %v: %q", tt.name, got, tt.advice, r.Advice)
+		}
+		if tt.says != "" && !adviceMentions(r, tt.says) {
+			t.Errorf("%s: advice %q does not mention %q", tt.name, r.Advice, tt.says)
+		}
+		for _, want := range []string{"Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not have run.",
+			"job build holds 1.", `Set "permissions:" in ci.yml`} {
+			if !adviceMentions(r, want) {
+				t.Errorf("%s: advice %q does not mention %q", tt.name, r.Advice, want)
+			}
+		}
+	}
+
+	// A clear project is given no advice.
+	if r := Project(loadIncident(t, "2026-release-step.yaml"), p, nil); r.Verdict != Clear || len(r.Advice) != 0 {
+		t.Errorf("verdict %s, advice %q", r.Verdict, r.Advice)
+	}
+}
+
+// Feed records often give a run of versions, or the whole package, instead
+// of a list.
+func TestRangesAndWholePackages(t *testing.T) {
+	ranged := parseIncident(t, `
+id: ranged
+title: a run of versions
+packages:
+  - ecosystem: npm
+    name: web-kit
+    ranges: [{from: "2.1.0", before: "2.4.0"}]
+references: [https://example.com/x]`)
+	whole := parseIncident(t, `
+id: whole
+title: a look-alike package
+packages:
+  - {ecosystem: npm, name: web-kit, all_versions: true}
+references: [https://example.com/x]`)
+
+	// checkout-api and data-pipeline lock web-kit 2.3.0, inside the run.
+	// legacy-widget and mobile-backend have no lockfile and ask for ^2.0.0.
+	results := checkOrg(t, ranged)
+	for name, want := range map[string]Verdict{"checkout-api": Listed, "data-pipeline": Listed, "near-miss": Clear} {
+		if got := results[name].Verdict; got != want {
+			t.Errorf("ranged, %s: verdict %s, want %s", name, got, want)
+		}
+	}
+	if got := results["mobile-backend"]; got.Verdict != Possible || !strings.Contains(got.Findings[0].Text, `"^2.0.0", which accepts the poisoned 2.1.0`) {
+		t.Errorf("ranged, mobile-backend: %s %+v", got.Verdict, got.Findings)
+	}
+
+	results = checkOrg(t, whole)
+	if got := results["mobile-backend"]; got.Verdict != Possible || !strings.Contains(got.Findings[0].Text, "every version of web-kit is malicious") {
+		t.Errorf("whole, mobile-backend: %s %+v", got.Verdict, got.Findings)
+	}
+	if got := results["checkout-api"].Verdict; got != Listed {
+		t.Errorf("whole, checkout-api: verdict %s", got)
+	}
+
+	// A rule is tried against the ends of a run and the versions it names.
+	root := t.TempDir()
+	for rule, want := range map[string]Verdict{
+		"^2.2.0":         Possible, // names a version inside the run
+		"2.1.0":          Possible, // the first poisoned version
+		">=2.0.0 <2.2.0": Possible, // accepts 2.1.0
+		"^2.4.0":         Unknown,  // starts at the first clean version
+		"^1.0.0":         Unknown,
+		"~2.0.0":         Unknown,
+	} {
+		write(t, root, "package.json", `{"name": "app", "dependencies": {"web-kit": "`+rule+`"}}`)
+		p, err := project.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := Project(ranged, p, nil).Verdict; got != want {
+			t.Errorf("rule %q: verdict %s, want %s", rule, got, want)
+		}
 	}
 }
 

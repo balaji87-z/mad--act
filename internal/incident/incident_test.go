@@ -154,3 +154,85 @@ func TestParseRejectsUnknownFieldsAndEmptyIncidents(t *testing.T) {
 		t.Errorf("an incident without a source must be an error, got %v", err)
 	}
 }
+
+func TestRangesAndWholePackages(t *testing.T) {
+	inc, err := Parse([]byte(`
+id: from-a-feed
+title: runs of versions
+target: unknown
+packages:
+  - ecosystem: npm
+    name: ranged
+    versions: ["3.0.0"]
+    ranges:
+      - {from: "1.0.0", before: "1.2.11"}
+      - {from: "2.0.0", through: "2.0.3"}
+      - {before: "0.5.0"}
+  - {ecosystem: npm, name: lookalike, all_versions: true}
+references: [https://example.com/advisory]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		name, version string
+		want          bool
+	}{
+		{"ranged", "0.4.9", true},
+		{"ranged", "0.5.0", false},
+		{"ranged", "1.0.0", true},
+		{"ranged", "1.2.10", true},
+		{"ranged", "1.2.11", false},
+		{"ranged", "1.2.11-rc.1", true}, // a pre-release comes before its release
+		{"ranged", "2.0.3", true},
+		{"ranged", "2.0.4", false},
+		{"ranged", "3.0.0", true},
+		{"ranged", "not-a-version", false},
+		{"lookalike", "0.0.1", true},
+		{"lookalike", "99.0.0", true},
+		// What npm publishes in place of a removed package holds no code.
+		{"lookalike", "0.0.1-security", false},
+		{"lookalike", "0.0.1-security.0", false},
+		{"other", "1.0.0", false},
+	} {
+		if got := inc.IsBad(tt.name, tt.version); got != tt.want {
+			t.Errorf("IsBad(%s, %s) = %v, want %v", tt.name, tt.version, got, tt.want)
+		}
+	}
+	if !inc.AllVersions("lookalike") || inc.AllVersions("ranged") {
+		t.Error("only lookalike is malicious as a whole")
+	}
+	if got, want := inc.Describe("ranged"), "ranged 3.0.0, 1.0.0 up to, but not including, 1.2.11, 2.0.0 to 2.0.3, every version before 0.5.0"; got != want {
+		t.Errorf("Describe = %q, want %q", got, want)
+	}
+	if got := inc.Describe("lookalike"); got != "lookalike (every version)" {
+		t.Errorf("Describe = %q", got)
+	}
+
+	// What Marshal writes, Parse reads back unchanged.
+	data, err := inc.Marshal()
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := Parse(data)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, data)
+	}
+	if again.Describe("ranged") != inc.Describe("ranged") || !again.AllVersions("lookalike") || again.Target != TargetUnknown {
+		t.Errorf("read back differently:\n%s", data)
+	}
+}
+
+func TestRangeMistakes(t *testing.T) {
+	for body, want := range map[string]string{
+		`ranges: [{from: "1.x"}]`:                       "not an exact version",
+		`ranges: [{before: "1.0.0", through: "0.9.0"}]`: "not both",
+		`ranges: [{}]`:                                  "use all_versions",
+		`versions: []`:                                  "needs versions, ranges or all_versions",
+	} {
+		_, err := Parse([]byte("id: x\ntitle: t\nreferences: [https://example.com/a]\npackages:\n  - ecosystem: npm\n    name: pkg\n    " + body + "\n"))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error %v, want it to mention %q", body, err, want)
+		}
+	}
+}

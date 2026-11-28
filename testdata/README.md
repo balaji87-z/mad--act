@@ -24,3 +24,20 @@ projects are checked against.
 | release-tools | CLEAR | POSSIBLE | uses acme/release-step by a label that was moved |
 | infra-scripts | CLEAR | LISTED | uses acme/release-step pinned to the bad commit |
 | careful-app | CLEAR | CLEAR | uses acme/release-step pinned to a good commit |
+
+## Feed
+
+`feed/osv/` holds made-up OSV records and `feed/registry/` the made-up
+answers of the npm registry for the packages they name. The tests serve both
+from a local server, so no test uses the network. The record IDs start with
+`MAL-0000-`, which no real record does. `expected-feed-report.txt` is the
+report for the planted organisation checked against the two incident files
+above and this feed.
+
+| Record | Package | What it tests | Result |
+|---|---|---|---|
+| MAL-0000-101 | fast-cache 6.0.0 | a record an incident file already covers | left out, named in the opening lines |
+| MAL-0000-102 | tiny-queue 2.4.0 | listed versions; the window start comes from the registry | checkout-api and admin-portal LISTED |
+| MAL-0000-103 | markdown-thing, every version | a whole package; npm's placeholder version is not a poisoned one | docs-site POSSIBLE |
+| MAL-0000-104 | some-linter 1.0.0 up to 1.2.0 | a run of versions instead of a list | tools-image POSSIBLE, through `npx some-linter` |
+| MAL-0000-105 | web-kit "2.x" | a record with no exact version | not converted, named in the opening lines |

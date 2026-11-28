@@ -1,0 +1,304 @@
+Asked OSV (osv.dev) about 5 package names: 5 malicious-package records name one of them.
+  1 is already covered by an incident file: MAL-0000-101 (2026-fast-cache).
+  1 was not checked: MAL-0000-105 (the record names no npm version the tool can match).
+  3 are checked as incidents.
+This is the first run with this state folder, so nothing is marked as new.
+
+Checked 14 projects against 5 known incidents (files on disk).
+
+  2026-fast-cache    4 listed, 2 possible, 2 unknown, 6 clear
+  2026-release-step  1 listed, 1 possible, 12 clear
+  mal-0000-102       2 listed, 3 unknown, 9 clear
+  mal-0000-103       1 possible, 2 unknown, 11 clear
+  mal-0000-104       1 possible, 3 unknown, 10 clear
+
+------------------------------------------------------------------------
+Incident 2026-fast-cache: fast-cache 6.0.0 poisoned
+  Poisoned: fast-cache 6.0.0
+  Available from 2026-01-12 09:35 UTC to 2026-01-12 13:00 UTC.
+  This malware steals secrets from the machine that runs it. It starts from an install script,
+  so a build with install scripts switched off did not run it.
+
+LISTED    admin-portal
+          yarn.lock names fast-cache 6.0.0
+          Build jobs that would have fetched it:
+            build.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: DATABASE_URL, SLACK_WEBHOOK
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: npmMinimalAgeGate in
+              .yarnrc.yml (Yarn 4).
+            - Switch install scripts off: enableScripts: false in .yarnrc.yml. This malware
+              would not have run.
+            - Keep secrets out of jobs that install packages: job test holds 2.
+            - Set "permissions:" in build.yml, so the built-in token is read-only unless a job
+              needs more.
+
+LISTED    checkout-api
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
+          Build jobs that would have fetched it:
+            ci.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: none named in the workflow
+              built-in token: read only
+            ci.yml, job deploy (installs packages)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job deploy holds 3.
+
+LISTED    data-pipeline
+          pnpm-lock.yaml names fast-cache 6.0.0
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: WAREHOUSE_PASSWORD
+              built-in token: read only
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: minimumReleaseAge in
+              pnpm's settings.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+LISTED    locked-down
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: VAULT_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+            - Set "permissions:" in ci.yml, so the built-in token is read-only unless a job
+              needs more.
+
+POSSIBLE  mobile-backend
+          package.json asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0, and there
+            is no lockfile to say which version was installed
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: not switched off
+              secrets in reach: PUSH_KEY
+              built-in token: could request short-lived cloud keys
+          To keep the next one out:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+POSSIBLE  tools-image
+          .github/workflows/image.yml, job image, runs "sudo npm install -g fast-cache", which
+            fetches fast-cache fresh instead of using the lockfile
+          Build jobs that would have fetched it:
+            image.yml, job image (installs packages)
+              install scripts: not switched off
+              secrets in reach: REGISTRY_PASSWORD
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Give "sudo npm install -g fast-cache" an exact version, or add the package to
+              devDependencies so the lockfile records it.
+            - Keep secrets out of jobs that install packages: job image holds 1.
+            - Set "permissions:" in image.yml, so the built-in token is read-only unless a job
+              needs more.
+          Note: 1 build command fetches packages outside the lockfile; the tool did not follow
+            what they bring in: "npx some-linter ."
+
+To do: if a build ran the poisoned code, replace 7 secrets, most powerful first.
+   1. AWS_DEPLOY_KEY     cloud account                 checkout-api
+   2. NPM_TOKEN          publishes packages or images  checkout-api
+   3. PUSH_KEY           can change code               mobile-backend (possible)
+   4. REGISTRY_PASSWORD  publishes packages or images  tools-image (possible)
+   5. DATABASE_URL       database                      admin-portal
+   6. STRIPE_API_KEY     payments                      checkout-api
+   7. SLACK_WEBHOOK      chat or notification          admin-portal
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
+  (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
+
+UNKNOWN   2 projects (listed at the end)
+CLEAR     6 projects
+
+------------------------------------------------------------------------
+Incident 2026-release-step: acme/release-step build step hijacked
+  Poisoned: build step acme/release-step
+  Available from 2026-02-03 08:00 UTC to 2026-02-03 19:30 UTC.
+  This malware steals secrets from the machine that runs it.
+
+LISTED    infra-scripts
+          .github/workflows/release.yml, job publish, runs acme/release-step pinned to the bad
+            commit 1111111
+          Build jobs that would have fetched it:
+            release.yml, job publish (runs acme/release-step@1111111)
+              secrets in reach: INFRA_RELEASE_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Set "permissions:" in release.yml, so the built-in token is read-only unless a job
+              needs more.
+
+POSSIBLE  release-tools
+          .github/workflows/release.yml, job publish, runs acme/release-step@v2, a label that
+            pointed at bad code during the attack; the files cannot show whether a build ran
+            then
+          Build jobs that would have fetched it:
+            release.yml, job publish (runs acme/release-step@v2)
+              secrets in reach: RELEASE_TOKEN, SIGNING_KEY
+              built-in token: could change code
+          To keep the next one out:
+            - Name acme/release-step by a full commit ID, not the label v2, which can be moved
+              to other code.
+
+To do: if a build ran the poisoned code, replace 3 secrets, most powerful first.
+   1. INFRA_RELEASE_TOKEN  publishes packages or images  infra-scripts
+   2. RELEASE_TOKEN        publishes packages or images  release-tools (possible)
+   3. SIGNING_KEY          signs releases                release-tools (possible)
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+
+CLEAR     12 projects
+
+------------------------------------------------------------------------
+Incident mal-0000-102: Malicious code in tiny-queue (npm)
+  Poisoned: tiny-queue 2.4.0
+  Available from 2026-05-02 08:10 UTC. When it was removed is not recorded.
+  The public record does not say what this malware does. Until someone has read it, treat every
+  secret in reach of a build that installed it as stolen.
+
+LISTED    admin-portal
+          yarn.lock names tiny-queue 2.4.0
+          Build jobs that would have fetched it:
+            build.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: DATABASE_URL, SLACK_WEBHOOK
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: npmMinimalAgeGate in
+              .yarnrc.yml (Yarn 4).
+            - Switch install scripts off: enableScripts: false in .yarnrc.yml. Most malware of
+              this kind starts from one.
+            - Keep secrets out of jobs that install packages: job test holds 2.
+            - Set "permissions:" in build.yml, so the built-in token is read-only unless a job
+              needs more.
+
+LISTED    checkout-api
+          package-lock.json names tiny-queue 2.4.0 (at node_modules/tiny-queue)
+          Build jobs that would have fetched it:
+            ci.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: none named in the workflow
+              built-in token: read only
+            ci.yml, job deploy (installs packages)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. Most malware of this
+              kind starts from one.
+            - Keep secrets out of jobs that install packages: job deploy holds 3.
+
+To do: if a build ran the poisoned code, replace 5 secrets, most powerful first.
+   1. AWS_DEPLOY_KEY  cloud account                 checkout-api
+   2. NPM_TOKEN       publishes packages or images  checkout-api
+   3. DATABASE_URL    database                      admin-portal
+   4. STRIPE_API_KEY  payments                      checkout-api
+   5. SLACK_WEBHOOK   chat or notification          admin-portal
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+
+UNKNOWN   3 projects (listed at the end)
+CLEAR     9 projects
+          1 of them has a note about something the tool did not follow. Run with --all to see
+          them.
+
+------------------------------------------------------------------------
+Incident mal-0000-103: Malicious code in markdown-thing (npm)
+  Poisoned: markdown-thing (every version)
+  Available from 2026-04-01 06:00 UTC to 2026-04-03 16:45 UTC.
+  The public record does not say what this malware does. Until someone has read it, treat every
+  secret in reach of a build that installed it as stolen.
+
+POSSIBLE  docs-site
+          package.json asks for markdown-thing "^3.0.0", and every version of markdown-thing is
+            malicious; there is no lockfile to say which version was installed
+          To keep the next one out:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+          Note: the project has no GitHub Actions workflows, so no build secrets are listed
+
+UNKNOWN   2 projects (listed at the end)
+CLEAR     11 projects
+          1 of them has a note about something the tool did not follow. Run with --all to see
+          them.
+
+------------------------------------------------------------------------
+Incident mal-0000-104: Malicious code in some-linter (npm)
+  Poisoned: some-linter 1.0.0 up to, but not including, 1.2.0
+  Available from 2026-03-10 09:00 UTC. When it was removed is not recorded.
+  The public record does not say what this malware does. Until someone has read it, treat every
+  secret in reach of a build that installed it as stolen.
+
+POSSIBLE  tools-image
+          .github/workflows/image.yml, job image, runs "npx some-linter .", which fetches
+            some-linter fresh instead of using the lockfile
+          Build jobs that would have fetched it:
+            image.yml, job image (installs packages)
+              install scripts: not switched off
+              secrets in reach: REGISTRY_PASSWORD
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To keep the next one out:
+            - Give "npx some-linter ." an exact version, or add the package to devDependencies
+              so the lockfile records it.
+            - Keep secrets out of jobs that install packages: job image holds 1.
+            - Set "permissions:" in image.yml, so the built-in token is read-only unless a job
+              needs more.
+          Note: 1 build command fetches packages outside the lockfile; the tool did not follow
+            what they bring in: "sudo npm install -g fast-cache"
+
+To do: if a build ran the poisoned code, replace this secret.
+   1. REGISTRY_PASSWORD  publishes packages or images  tools-image (possible)
+
+UNKNOWN   3 projects (listed at the end)
+CLEAR     10 projects
+
+------------------------------------------------------------------------
+UNKNOWN: the files of 3 projects do not record enough to say either way.
+
+          docs-site
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache, mal-0000-102, mal-0000-104
+          legacy-widget
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache, mal-0000-102, mal-0000-103, mal-0000-104
+          mobile-backend
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: mal-0000-102, mal-0000-103, mal-0000-104
+
+What this check did not cover
+  - Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version,
+    not that a build installed it. Confirming that needs the build records on GitHub.
+  - Developer laptops, and build systems other than GitHub Actions.
+  - Malware that no public record names yet. The feed is only as fast and as complete as the
+    reports behind it, and it reads malicious-package records only: an old attack that was filed
+    as an ordinary advisory is not picked up.
+  - Packages that other packages bring into a project without a lockfile. Their names are
+    written down nowhere, so the feed was not asked about them.
+  - Past versions of lockfiles for 14 projects (not a git checkout, or history was switched
+    off).

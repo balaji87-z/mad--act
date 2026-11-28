@@ -18,6 +18,14 @@ LISTED    admin-portal
               secrets in reach: DATABASE_URL, SLACK_WEBHOOK
               built-in token: not set in the workflow, so the repository's default applies
                 (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: npmMinimalAgeGate in
+              .yarnrc.yml (Yarn 4).
+            - Switch install scripts off: enableScripts: false in .yarnrc.yml. This malware
+              would not have run.
+            - Keep secrets out of jobs that install packages: job test holds 2.
+            - Set "permissions:" in build.yml, so the built-in token is read-only unless a job
+              needs more.
 
 LISTED    checkout-api
           package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
@@ -30,6 +38,12 @@ LISTED    checkout-api
               install scripts: not switched off
               secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
               built-in token: could change code, publish packages
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job deploy holds 3.
 
 LISTED    data-pipeline
           pnpm-lock.yaml names fast-cache 6.0.0
@@ -39,6 +53,10 @@ LISTED    data-pipeline
                 running its install script
               secrets in reach: WAREHOUSE_PASSWORD
               built-in token: read only
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: minimumReleaseAge in
+              pnpm's settings.
+            - Keep secrets out of jobs that install packages: job build holds 1.
 
 LISTED    locked-down
           package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
@@ -49,6 +67,12 @@ LISTED    locked-down
               secrets in reach: VAULT_TOKEN
               built-in token: not set in the workflow, so the repository's default applies
                 (read-only, or read and write)
+          To keep the next one out:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+            - Set "permissions:" in ci.yml, so the built-in token is read-only unless a job
+              needs more.
 
 POSSIBLE  mobile-backend
           package.json asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0, and there
@@ -58,6 +82,12 @@ POSSIBLE  mobile-backend
               install scripts: not switched off
               secrets in reach: PUSH_KEY
               built-in token: could request short-lived cloud keys
+          To keep the next one out:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. This malware would not
+              have run.
+            - Keep secrets out of jobs that install packages: job build holds 1.
 
 POSSIBLE  tools-image
           .github/workflows/image.yml, job image, runs "sudo npm install -g fast-cache", which
@@ -68,8 +98,26 @@ POSSIBLE  tools-image
               secrets in reach: REGISTRY_PASSWORD
               built-in token: not set in the workflow, so the repository's default applies
                 (read-only, or read and write)
+          To keep the next one out:
+            - Give "sudo npm install -g fast-cache" an exact version, or add the package to
+              devDependencies so the lockfile records it.
+            - Keep secrets out of jobs that install packages: job image holds 1.
+            - Set "permissions:" in image.yml, so the built-in token is read-only unless a job
+              needs more.
           Note: 1 build command fetches packages outside the lockfile; the tool did not follow
             what they bring in: "npx some-linter ."
+
+To do: if a build ran the poisoned code, replace 7 secrets, most powerful first.
+   1. AWS_DEPLOY_KEY     cloud account                 checkout-api
+   2. NPM_TOKEN          publishes packages or images  checkout-api
+   3. PUSH_KEY           can change code               mobile-backend (possible)
+   4. REGISTRY_PASSWORD  publishes packages or images  tools-image (possible)
+   5. DATABASE_URL       database                      admin-portal
+   6. STRIPE_API_KEY     payments                      checkout-api
+   7. SLACK_WEBHOOK      chat or notification          admin-portal
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
+  (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
 
 UNKNOWN   2 projects (listed at the end)
 CLEAR     6 projects
@@ -88,6 +136,9 @@ LISTED    infra-scripts
               secrets in reach: INFRA_RELEASE_TOKEN
               built-in token: not set in the workflow, so the repository's default applies
                 (read-only, or read and write)
+          To keep the next one out:
+            - Set "permissions:" in release.yml, so the built-in token is read-only unless a job
+              needs more.
 
 POSSIBLE  release-tools
           .github/workflows/release.yml, job publish, runs acme/release-step@v2, a label that
@@ -97,6 +148,15 @@ POSSIBLE  release-tools
             release.yml, job publish (runs acme/release-step@v2)
               secrets in reach: RELEASE_TOKEN, SIGNING_KEY
               built-in token: could change code
+          To keep the next one out:
+            - Name acme/release-step by a full commit ID, not the label v2, which can be moved
+              to other code.
+
+To do: if a build ran the poisoned code, replace 3 secrets, most powerful first.
+   1. INFRA_RELEASE_TOKEN  publishes packages or images  infra-scripts
+   2. RELEASE_TOKEN        publishes packages or images  release-tools (possible)
+   3. SIGNING_KEY          signs releases                release-tools (possible)
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
 
 CLEAR     12 projects
 

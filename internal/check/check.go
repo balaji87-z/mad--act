@@ -5,10 +5,13 @@ package check
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/balaji87-z/mad-act/internal/incident"
+	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/manifest"
 	"github.com/balaji87-z/mad-act/internal/project"
 )
@@ -37,6 +40,16 @@ func (v Verdict) String() string {
 }
 
 func (v Verdict) MarshalJSON() ([]byte, error) { return json.Marshal(v.String()) }
+
+// ParseVerdict reads a verdict as String writes it.
+func ParseVerdict(s string) (Verdict, bool) {
+	for v := Clear; v <= Confirmed; v++ {
+		if v.String() == s {
+			return v, true
+		}
+	}
+	return Clear, false
+}
 
 // Finding is one piece of evidence.
 type Finding struct {
@@ -69,7 +82,10 @@ type Result struct {
 	Verdict  Verdict   `json:"verdict"`
 	Findings []Finding `json:"findings,omitempty"`
 	Jobs     []Job     `json:"jobs,omitempty"`
-	Notes    []string  `json:"notes,omitempty"`
+	// Advice says what would keep the project out of the next attack of
+	// this kind. It is only given for LISTED and POSSIBLE.
+	Advice []string `json:"advice,omitempty"`
+	Notes  []string `json:"notes,omitempty"`
 }
 
 // Project checks one project against one incident. past holds earlier
@@ -101,6 +117,9 @@ func Project(inc *incident.Incident, p *project.Project, past []project.PastLock
 	if c.result.Verdict >= Possible && inc.Target != incident.TargetBrowser {
 		c.jobs()
 	}
+	if c.result.Verdict >= Possible {
+		c.advice()
+	}
 	return c.result
 }
 
@@ -114,6 +133,20 @@ type checker struct {
 	// pastOnly is set when a finding comes from an earlier commit.
 	pastOnly   bool
 	actionJobs map[[2]string]string
+
+	// The rest records how the project came to be exposed, for the advice.
+	taken      []taken
+	noLockfile bool
+	fetched    []string // build commands that fetch a poisoned package fresh
+	labels     []string // build steps named by a label that was moved
+	looseToken []string // workflow files whose exposed jobs leave the token wide
+}
+
+// taken is a poisoned version that a lockfile recorded.
+type taken struct {
+	path, name, version string
+	// at is when the lockfile first recorded it, where git history says.
+	at time.Time
 }
 
 func (c *checker) add(f Finding) { c.result.Findings = append(c.result.Findings, f) }
@@ -148,6 +181,7 @@ func (c *checker) lockfiles() {
 				text += ")"
 			}
 			c.packageHit = true
+			c.taken = append(c.taken, taken{path: lf.Path, name: k.name, version: k.version})
 			c.add(Finding{Verdict: Listed, Text: text, File: lf.Path, Package: k.name, Version: k.version})
 		}
 	}
@@ -171,7 +205,16 @@ func (c *checker) history(past []project.PastLockfile) {
 	for _, old := range past {
 		for _, e := range old.Entries {
 			k := key{old.Path, e.Name, e.Version}
-			if !c.inc.IsBad(e.Name, e.Version) || current[k] {
+			if !c.inc.IsBad(e.Name, e.Version) {
+				continue
+			}
+			if current[k] {
+				for i := range c.taken {
+					t := &c.taken[i]
+					if (key{t.path, t.name, t.version}) == k && (t.at.IsZero() || old.Date.Before(t.at)) {
+						t.at = old.Date
+					}
+				}
 				continue
 			}
 			s := spans[k]
@@ -207,6 +250,7 @@ func (c *checker) history(past []project.PastLockfile) {
 		text += "; the current file does not"
 		c.packageHit = true
 		c.pastOnly = true
+		c.taken = append(c.taken, taken{path: k.path, name: k.name, version: k.version, at: s.first.Date})
 		c.add(Finding{Verdict: Listed, Text: text, File: k.path, Package: k.name, Version: k.version,
 			Commit: s.first.Commit, Date: date})
 	}
@@ -222,17 +266,28 @@ func (c *checker) rulesWithoutLockfile() {
 		direct := false
 		for _, name := range c.inc.PackageNames() {
 			for _, rule := range mf.Manifest.RulesFor(name) {
-				answer, version := allowsAny(rule.Spec, c.inc.BadVersions(name))
+				if c.inc.AllVersions(name) {
+					direct = true
+					c.packageHit = true
+					c.noLockfile = true
+					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
+						Text: fmt.Sprintf("%s asks for %s %q, and every version of %s is malicious; there is no lockfile to say which version was installed",
+							mf.Path, name, rule.Spec, name)})
+					continue
+				}
+				answer, version := c.accepts(name, rule.Spec)
 				switch answer {
 				case manifest.Yes:
 					direct = true
 					c.packageHit = true
+					c.noLockfile = true
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name, Version: version,
 						Text: fmt.Sprintf("%s asks for %s %q, which accepts the poisoned %s, and there is no lockfile to say which version was installed",
 							mf.Path, name, rule.Spec, version)})
 				case manifest.Maybe:
 					direct = true
 					c.packageHit = true
+					c.noLockfile = true
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
 						Text: fmt.Sprintf("%s asks for %s %q; the tool cannot work out which versions that accepts, and there is no lockfile",
 							mf.Path, name, rule.Spec)})
@@ -268,15 +323,17 @@ func (c *checker) installsOutsideLockfile() {
 					if in.Manager == "npx" && pkg.Spec == "" && (c.p.Locks(pkg.Name) || c.p.Provides(pkg.Name)) {
 						continue
 					}
-					bad := c.inc.BadVersions(pkg.Name)
-					if len(bad) == 0 {
-						followed = false
-						continue
-					}
-					if answer, _ := allowsAny(pkg.Spec, bad); answer == manifest.No {
-						continue
+					if !c.inc.AllVersions(pkg.Name) {
+						if len(c.inc.Samples(pkg.Name)) == 0 {
+							followed = false
+							continue
+						}
+						if answer, _ := c.accepts(pkg.Name, pkg.Spec); answer == manifest.No {
+							continue
+						}
 					}
 					c.packageHit = true
+					c.fetched = appendNew(c.fetched, in.Command)
 					c.add(Finding{Verdict: Possible, File: wf.Path, Package: pkg.Name,
 						Text: fmt.Sprintf("%s, job %s, runs %q, which fetches %s fresh instead of using the lockfile",
 							wf.Path, job.Label(), in.Command, pkg.Name)})
@@ -314,6 +371,7 @@ func (c *checker) buildSteps() {
 						Text: fmt.Sprintf("%s, job %s, runs %s pinned to the bad commit %s",
 							wf.Path, job.Label(), ref.Name, short(ref.Ref))})
 				case !ref.Pinned && bad.TagMoved(ref.Ref):
+					c.labels = appendNew(c.labels, ref.Name+"@"+ref.Ref)
 					c.add(Finding{Verdict: Possible, File: wf.Path, Package: ref.Name, Version: ref.Ref,
 						Text: fmt.Sprintf("%s, job %s, runs %s@%s, a label that pointed at bad code during the attack; the files cannot show whether a build ran then",
 							wf.Path, job.Label(), ref.Name, ref.Ref)})
@@ -368,6 +426,9 @@ func (c *checker) jobs() {
 				off := job.ScriptsOff() || len(c.p.ScriptsOffConfig) > 0
 				out.ScriptsOff = &off
 			}
+			if !job.Token.Stated || job.Token.All == "write-all" {
+				c.looseToken = appendNew(c.looseToken, wf.Path)
+			}
 			c.result.Jobs = append(c.result.Jobs, out)
 		}
 	}
@@ -377,6 +438,175 @@ func (c *checker) jobs() {
 	if c.pastOnly && len(c.result.Jobs) > 0 {
 		c.note("the build jobs are read from the workflow files as they are now, which may differ from the ones at that commit")
 	}
+}
+
+// waitLimit is the longest gap between a version's release and a project
+// taking it for which a waiting period of a few days would have helped.
+const waitLimit = 7 * 24 * time.Hour
+
+// advice says what would keep the project out of the next attack of this
+// kind, from the ways this one reached it.
+func (c *checker) advice() {
+	say := func(format string, args ...any) {
+		c.result.Advice = append(c.result.Advice, fmt.Sprintf(format, args...))
+	}
+
+	if c.noLockfile {
+		say(`Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so builds install the recorded versions and not whatever is newest that day.`)
+	}
+
+	// A waiting period only helps a project that took the version soon
+	// after its release. Where the time is not known, that is still the
+	// usual way in.
+	for _, t := range c.taken {
+		gap, known := c.sincePublished(t)
+		if known && (gap < 0 || gap > waitLimit) {
+			continue
+		}
+		kind, _ := lockfile.KindOf(t.path)
+		text := fmt.Sprintf("Make installs wait a few days before taking a new version: %s.", waitSetting(kind))
+		if known {
+			text += fmt.Sprintf(" %s took %s %s %s after it was published.", t.path, t.name, t.version, roughly(gap))
+		}
+		say("%s", text)
+		break
+	}
+
+	scriptsOn, holder, held := false, "", 0
+	for _, job := range c.result.Jobs {
+		if job.ScriptsOff == nil {
+			continue
+		}
+		if !*job.ScriptsOff {
+			scriptsOn = true
+		}
+		n := len(job.Secrets)
+		if job.AllSecrets {
+			n = allSecrets
+		}
+		if n > held {
+			holder, held = job.Job, n
+		}
+	}
+	// A settings file in the project does not reach a command that fetches
+	// a package outside it, so this is only said for installs that follow
+	// the project's own files.
+	if scriptsOn && (len(c.taken) > 0 || c.noLockfile) {
+		text := "Switch install scripts off: " + c.scriptsSetting() + "."
+		if c.inc.RunsOnInstallOnly() {
+			text += " This malware would not have run."
+		} else {
+			text += " Most malware of this kind starts from one."
+		}
+		say("%s", text)
+	}
+
+	for _, command := range c.fetched {
+		say("Give %q an exact version, or add the package to devDependencies so the lockfile records it.", command)
+	}
+	for _, label := range c.labels {
+		name, ref, _ := strings.Cut(label, "@")
+		say("Name %s by a full commit ID, not the label %s, which can be moved to other code.", name, ref)
+	}
+	switch {
+	case held == allSecrets:
+		say("Keep secrets out of jobs that install packages: job %s is handed every secret the repository can use.", holder)
+	case held > 0:
+		say("Keep secrets out of jobs that install packages: job %s holds %d.", holder, held)
+	}
+	if len(c.looseToken) > 0 {
+		files := make([]string, len(c.looseToken))
+		for i, path := range c.looseToken {
+			files[i] = strings.TrimPrefix(path, ".github/workflows/")
+		}
+		say(`Set "permissions:" in %s, so the built-in token is read-only unless a job needs more.`, strings.Join(files, ", "))
+	}
+}
+
+// allSecrets stands for the count of a job that is handed every secret.
+const allSecrets = 1 << 30
+
+// sincePublished returns how long after its release a lockfile recorded a
+// poisoned version, when both times are known.
+func (c *checker) sincePublished(t taken) (time.Duration, bool) {
+	if t.at.IsZero() {
+		return 0, false
+	}
+	for i := range c.inc.Packages {
+		p := &c.inc.Packages[i]
+		if p.Name == t.name && p.Has(t.version) && p.Window.Start != nil {
+			return t.at.Sub(*p.Window.Start), true
+		}
+	}
+	return 0, false
+}
+
+func waitSetting(kind lockfile.Kind) string {
+	switch kind {
+	case lockfile.PNPM:
+		return "minimumReleaseAge in pnpm's settings"
+	case lockfile.Yarn:
+		return "npmMinimalAgeGate in .yarnrc.yml (Yarn 4)"
+	}
+	return "min-release-age in .npmrc"
+}
+
+// scriptsSetting names the setting for the install programs the project
+// uses.
+func (c *checker) scriptsSetting() string {
+	yarn, other := false, len(c.p.Lockfiles) == 0
+	for _, lf := range c.p.Lockfiles {
+		if lf.Kind == lockfile.Yarn {
+			yarn = true
+		} else {
+			other = true
+		}
+	}
+	switch {
+	case yarn && other:
+		return "ignore-scripts=true in .npmrc, and enableScripts: false in .yarnrc.yml for Yarn"
+	case yarn:
+		return "enableScripts: false in .yarnrc.yml"
+	}
+	return "ignore-scripts=true in .npmrc"
+}
+
+// roughly puts a length of time in words.
+func roughly(d time.Duration) string {
+	switch {
+	case d < time.Hour:
+		return "less than an hour"
+	case d < 48*time.Hour:
+		return "about " + plural(int(d.Round(time.Hour)/time.Hour), "hour", "hours")
+	}
+	return fmt.Sprintf("about %d days", int(d.Round(24*time.Hour)/(24*time.Hour)))
+}
+
+func appendNew(list []string, item string) []string {
+	for _, have := range list {
+		if have == item {
+			return list
+		}
+	}
+	return append(list, item)
+}
+
+// versionInRule finds the exact versions a version rule mentions, as in
+// "^1.1.0" or ">=1.0.5 <1.3.0".
+var versionInRule = regexp.MustCompile(`\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?`)
+
+// accepts reports whether a version rule accepts a poisoned version of the
+// package. A run of poisoned versions cannot be listed, so the rule is tried
+// against the two ends of the run and against the versions the rule itself
+// mentions, which are where a rule and a run usually meet.
+func (c *checker) accepts(name, spec string) (manifest.Answer, string) {
+	candidates := c.inc.Samples(name)
+	for _, v := range versionInRule.FindAllString(spec, -1) {
+		if c.inc.IsBad(name, v) {
+			candidates = append(candidates, v)
+		}
+	}
+	return allowsAny(spec, candidates)
 }
 
 // allowsAny reports the strongest answer a rule gives for any of the

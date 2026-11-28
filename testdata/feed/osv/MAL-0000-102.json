@@ -1,0 +1,37 @@
+{
+  "id": "MAL-0000-102",
+  "summary": "Malicious code in tiny-queue (npm)",
+  "details": "tiny-queue 2.4.0 was published from a stolen maintainer account. Made up for the tests.\n\n---\n_-= Per source details. Do not edit below this line.=-_\n\nNotes from each source follow here and are not copied.",
+  "modified": "2026-05-02T12:00:00Z",
+  "published": "2026-05-02T12:00:00Z",
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://example.com/advisories/102"
+    }
+  ],
+  "affected": [
+    {
+      "package": {
+        "name": "tiny-queue",
+        "ecosystem": "npm"
+      },
+      "versions": [
+        "2.4.0"
+      ]
+    }
+  ],
+  "database_specific": {
+    "iocs": {
+      "domains": [
+        "queue-stats.invalid"
+      ],
+      "ips": [
+        "192.0.2.7"
+      ],
+      "urls": [
+        "http://queue-stats.invalid/collect"
+      ]
+    }
+  }
+}

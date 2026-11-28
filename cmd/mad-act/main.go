@@ -24,6 +24,8 @@ const usage = `mad-act checks projects for poisoned packages and build steps.
 
 Usage:
   mad-act check [options] [folder ...]   check projects on this computer
+  mad-act feed [options] [folder ...]    the same, and also pick up new
+                                         incidents from the public OSV list
   mad-act incidents [options]            list the incidents the tool knows
   mad-act validate file ...              check incident files for mistakes
   mad-act version
@@ -31,12 +33,29 @@ Usage:
 A folder is one project, or a folder that holds one project per sub-folder.
 Without a folder, the current one is checked.
 
-Options for check:
+Options for check and feed:
   --incident path   an incident file, or a folder of them (may be repeated);
                     without it, the incidents built into the tool are used
   --no-history      do not read past versions of lockfiles from git
   --all             also list clear projects and incidents
   --json            print the results as JSON
+
+Options for feed only:
+  --state folder    where to keep the incident files made from the feed and
+                    what the last run reported (default: mad-act/feed in the
+                    user's cache folder)
+  --new             report only what the last run did not: print nothing
+                    and exit with status 0 when nothing is new
+  --exclude pattern do not send package names that match, such as
+                    "@acme/*" (may be repeated)
+  --offline         use the incident files saved by earlier runs and
+                    contact nobody
+  --osv-url url, --registry-url url
+                    ask a mirror instead of api.osv.dev and
+                    registry.npmjs.org
+
+feed sends the names of the packages the projects use, and nothing else, to
+OSV, and asks the npm registry when the bad versions were published.
 
 Exit status: 0 when no project is LISTED or POSSIBLE, 1 when one is,
 2 when the check could not run.
@@ -54,6 +73,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "check":
 		return runCheck(args[1:], stdout, stderr)
+	case "feed":
+		return runFeed(args[1:], stdout, stderr)
 	case "incidents":
 		return runIncidents(args[1:], stdout, stderr)
 	case "validate":
@@ -134,21 +155,60 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return 2
 	}
-	if len(folders) == 0 {
-		folders = []string{"."}
-	}
 
 	incidents, err := loadIncidents(incidentPaths)
 	if err != nil {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
 	}
-	roots, err := project.Find(folders)
+	projects, err := loadProjects(folders, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
 	}
 
+	run, results := checkAll(incidents, projects, !*noHistory, stderr)
+	for _, inc := range incidents {
+		run.Incidents = append(run.Incidents, report.NewIncident(inc, results[inc.ID], nil))
+	}
+	if err := output(stdout, run, report.Options{All: *all}, *asJSON); err != nil {
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return 2
+	}
+	if worst(results) >= check.Possible {
+		return 1
+	}
+	return 0
+}
+
+// loadProjects reads every project in the folders as it is on disk. Without
+// a folder, the current one is read.
+func loadProjects(folders []string, stderr io.Writer) ([]*project.Project, error) {
+	if len(folders) == 0 {
+		folders = []string{"."}
+	}
+	roots, err := project.Find(folders)
+	if err != nil {
+		return nil, err
+	}
+	var projects []*project.Project
+	for _, root := range roots {
+		p, err := project.Load(root)
+		if err != nil {
+			fmt.Fprintf(stderr, "mad-act: skipping %s: %v\n", root, err)
+			continue
+		}
+		projects = append(projects, p)
+	}
+	if len(projects) == 0 {
+		return nil, fmt.Errorf("no project could be read")
+	}
+	return projects, nil
+}
+
+// checkAll checks every project against every incident. The results are
+// keyed by incident ID, one per project in the order given.
+func checkAll(incidents []*incident.Incident, projects []*project.Project, history bool, stderr io.Writer) (report.Run, map[string][]check.Result) {
 	// Past lockfiles are only worth parsing when they mention a package
 	// that some incident names.
 	names := map[string]bool{}
@@ -167,61 +227,48 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	}
 	named := func(e lockfile.Entry) bool { return names[e.Name] }
 
-	type loaded struct {
-		project *project.Project
-		past    []project.PastLockfile
-	}
-	var projects []loaded
-	run := report.Run{}
-	for _, root := range roots {
-		p, err := project.Load(root)
-		if err != nil {
-			fmt.Fprintf(stderr, "mad-act: skipping %s: %v\n", root, err)
+	run := report.Run{Projects: len(projects)}
+	past := make([][]project.PastLockfile, len(projects))
+	for i, p := range projects {
+		if !p.IsGit || !history {
 			continue
 		}
-		entry := loaded{project: p}
-		if p.IsGit && !*noHistory {
-			past, err := p.LockfileHistory(mentions, named)
-			if err != nil {
-				fmt.Fprintf(stderr, "mad-act: %s: %v\n", p.Name, err)
-			} else {
-				entry.past = past
-				run.HistoryRead++
-			}
+		found, err := p.LockfileHistory(mentions, named)
+		if err != nil {
+			fmt.Fprintf(stderr, "mad-act: %s: %v\n", p.Name, err)
+			continue
 		}
-		projects = append(projects, entry)
+		past[i] = found
+		run.HistoryRead++
 	}
-	if len(projects) == 0 {
-		fmt.Fprintln(stderr, "mad-act: no project could be read")
-		return 2
-	}
-	run.Projects = len(projects)
 
-	worst := check.Clear
+	results := make(map[string][]check.Result, len(incidents))
 	for _, inc := range incidents {
-		results := make([]check.Result, 0, len(projects))
-		for _, entry := range projects {
-			results = append(results, check.Project(inc, entry.project, entry.past))
+		list := make([]check.Result, 0, len(projects))
+		for i, p := range projects {
+			list = append(list, check.Project(inc, p, past[i]))
 		}
-		report.Sort(results)
-		if w := check.Worst(results); w > worst {
+		results[inc.ID] = list
+	}
+	return run, results
+}
+
+func worst(results map[string][]check.Result) check.Verdict {
+	worst := check.Clear
+	for _, list := range results {
+		if w := check.Worst(list); w > worst {
 			worst = w
 		}
-		run.Incidents = append(run.Incidents, report.Incident{Incident: inc, Results: results})
 	}
+	return worst
+}
 
-	if *asJSON {
-		if err := report.JSON(stdout, run); err != nil {
-			fmt.Fprintln(stderr, "mad-act:", err)
-			return 2
-		}
-	} else {
-		report.Text(stdout, run, report.Options{All: *all})
+func output(stdout io.Writer, run report.Run, opts report.Options, asJSON bool) error {
+	if asJSON {
+		return report.JSON(stdout, run, opts)
 	}
-	if worst >= check.Possible {
-		return 1
-	}
-	return 0
+	report.Text(stdout, run, opts)
+	return nil
 }
 
 func runIncidents(args []string, stdout, stderr io.Writer) int {

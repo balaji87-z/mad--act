@@ -1,0 +1,35 @@
+{
+  "id": "MAL-0000-103",
+  "summary": "Malicious code in markdown-thing (npm)",
+  "details": "",
+  "modified": "2026-05-02T12:00:00Z",
+  "published": "2026-05-02T12:00:00Z",
+  "references": [
+    {
+      "type": "ADVISORY",
+      "url": "https://example.com/advisories/103"
+    }
+  ],
+  "affected": [
+    {
+      "package": {
+        "name": "markdown-thing",
+        "ecosystem": "npm"
+      },
+      "versions": [
+        "3.0.1",
+        "0.0.1-security"
+      ],
+      "ranges": [
+        {
+          "type": "SEMVER",
+          "events": [
+            {
+              "introduced": "0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

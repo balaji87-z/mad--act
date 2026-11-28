@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** stage 1 started on 2026-11-27. The first step is built: a command-line tool, `mad-act`, that checks projects on disk. The GitHub scan is next (see "Stage 1 in steps"). "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Two things are built, both working on projects on disk: the check itself (`mad-act check`, the first step of stage 1) and the feed reader with the two report improvements that need nothing else (`mad-act feed`, the first step of stage 2). The GitHub scan, which most of what remains in both stages waits for, is not built (see "Stage 1 in steps" and "Stage 2 in steps"). "Am I affected?" is a working title.
 
 ## Summary
 
@@ -155,6 +155,8 @@ Not checked: developer laptops, build systems other than GitHub.
 - **Poisoned build steps.** A build step has no lockfile. Workflows usually name a step by a label such as `v4`, and an attacker can move that label to bad code without any file in the project changing; the Trivy Action had 76 of its 77 labels moved ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). The record of the exact code that ran is in the build log, so this search only reaches back as far as GitHub keeps the log. Projects that name steps by their full commit ID can be checked from the workflow file alone, at any age.
 - **Keys created during the build.** Some builds do not store a cloud key; they request a short-lived one while running. The tool can flag that a build had this ability, but there is no secret name to list.
 - **New incidents.** The tool is only as fast and complete as the public report. When an attack spreads to hundreds of packages the list keeps growing, so the check has to be re-run.
+- **Incidents picked up from the feed.** A feed record names the bad versions and little else. It does not say how the malware starts or what it steals, so the tool cannot say "install scripts were off, so it did not run" for these, and it treats every secret in reach as at risk until someone writes a fuller incident file.
+- **Ranking secrets.** The tool sees a secret's name and nothing more. `AWS_DEPLOY_KEY` is easy to place; `TOKEN_2` is not, and goes in the middle of the list.
 
 **Not possible**
 
@@ -231,6 +233,8 @@ Not checked: developer laptops, build systems other than GitHub.
 | 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
+Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk.
+
 ### Stage 1 in steps
 
 | Step | What is built | State |
@@ -246,6 +250,61 @@ What step A gave:
 - A planted organisation of 14 made-up projects in `testdata/org`, one per case. The tests fail if any verdict changes.
 - The four lockfile formats (npm, pnpm, Yarn 1, Yarn 4) were generated with the real tools for the same project and read back: the tool found the same 164 packages in each as npm's own lockfile lists, apart from 6 that Yarn 4 resolved to a different version.
 
+### Stage 2 in steps
+
+| Step | What is built | State |
+|---|---|---|
+| A | The feed reader (`mad-act feed`), and a state folder so it can run on a schedule and report only what is new. Secrets ranked by power (8). What would have kept each exposed project out (11). | Built on 2026-11-27 |
+| B | The safe-version check (15): poisoned, too fresh or fine for every version in use. | Next |
+| C | The parts that need the GitHub scan: follow-up tasks and the final report (10), time-to-safe (14), the tool's own build history (18), recording what a build installed (17) and rebuilding the package tree (19). | After stage 1 step B |
+
+How the feed reader works:
+
+1. It lists every package name the projects use: in lockfiles now and in every earlier commit, in the version rules of `package.json`, and in build commands that fetch a package fresh.
+2. It asks [OSV](https://osv.dev) which of those names have a malicious-package record (an ID that starts with `MAL-`). Only names are sent, 1,000 to a request.
+3. It fetches each record that is new or has changed since the last run, and turns it into an incident file in the state folder. The start of the time window is the publish time from the npm registry.
+4. A record that a hand-written incident file already covers is left out, because the hand-written file says more.
+5. The projects are checked against the incident files and the converted records together.
+6. It saves the verdict of every project. The next run compares, and with `--new` reports only the projects that are newly listed or possible.
+
+What step A gave, measured on 2026-11-27:
+
+- A real run over the author's own 17 checkouts asked OSV about 655 package names and got 14 records back. 12 were already covered by the built-in incident files (the chalk, debug and keyv attacks). The other two, for `fsevents` and `hls.js`, were converted and checked. The first run took 11 seconds and the second, with nothing to fetch, 3 seconds.
+- The same run found a gap. The `fsevents` record gives a run of versions ("1.0.0 up to 1.2.11") and no list, which the incident format could not express. The format now has `ranges` and `all_versions`.
+- A test project made for the purpose, with a lockfile naming one of the poisoned `hls.js` versions, came out LISTED from the real feed with nothing typed in.
+- The tests use made-up records served from a local server, so they do not need the network: `testdata/feed`.
+
+Choices made for the feed, and why:
+
+- **Ask by name instead of downloading the list.** OSV's full npm export was 222 MB on 2026-11-27, too much to fetch on every run. Asking by name costs a few small requests. The price is that package names leave the computer; `--exclude` holds chosen names back, and the report counts them.
+- **Malicious-package records only.** OSV also holds thousands of records of honest bugs, which other free tools already handle. The drawback: an attack from before the OpenSSF list existed may be recorded only as an ordinary advisory. ua-parser-js (2021) is one, which is why it stays a built-in incident file.
+- **A failed run is not a pass.** If OSV cannot be reached, or one record cannot be read, the run stops with an error and exit status 2 after three tries. A clean report would claim a check that did not happen.
+- **A converted record says "unknown" where the record is silent.** Its `target` is `unknown` and it has no `starts_from`.
+
+How secrets are ranked (8). By name only, into five groups, most powerful first:
+
+| Group | Examples | Why this order |
+|---|---|---|
+| 1 | Cloud accounts, secret stores, tokens that publish packages or images, tokens that can change code, signing keys, server access | These let an attacker take over infrastructure, or ship code under the team's name, which is how these attacks spread |
+| 2 | Databases, payments | Customer data and money |
+| 3 | Names the tool does not recognise | Could be anything, so they come before the kinds known to be weak |
+| 4 | Monitoring and testing services | |
+| 5 | Chat and notification webhooks | |
+
+A secret held only by jobs that install with install scripts off is left off the list when the malware is known to start from an install script.
+
+What the advice covers (11). Each exposed project gets only the lines that apply to it:
+
+| The project was exposed because | Advice |
+|---|---|
+| A lockfile took the poisoned version, and git history shows it did so within 7 days of release, or does not show when | Make installs wait a few days before taking a new version. The setting is named for the project's install program: `min-release-age` (npm), `minimumReleaseAge` (pnpm), `npmMinimalAgeGate` (Yarn 4). Where history gives the time, the report says how soon the version was taken. |
+| There is no lockfile | Commit one and install from it |
+| Install scripts were on | Switch them off |
+| A build command fetches the package fresh | Give it an exact version, or move the package under the lockfile |
+| A build step is named by a label that was moved | Name it by a full commit ID |
+| The job that installs packages also holds secrets | Keep secrets out of that job |
+| The built-in token is not restricted | Set `permissions:` in the workflow |
+
 ## Incident file
 
 One small file per attack. The format below is the one the tool reads, shown with the made-up incident from the example. The real files are in `incidents/`.
@@ -253,12 +312,18 @@ One small file per attack. The format below is the one the tool reads, shown wit
 ```yaml
 id: 2026-fast-cache
 title: fast-cache 6.0.0 poisoned
-target: build-secrets  # or: browser (acts on the site's users, not the build)
+target: build-secrets  # or: browser (acts on the site's users, not the build),
+                       # or: unknown (the source does not say)
 incomplete: ""         # a note when the list of packages is known to be partial
 packages:
   - ecosystem: npm
     name: fast-cache
     versions: ["6.0.0"]
+    # In place of a list, or as well as one:
+    #   ranges: [{from: "1.0.0", before: "1.2.11"}]   a run of versions; "before" is
+    #                                                 the first clean one, "through"
+    #                                                 the last poisoned one
+    #   all_versions: true                            the whole package is malicious
     window:            # when these versions could be downloaded
       start: 2026-01-12T09:35:00Z
       end: 2026-01-12T13:00:00Z   # left out when it is not known
@@ -281,7 +346,9 @@ The start of each window is the publish time the npm registry records for that v
 
 Each package has its own time window because attacks that spread by themselves poison packages at different times. In the August 2026 keyv incident, 11 packages were poisoned within about 40 minutes and 434 more followed ([RedEye](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026)). `starts_from` records how the malware starts, which decides whether a build with install scripts off was at risk.
 
-Public feeds such as [OSV](https://osv.dev) already list malicious packages. Stage 2 converts those records into this format; the extra fields (time window, traces, build steps) are what the search needs.
+Public feeds such as [OSV](https://osv.dev) already list malicious packages. `mad-act feed` converts those records into this format. From a record it takes the versions (a list, a run, or the whole package), the links, and the web addresses the malware contacts where the record gives them. It adds the start of the time window from the npm registry. It cannot add what a record does not hold: how the malware starts, what it steals, or any hijacked build step.
+
+Two details of the conversion come from how npm handles a removed package. npm puts an empty placeholder version, `0.0.1-security`, in its place, and OSV lists that version with the poisoned ones. The tool does not treat the placeholder as poisoned (the built-in axios file leaves it out for the same reason), and for a package that is malicious as a whole it uses the placeholder's publish time as the end of the window.
 
 ## How it will be shown to work
 
@@ -294,6 +361,8 @@ Public feeds such as [OSV](https://osv.dev) already list malicious packages. Sta
 ## Access the tool needs
 
 Read-only access to GitHub: read code, read build runs and logs, read secret names and dates. It never needs write access for stage 1, and it never receives secret values.
+
+`mad-act check` uses no network at all. `mad-act feed` contacts two public services and needs no account for either: it sends the names of the packages in use to OSV, and asks the npm registry for the publish times of the packages that have a record. No versions, project names or file contents are sent.
 
 This has to be a fine-grained token or a GitHub App, where each permission can be set to read-only (for secret names: "Secrets" for projects and the organisation, "Environments" for environment secrets). The older classic tokens cannot do it read-only: they need the `repo` and `admin:org` scopes, which also allow writing ([GitHub docs](https://docs.github.com/en/rest/actions/secrets)).
 
@@ -314,6 +383,7 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 
 - **Programming language: Go.** It builds into one self-contained program, so the tool does not depend on the npm ecosystem it investigates. It uses two outside libraries, one to read YAML and one to compare version rules.
 - **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
+- **The feed is a separate command.** `mad-act check` stays offline and gives the same answer every time. `mad-act feed` is the one that uses the network and keeps state between runs. The other choices made for the feed are under "Stage 2 in steps".
 
 ## Open decisions
 
@@ -326,6 +396,9 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - RedEye Security, "Shai-Hulud Returns", 2026-08-04 (a manual "were we affected" check): https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026
 - Cycode, "Malicious Package Detection Starts With Workstation Protection", 2026-09-26: https://cycode.com/blog/malicious-package-detection/
 - OSV, open database of vulnerabilities and malicious packages: https://osv.dev
+- OSV API, asking about many packages in one request: https://google.github.io/osv.dev/post-v1-querybatch/
+- OpenSSF malicious-packages collection, the source of OSV's `MAL-` records: https://github.com/ossf/malicious-packages
+- The settings that make an install program wait before taking a new version: npm `min-release-age` (https://docs.npmjs.com/cli/v11/using-npm/config), pnpm `minimumReleaseAge` (https://pnpm.io/settings), Yarn `npmMinimalAgeGate` (https://yarnpkg.com/configuration/yarnrc)
 - OSV record for debug 4.4.2, which says the malware only acts in the browser: https://osv.dev/vulnerability/GHSA-4x49-vf9v-38px
 - npm registry, which records the publish time of every version (for example https://registry.npmjs.org/keyv)
 - GitHub Docs, retention period for workflow runs, artifacts and logs: https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization

@@ -29,50 +29,76 @@ const (
 	// TargetBrowser is malware that only acts in the browser of people using a
 	// site built with the package. Build secrets are not at risk.
 	TargetBrowser = "browser"
+	// TargetUnknown is for incidents whose source does not say what the
+	// malware does, as with records taken from a public feed. Build secrets
+	// are treated as at risk.
+	TargetUnknown = "unknown"
+
+	// placeholder is the version npm publishes in place of a package it has
+	// removed. It holds no code.
+	placeholder = "0.0.1-security"
 )
 
 type Incident struct {
 	ID         string    `yaml:"id" json:"id"`
 	Title      string    `yaml:"title" json:"title"`
-	Summary    string    `yaml:"summary" json:"summary,omitempty"`
-	Target     string    `yaml:"target" json:"target,omitempty"`
-	Incomplete string    `yaml:"incomplete" json:"incomplete,omitempty"`
-	Packages   []Package `yaml:"packages" json:"packages,omitempty"`
-	Actions    []Action  `yaml:"actions" json:"actions,omitempty"`
-	Traces     Traces    `yaml:"traces" json:"traces"`
+	Summary    string    `yaml:"summary,omitempty" json:"summary,omitempty"`
+	Target     string    `yaml:"target,omitempty" json:"target,omitempty"`
+	Incomplete string    `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
+	Packages   []Package `yaml:"packages,omitempty" json:"packages,omitempty"`
+	Actions    []Action  `yaml:"actions,omitempty" json:"actions,omitempty"`
+	Traces     Traces    `yaml:"traces,omitempty" json:"traces"`
 	References []string  `yaml:"references" json:"references"`
 }
 
 // Window is the time a poisoned version could be downloaded. Either end may be
 // unknown.
 type Window struct {
-	Start *time.Time `yaml:"start" json:"start,omitempty"`
-	End   *time.Time `yaml:"end" json:"end,omitempty"`
+	Start *time.Time `yaml:"start,omitempty" json:"start,omitempty"`
+	End   *time.Time `yaml:"end,omitempty" json:"end,omitempty"`
 }
 
 type Package struct {
-	Ecosystem  string   `yaml:"ecosystem" json:"ecosystem"`
-	Name       string   `yaml:"name" json:"name"`
-	Versions   []string `yaml:"versions" json:"versions"`
-	Window     Window   `yaml:"window" json:"window"`
-	StartsFrom string   `yaml:"starts_from" json:"starts_from,omitempty"`
+	Ecosystem string   `yaml:"ecosystem" json:"ecosystem"`
+	Name      string   `yaml:"name" json:"name"`
+	Versions  []string `yaml:"versions,omitempty,flow" json:"versions,omitempty"`
+	// AllVersions means the whole package is malicious, as with a package
+	// published under a look-alike name. Versions then lists the ones the
+	// source names, and may be empty.
+	AllVersions bool `yaml:"all_versions,omitempty" json:"all_versions,omitempty"`
+	// Ranges are runs of poisoned versions, for sources that give the two
+	// ends of a run instead of a list.
+	Ranges     []Range `yaml:"ranges,omitempty" json:"ranges,omitempty"`
+	Window     Window  `yaml:"window,omitempty" json:"window"`
+	StartsFrom string  `yaml:"starts_from,omitempty" json:"starts_from,omitempty"`
+}
+
+// Range is a run of poisoned versions. It ends either just before a version
+// (Before, the first clean one) or at a version (Through, the last poisoned
+// one); with neither, it has no end.
+type Range struct {
+	// From is the first poisoned version. Empty means the first version of
+	// the package.
+	From    string `yaml:"from,omitempty" json:"from,omitempty"`
+	Before  string `yaml:"before,omitempty" json:"before,omitempty"`
+	Through string `yaml:"through,omitempty" json:"through,omitempty"`
 }
 
 // Action is a hijacked GitHub Actions build step.
 type Action struct {
 	Name    string   `yaml:"name" json:"name"`
-	Commits []string `yaml:"commits" json:"commits,omitempty"`
-	Tags    []string `yaml:"tags" json:"tags,omitempty"`
+	Commits []string `yaml:"commits,omitempty,flow" json:"commits,omitempty"`
+	Tags    []string `yaml:"tags,omitempty,flow" json:"tags,omitempty"`
 	// AllTags means every label of the action must be treated as moved to bad
 	// code, because no complete list of the moved labels exists.
-	AllTags bool   `yaml:"all_tags" json:"all_tags,omitempty"`
-	Window  Window `yaml:"window" json:"window"`
+	AllTags bool   `yaml:"all_tags,omitempty" json:"all_tags,omitempty"`
+	Window  Window `yaml:"window,omitempty" json:"window"`
 }
 
 type Traces struct {
-	Files   []string `yaml:"files" json:"files,omitempty"`
-	Domains []string `yaml:"domains" json:"domains,omitempty"`
-	Strings []string `yaml:"strings" json:"strings,omitempty"`
+	Files   []string `yaml:"files,omitempty,flow" json:"files,omitempty"`
+	Domains []string `yaml:"domains,omitempty,flow" json:"domains,omitempty"`
+	Strings []string `yaml:"strings,omitempty,flow" json:"strings,omitempty"`
 }
 
 var (
@@ -107,9 +133,9 @@ func (inc *Incident) Validate() error {
 		add("title is missing")
 	}
 	switch inc.Target {
-	case "", TargetBuildSecrets, TargetBrowser:
+	case "", TargetBuildSecrets, TargetBrowser, TargetUnknown:
 	default:
-		add("target %q must be %q or %q", inc.Target, TargetBuildSecrets, TargetBrowser)
+		add("target %q must be %q, %q or %q", inc.Target, TargetBuildSecrets, TargetBrowser, TargetUnknown)
 	}
 	if len(inc.Packages) == 0 && len(inc.Actions) == 0 {
 		add("an incident needs at least one package or action")
@@ -131,8 +157,21 @@ func (inc *Incident) Validate() error {
 		if strings.TrimSpace(p.Name) == "" {
 			add("%s: name is missing", where)
 		}
-		if len(p.Versions) == 0 {
-			add("%s: versions is empty", where)
+		if len(p.Versions) == 0 && len(p.Ranges) == 0 && !p.AllVersions {
+			add("%s: needs versions, ranges or all_versions", where)
+		}
+		for _, r := range p.Ranges {
+			for _, end := range []string{r.From, r.Before, r.Through} {
+				if _, err := semver.StrictNewVersion(end); end != "" && err != nil {
+					add("%s: range end %q is not an exact version", where, end)
+				}
+			}
+			switch {
+			case r == Range{}:
+				add("%s: a range needs from, before or through; use all_versions for the whole package", where)
+			case r.Before != "" && r.Through != "":
+				add("%s: a range ends at before or at through, not both", where)
+			}
 		}
 		for _, v := range p.Versions {
 			if _, err := semver.StrictNewVersion(v); err != nil {
@@ -190,6 +229,17 @@ func (inc *Incident) BadVersions(name string) []string {
 	return versions
 }
 
+// AllVersions reports whether the incident treats every version of the
+// package as malicious.
+func (inc *Incident) AllVersions(name string) bool {
+	for _, p := range inc.Packages {
+		if p.Name == name && p.AllVersions {
+			return true
+		}
+	}
+	return false
+}
+
 // IsBad reports whether name at version is one of the poisoned versions.
 func (inc *Incident) IsBad(name, version string) bool {
 	for i := range inc.Packages {
@@ -216,12 +266,111 @@ func (inc *Incident) PackageNames() []string {
 
 func (p *Package) Has(version string) bool {
 	version = strings.TrimPrefix(version, "v")
+	if p.AllVersions {
+		return !IsPlaceholder(version)
+	}
 	for _, v := range p.Versions {
 		if strings.TrimPrefix(v, "v") == version {
 			return true
 		}
 	}
+	if len(p.Ranges) > 0 && !IsPlaceholder(version) {
+		if v, err := semver.NewVersion(version); err == nil {
+			for _, r := range p.Ranges {
+				if r.contains(v) {
+					return true
+				}
+			}
+		}
+	}
 	return false
+}
+
+func (r Range) contains(v *semver.Version) bool {
+	// The ends were checked by Validate, so they parse.
+	end := func(s string) *semver.Version { e, _ := semver.NewVersion(s); return e }
+	switch {
+	case r.From != "" && v.LessThan(end(r.From)):
+		return false
+	case r.Before != "" && !v.LessThan(end(r.Before)):
+		return false
+	case r.Through != "" && v.GreaterThan(end(r.Through)):
+		return false
+	}
+	return true
+}
+
+// String puts the range in words.
+func (r Range) String() string {
+	switch {
+	case r.From != "" && r.Before != "":
+		return r.From + " up to, but not including, " + r.Before
+	case r.From != "" && r.Through != "":
+		return r.From + " to " + r.Through
+	case r.From != "":
+		return r.From + " and later"
+	case r.Before != "":
+		return "every version before " + r.Before
+	}
+	return "every version up to " + r.Through
+}
+
+// Samples returns versions that stand for the poisoned ones when a version
+// rule is tested: the listed versions and the two ends of each range.
+func (inc *Incident) Samples(name string) []string {
+	var versions []string
+	for _, p := range inc.Packages {
+		if p.Name != name {
+			continue
+		}
+		versions = append(versions, p.Versions...)
+		for _, r := range p.Ranges {
+			for _, end := range []string{r.From, r.Through} {
+				if end != "" {
+					versions = append(versions, end)
+				}
+			}
+		}
+	}
+	return versions
+}
+
+// Describe puts the poisoned versions of a package in words.
+func (inc *Incident) Describe(name string) string {
+	var parts []string
+	for _, p := range inc.Packages {
+		if p.Name != name {
+			continue
+		}
+		if p.AllVersions {
+			return name + " (every version)"
+		}
+		parts = append(parts, p.Versions...)
+		for _, r := range p.Ranges {
+			parts = append(parts, r.String())
+		}
+	}
+	return name + " " + strings.Join(parts, ", ")
+}
+
+// IsPlaceholder reports whether version is the empty stand-in npm publishes
+// after removing a package ("0.0.1-security", sometimes with a suffix).
+func IsPlaceholder(version string) bool {
+	return version == placeholder || strings.HasPrefix(version, placeholder+".") || strings.HasPrefix(version, placeholder+"-")
+}
+
+// Marshal writes the incident in the format Parse reads.
+func (inc *Incident) Marshal() ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(inc); err != nil {
+		return nil, err
+	}
+	if err := enc.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // Action returns the incident's entry for a build step such as
