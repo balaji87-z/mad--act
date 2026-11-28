@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, and labels every version in use as poisoned, too fresh or fine. The scan has been run on real projects, but so far it has only found a poisoned build in the made-up organisation the tests use. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. The scan has been run on real projects, but so far it has only found a poisoned build in the made-up organisation the tests use. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -24,7 +24,7 @@ On GitHub it also reads the build records:
 - the build logs, for traces of the malware
 - the date each stored secret was last changed, to show which have been replaced since
 
-It never sees secret values. `mad-act check` does not use the network. `mad-act scan`, `mad-act feed` and `mad-act versions` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe)).
+It never sees secret values. `mad-act check` does not use the network. `mad-act scan`, `mad-act feed`, `mad-act versions` and `mad-act new` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
 
 ## Try it
 
@@ -38,6 +38,7 @@ go build -o mad-act ./cmd/mad-act
 ./mad-act scan your-org           # every project of a GitHub organisation or user
 ./mad-act versions ~/code         # is every version in use safe?
 ./mad-act incidents               # the attacks the tool knows
+./mad-act new nx@21.5.0           # start the incident file for an attack
 ```
 
 To see every verdict, run it on the planted test organisation. All names in it are made up.
@@ -272,20 +273,72 @@ Things to know:
 - **What build commands outside the lockfile bring in**, such as `npx some-tool`. These are listed with `--all`, not followed.
 - **Reusable workflows and build steps kept in other repositories.** The tool reads the workflow files in the project only. `scan` names a build that hands over to one as not checked.
 - **Who owns each secret.** The report says which project a secret belongs to, not which person.
+- **What `mad-act new` leaves out.** It fills in versions, publish times and links. What the malware does, how it starts and when the versions were removed must be added by hand from a report. For a build step it finds the advisory and nothing more: OSV holds no times for one, and does not say which commit is the bad one.
+- **A build step used inside another build step.** In the reviewdog attack, five build steps ran the hijacked one inside themselves. The incident file names them, but a workflow that pins one of the five to a commit ID is not flagged.
 
 ## Incident files
 
 Each known attack is one YAML file in [incidents/](incidents/), built into the program. Every file names its public sources, and the start times are the publish times recorded by the npm registry.
 
-| File | Attack |
-|---|---|
-| `2021-10-ua-parser-js` | ua-parser-js, three poisoned versions |
-| `2025-03-tj-actions-changed-files` | the tj-actions/changed-files build step |
-| `2025-09-chalk-debug` | chalk, debug and 17 related packages |
-| `2026-03-axios` | axios and the plain-crypto-js package it pulled in |
-| `2026-08-keyv-cacheable` | keyv and the cacheable packages |
+| File | Attack | At risk |
+|---|---|---|
+| `2018-07-eslint-scope` | eslint-scope and eslint-config-eslint, one version each | the npm token on the build machine |
+| `2021-10-ua-parser-js` | ua-parser-js, three poisoned versions | the build machine and its secrets |
+| `2021-11-coa-rc` | coa and rc, nine versions | the build machine and its secrets |
+| `2024-10-lottie-player` | @lottiefiles/lottie-player, three versions | visitors of the site, in their browser |
+| `2025-03-reviewdog-action-setup` | the reviewdog/action-setup build step, and five build steps that run it | build secrets, printed into the build log |
+| `2025-03-tj-actions-changed-files` | the tj-actions/changed-files build step | build secrets, printed into the build log |
+| `2025-07-eslint-config-prettier` | eslint-config-prettier and five other packages | the build machine and its secrets (Windows only) |
+| `2025-08-nx` | nx and seven related packages, 19 versions | the build machine and its secrets |
+| `2025-09-chalk-debug` | chalk, debug and 17 related packages | visitors of the site, in their browser |
+| `2026-03-axios` | axios and the plain-crypto-js package it pulled in | the build machine and its secrets |
+| `2026-08-keyv-cacheable` | keyv and the cacheable packages | the build machine and its secrets |
 
 To check your own incident file, run `./mad-act validate my-incident.yaml`, then pass it with `--incident`. The format is described in [IDEA.md](IDEA.md#incident-file).
+
+### Start the file for a new attack
+
+When a new attack is reported, `mad-act new` starts the incident file for you. Name one poisoned version and it looks up the rest:
+
+```
+./mad-act new nx@21.5.0 --out nx.yaml
+```
+
+That is a real attack, from August 2025, and this is what the command found for it on 2026-11-28:
+
+```
+note: MAL-2025-41443 also names nx 20.9.0, 20.10.0, 20.11.0, 20.12.0, 21.6.0, 21.7.0, 21.8.0. Added.
+note: MAL-2025-41436 also names the package @nx/devkit 20.9.0, 21.5.0. It was added.
+  ... five more packages ...
+Wrote nx.yaml (2025-08-nx). Read it against a public report, then: mad-act validate nx.yaml
+```
+
+From one version it wrote a file with 7 packages and 18 versions, each with the minute it was published. It asks two public services:
+
+- **[OSV](https://osv.dev)**, for the records that call the version malicious. A record names the other versions of the same attack and points at the records of the other packages, and the command follows those pointers. It also takes the links, and the web addresses the malware contacts where a record has them.
+- **The npm registry**, for the time each version was published, which is when the attack on that package began. The registry also shows three things that are easy to get wrong by hand:
+  - whether the version was ever published. In the 2018 eslint-scope attack the two poisoned versions were eslint-scope 3.7.2 and eslint-config-eslint 5.0.2, which are easy to mix up. Typed in as `eslint-scope@3.7.2,5.0.2`, the file comes back marked `CHECK: the npm registry has no record that 5.0.2 was ever published`, because eslint-scope never had a 5.0.2.
+  - whether a poisoned version can still be installed today. If so the attack is not over, and the command says so in capitals.
+  - what a version that is still there does that the one before it did not: a script that runs during the install, or a new package it pulls in. Those are the two ways a poisoned version usually carries its malware.
+
+What you can name:
+
+| You type | Meaning |
+|---|---|
+| `nx@21.5.0` or `nx@21.5.0,20.9.0` | a package and the versions you know are poisoned |
+| `nx` | a package: every version that a record calls malicious |
+| `reviewdog/action-setup@v1` | a build step and the label that was moved. A full commit ID in place of the label names the bad commit |
+| `MAL-2025-41443` or `GHSA-qmg3-hpqr-gqvc` | an OSV record, by its ID |
+
+**The file is a start, not the finished thing.** No public list records what the malware goes after, how it starts, when the versions were removed, or what traces it leaves. The comment at the top of the file lists what is missing, and you fill it in from a report. Until you do, the file is still valid, and the tool reads every gap the careful way: build secrets are at risk, switching install scripts off did not help, and a version with no end to its window can still be downloaded. For the nx attack the maintainers' advisory gave the rest, and one package that OSV does not have (`@nx/key`): the finished file is [incidents/2025-08-nx.yaml](incidents/2025-08-nx.yaml).
+
+In the first hours of an attack there may be no OSV record yet. Then give the report you are working from, because every incident file must name a public source:
+
+```
+./mad-act new some-package@1.2.3 --source https://github.com/some/project/issues/123
+```
+
+`mad-act new --help` lists the options. The command sends the names you typed to OSV, and those names and the names of the other packages in the records to the npm registry. Nothing about your own projects is sent. Six of the built-in files were started with it and then finished by hand from the reports they link to.
 
 The incident files that `mad-act feed` makes from OSV records are in the same format, in the `incidents` folder of its state folder. They are rewritten when a record changes. To add what a record does not say, copy the file, edit the copy and pass it with `--incident`.
 
@@ -295,4 +348,4 @@ The incident files that `mad-act feed` makes from OSV records are in the same fo
 go test ./...
 ```
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt` and `testdata/expected-versions.txt` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt` and `testdata/expected-new-incident.yaml` before committing.

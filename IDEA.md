@@ -243,12 +243,12 @@ Stage 2 was started before stage 1 was finished, with the parts of it that only 
 |---|---|---|
 | A | Check projects on disk: incident files, the three lockfile formats, version rules, workflow files, past lockfiles from git, and the report as text or JSON. | Built on 2026-11-27 |
 | B | The GitHub scan (`mad-act scan`): list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and shows which secrets have been replaced since the attack. | Built on 2026-11-27 |
-| C | More incident files for past attacks, and a command that starts a new incident file from the public record (package, versions and publish times). | Next |
+| C | More incident files for past attacks, and a command that starts a new incident file from the public record (`mad-act new`): package, versions and publish times. | Built on 2026-11-28 |
 | D | The planted test organisation on GitHub, with the results published. | Next |
 
 What step A gave:
 
-- Five incident files for real attacks, in `incidents/`, each checked against the public record: ua-parser-js (2021), tj-actions/changed-files (2025), chalk and debug (2025), axios (2026), keyv and cacheable (2026).
+- Five incident files for real attacks, in `incidents/`, each checked against the public record: ua-parser-js (2021), tj-actions/changed-files (2025), chalk and debug (2025), axios (2026), keyv and cacheable (2026). Step C added six more.
 - A planted organisation of 14 made-up projects in `testdata/org`, one per case. The tests fail if any verdict changes.
 - The four lockfile formats (npm, pnpm, Yarn 1, Yarn 4) were generated with the real tools for the same project and read back: the tool found the same 164 packages in each as npm's own lockfile lists, apart from 6 that Yarn 4 resolved to a different version.
 
@@ -287,6 +287,39 @@ Choices made for the scan, and why:
 - **A project that cannot be read is named, and the run fails.** The rest is still reported, with exit status 2.
 
 Not built yet in the scan: the owner of each secret, incidents saved by `mad-act feed` (the scan uses the built-in ones or `--incident`), and following a workflow into another file.
+
+How a new incident file is started (step C):
+
+1. The person names what they know: a package and one poisoned version (`nx@21.5.0`), a package alone, a build step (`reviewdog/action-setup@v1`), or the ID of an OSV record.
+2. The command asks OSV for every record about that package. It keeps the ones that describe planted code and that name the version typed in. A record counts as planted code when its ID starts with `MAL-`, or when it is a GitHub advisory filed under "embedded malicious code" (CWE-506), which is how the attacks from before the OpenSSF list existed are recorded.
+3. A record lists its twins in other lists as aliases. The command reads those too, and keeps the ones that also describe planted code. That is how one version leads to the whole attack: for nx, the record of the `nx` package points at the records of six more packages.
+4. It asks the npm registry about each package. The earliest publish time among the poisoned versions is the start of the package's window. A run of versions in a record ("4.2.2 up to 4.2.4") is replaced by the versions the registry lists inside it.
+5. It writes the file with comments: the publish time of each version, whether npm has removed it, and at the top a list of what no record holds and a person must add.
+6. It reads the file back with the same code `mad-act validate` uses. A file this command writes is always one the other commands accept.
+
+What step C gave, measured on 2026-11-28:
+
+- Six more incident files, all for real attacks, which brings the built-in list to eleven: eslint-scope (2018), coa and rc (2021), lottie-player (2024), reviewdog/action-setup (2025), eslint-config-prettier (2025) and nx (2025). Each was started with `mad-act new` and finished by hand from the reports it links to.
+- The nx file is the clearest case. `mad-act new nx@21.5.0` took 6 seconds and returned 7 packages and 18 versions from 7 OSV records. The publish times it read from the registry (22:31 to 22:32 UTC for the first round) match the timeline in the maintainers' advisory (6:32 PM EDT). The advisory added what OSV does not have: an eighth package, `@nx/key`, the time npm removed the versions, and the name of the repository the malware creates.
+- The other files took between half a second and two seconds each to start.
+- The registry caught a wrong version. `eslint-scope@3.7.2,5.0.2` mixes up the two packages of the 2018 attack, and the file came back marked "the npm registry has no record that 5.0.2 was ever published".
+- The registry's own history can be wrong, and the command says so. `flatmap-stream` (the 2018 event-stream attack) was taken over by npm afterwards and its list of versions wiped: the poisoned 0.1.1 is no longer in it. The file is marked "CHECK", with the warning that the window then starts too late.
+- A real scan of the author's own GitHub account against all eleven files: 8 projects, 37 requests to GitHub (one more than with five files), 8 seconds once the commits were fetched. Every project came out clear, apart from this one, which is unknown for the same reason as before. A check of the author's 20 checkouts on disk found none listed or possible.
+- A made-up project for each new file, with a lockfile or workflow that names a poisoned version, came out LISTED or POSSIBLE with `mad-act check`, and two that narrowly miss came out clear: one on nx 21.4.1, and one that pins the reviewdog build step to the repaired commit.
+- The tests serve a made-up public record from a local server: `testdata/new`. One test starts a file from that record and checks that it finds the same projects of the planted organisation as the file written by hand for the same made-up attack.
+
+Choices made for starting a file, and why:
+
+- **The file is a start, and says so.** No public list records what the malware goes after, how it starts or when the versions were removed. The command leaves those out instead of guessing, lists them in a comment at the top, and the file is valid without them. Left as it is, the tool reads each gap the careful way: build secrets are at risk, switching install scripts off did not help, and a version with no end to its window can still be downloaded.
+- **Versions the records add are kept, and named.** A person in a hurry knows one bad version. The record usually knows more, and a list that is too short is the dangerous mistake. Everything that was added is printed, so nothing arrives unseen.
+- **Honest bugs are left out, and named.** A popular package has dozens of ordinary advisories that cover the same version. They are not used, but the first few are listed, in case one of them is the attack filed under the wrong heading.
+- **A public source is required.** When OSV has no record yet, the command stops and asks for a link to a report with `--source`. An incident file without a source cannot be checked by the next person.
+- **No guessing for build steps.** OSV holds no times for a hijacked build step and does not say which commit is the bad one. The command finds the advisory, offers the commits the advisory links to in a comment, and treats every label as moved until the moved ones are listed.
+- **Text from outside stays text.** The summary, the links and the comments come from public services that anyone can write to. Line breaks are taken out of everything that goes into a comment, a link with a space in it is dropped, and a test feeds the command a record that tries to add a field to the file.
+- **At most 60 records, and 12 links.** A worm leaves hundreds of records that point at each other. Past 60 the command stops and says the list may be incomplete.
+- **An existing file is never replaced.**
+
+Not built yet for starting a file: times and the bad commit for a build step (they are in the advisory's text, not in a field), the end of a window, and a way to bring an old file up to date when its record changes.
 
 ### Stage 2 in steps
 
@@ -410,6 +443,8 @@ The start of each window is the publish time the npm registry records for that v
 
 Each package has its own time window because attacks that spread by themselves poison packages at different times. In the August 2026 keyv incident, 11 packages were poisoned within about 40 minutes and 434 more followed ([RedEye](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026)). `starts_from` records how the malware starts, which decides whether a build with install scripts off was at risk.
 
+`mad-act new` starts a file in this format from the public record: see "Stage 1 in steps".
+
 Public feeds such as [OSV](https://osv.dev) already list malicious packages. `mad-act feed` converts those records into this format. From a record it takes the versions (a list, a run, or the whole package), the links, and the web addresses the malware contacts where the record gives them. It adds the start of the time window from the npm registry. It cannot add what a record does not hold: how the malware starts, what it steals, or any hijacked build step.
 
 Two details of the conversion come from how npm handles a removed package. npm puts an empty placeholder version, `0.0.1-security`, in its place, and OSV lists that version with the poisoned ones. The tool does not treat the placeholder as poisoned (the built-in axios file leaves it out for the same reason), and for a package that is malicious as a whole it uses the placeholder's publish time as the end of the window.
@@ -452,6 +487,7 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
 - **The safe-version check is a separate command too.** `mad-act versions` asks a different question from `check` (every version in use today, not one attack), sends package names to the npm registry, and shares the feed's state folder.
 - **The GitHub scan is a separate command.** `mad-act scan` needs a token and the network, and its answer can change as GitHub deletes old builds. `mad-act check` needs neither. The choices made for the scan are under "Stage 1 in steps".
+- **Starting an incident file is a separate command.** `mad-act new` writes a file for a person to finish. It does not check anything, and nothing else depends on it. The choices made for it are under "Stage 1 in steps".
 - **The feed is a separate command.** `mad-act check` stays offline and gives the same answer every time. `mad-act feed` is the one that uses the network and keeps state between runs. The other choices made for the feed are under "Stage 2 in steps".
 
 ## Open decisions
@@ -472,3 +508,8 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - npm registry, which records the publish time of every version (for example https://registry.npmjs.org/keyv)
 - GitHub Docs, retention period for workflow runs, artifacts and logs: https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization
 - GitHub Docs, REST API for GitHub Actions secrets (permissions needed to read secret names): https://docs.github.com/en/rest/actions/secrets
+- OSV API, every record for one package: https://google.github.io/osv.dev/post-v1-query/
+- CWE-506, "Embedded Malicious Code", the class GitHub files an advisory about planted code under: https://cwe.mitre.org/data/definitions/506.html
+- ESLint, "Postmortem for Malicious Packages Published on July 12th, 2018": https://eslint.org/blog/2018/07/postmortem-for-malicious-package-publishes
+- Nx, advisory for the malicious versions of August 2025, with the timeline: https://github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c
+- reviewdog, advisory for the action-setup build step: https://github.com/reviewdog/reviewdog/security/advisories/GHSA-qmg3-hpqr-gqvc

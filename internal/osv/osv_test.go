@@ -3,6 +3,7 @@ package osv
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -136,5 +137,50 @@ func TestWholePackage(t *testing.T) {
 		if got := a.WholePackage(); got != tt.want {
 			t.Errorf("WholePackage(%+v) = %v", tt.events, got)
 		}
+	}
+}
+
+func TestRecordsReadsEveryPage(t *testing.T) {
+	var asked []string
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Package   struct{ Name, Ecosystem string }
+			PageToken string `json:"page_token"`
+		}
+		if r.URL.Path != "/v1/query" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+		}
+		asked = append(asked, body.Package.Ecosystem+" "+body.Package.Name+" "+body.PageToken)
+		if body.PageToken == "" {
+			fmt.Fprint(w, `{"vulns":[{"id":"MAL-2026-9","affected":[{"package":{"name":"pkg","ecosystem":"npm"},"versions":["1.0.0"]}]}],"next_page_token":"two"}`)
+			return
+		}
+		fmt.Fprint(w, `{"vulns":[
+			{"id":"GHSA-aaaa-bbbb-cccc","database_specific":{"cwe_ids":["CWE-79","CWE-506"]}},
+			{"id":"GHSA-dddd-eeee-ffff","database_specific":{"cwe_ids":["CWE-79"]}}]}`)
+	})
+	records, err := c.Records(context.Background(), "npm", "pkg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(asked, []string{"npm pkg ", "npm pkg two"}) {
+		t.Errorf("asked %q", asked)
+	}
+	var got []string
+	for _, r := range records {
+		got = append(got, fmt.Sprintf("%s %v", r.ID, r.Malicious()))
+	}
+	want := []string{"GHSA-aaaa-bbbb-cccc true", "GHSA-dddd-eeee-ffff false", "MAL-2026-9 true"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("records = %q, want %q", got, want)
+	}
+}
+
+func TestRecordThatIsNotThere(t *testing.T) {
+	c := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, `{"code":5,"message":"Vulnerability not found"}`, http.StatusNotFound)
+	})
+	if _, err := c.Record(context.Background(), "MAL-2026-0"); !errors.Is(err, ErrNoRecord) {
+		t.Errorf("err = %v, want ErrNoRecord", err)
 	}
 }

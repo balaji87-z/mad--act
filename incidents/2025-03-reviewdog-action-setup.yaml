@@ -1,0 +1,48 @@
+# Started with "mad-act new reviewdog/action-setup@v1", which found the
+# advisory. The window, the bad commit and the five other build steps are
+# from the advisory's text. It gives the window to the minute, so the end
+# here is the minute after.
+id: 2025-03-reviewdog-action-setup
+title: reviewdog/action-setup build step hijacked (March 2025)
+summary: >-
+  The label v1 of the reviewdog/action-setup build step pointed at a bad
+  commit for under two hours on 11 March 2025. The bad code reads the secrets
+  of the build from the memory of the build machine and prints them in the
+  build log, encoded twice in base64. Five other reviewdog build steps run
+  action-setup@v1 inside themselves, so they ran the bad code too. Wiz
+  thinks it likely that a token stolen this way led to the
+  tj-actions/changed-files attack three days later.
+target: build-secrets
+incomplete: >-
+  The five build steps that use action-setup ran the bad code however the
+  workflow named them. A workflow that pins one of the five to a commit ID is
+  not flagged, because the tool does not look inside a build step. Search for
+  them by hand: reviewdog/action-shellcheck, action-composite-template,
+  action-staticcheck, action-ast-grep and action-typos.
+actions:
+  - name: reviewdog/action-setup
+    commits: ["f0d342d24037bb11d26b9bd8496e0808ba32e9ec"]
+    tags: ["v1"]
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+  # These five ran action-setup@v1 whatever label they were used by.
+  - name: reviewdog/action-shellcheck
+    all_tags: true
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+  - name: reviewdog/action-composite-template
+    all_tags: true
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+  - name: reviewdog/action-staticcheck
+    all_tags: true
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+  - name: reviewdog/action-ast-grep
+    all_tags: true
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+  - name: reviewdog/action-typos
+    all_tags: true
+    window: {start: 2025-03-11T18:42:00Z, end: 2025-03-11T20:32:00Z}
+references:
+  - https://github.com/reviewdog/reviewdog/security/advisories/GHSA-qmg3-hpqr-gqvc
+  - https://osv.dev/vulnerability/GHSA-qmg3-hpqr-gqvc
+  - https://www.wiz.io/blog/new-github-action-supply-chain-attack-reviewdog-action-setup
+  - https://github.com/reviewdog/reviewdog/issues/2079
+  - https://nvd.nist.gov/vuln/detail/CVE-2025-30154

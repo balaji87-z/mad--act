@@ -82,9 +82,9 @@ func Convert(record *osv.Record, times Times) (inc *incident.Incident, reason st
 		for v := range p.versions {
 			out.Versions = append(out.Versions, v)
 		}
-		sortVersions(out.Versions)
+		SortVersions(out.Versions)
 		if times != nil {
-			out.Window = window(out, times(name))
+			out.Window = Window(out, times(name))
 		}
 		inc.Packages = append(inc.Packages, out)
 	}
@@ -154,10 +154,10 @@ func ranges(affected osv.Affected) []incident.Range {
 	return out
 }
 
-// window is the time the package's bad versions could be downloaded: from
+// Window is the time the package's bad versions could be downloaded: from
 // the first one's publish time until npm put its placeholder in the
 // package's place, where it did.
-func window(p incident.Package, published map[string]time.Time) incident.Window {
+func Window(p incident.Package, published map[string]time.Time) incident.Window {
 	var w incident.Window
 	for version, at := range published {
 		at := at
@@ -193,7 +193,8 @@ func summarise(details string) string {
 	return strings.ToValidUTF8(text[:cut], "") + " ..."
 }
 
-func sortVersions(versions []string) {
+// SortVersions puts versions in release order.
+func SortVersions(versions []string) {
 	sort.Slice(versions, func(i, j int) bool {
 		a, errA := semver.StrictNewVersion(versions[i])
 		b, errB := semver.StrictNewVersion(versions[j])

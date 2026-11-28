@@ -1,0 +1,25 @@
+{
+  "id": "MAL-0000-201",
+  "summary": "Malicious code in fast-cache (npm)",
+  "details": "\n---\n_-= Per source details. Do not edit below this line.=-_\n\n## Source: made-up (0000)\nVersion 6.0.0 of fast-cache runs an install script that reads the secrets of the build machine and sends them away.\n\n## More\n\nNot part of the summary.",
+  "aliases": ["MAL-0000-202", "GHSA-0000-made-up02", "CVE-0000-0001"],
+  "modified": "2026-01-12T18:00:00Z",
+  "published": "2026-01-12T14:00:00Z",
+  "database_specific": {
+    "iocs": {
+      "domains": ["example-exfil.invalid"],
+      "urls": ["https://example-exfil.invalid/drop"]
+    }
+  },
+  "references": [
+    {"type": "PACKAGE", "url": "https://example.com/fast-cache"},
+    {"type": "ADVISORY", "url": "https://example.com/advisories/201"},
+    {"type": "WEB", "url": "http://example.com/not-https"}
+  ],
+  "affected": [
+    {
+      "package": {"name": "fast-cache", "ecosystem": "npm"},
+      "versions": ["6.0.0", "0.0.1-security"]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+# Started with "mad-act new @lottiefiles/lottie-player@2.0.5", which took the
+# other two versions from the OSV record and the start time from the npm
+# registry. npm has removed the versions, and the registry does not record
+# when, so no end is given.
+id: 2024-10-lottie-player
+title: "@lottiefiles/lottie-player poisoned (October 2024)"
+summary: >-
+  Three versions of the lottie-player web component were published without
+  the maintainers' consent on 30 October 2024. Their code opens a pop-up on
+  the site that uses it, asking visitors to connect a cryptocurrency wallet.
+  It acts in the browser of the site's visitors; the record does not describe
+  anything it does on the machine that installs it. A site that loaded the
+  player from a public CDN at its latest version got the poisoned code
+  without any install.
+target: browser
+packages:
+  # Published: 2.0.5 at 20:12:15Z, 2.0.6 at 20:35:20Z, 2.0.7 at 21:57:44Z.
+  - ecosystem: npm
+    name: "@lottiefiles/lottie-player"
+    versions: ["2.0.5", "2.0.6", "2.0.7"]
+    window: {start: 2024-10-30T20:12:15Z}
+    starts_from: package-code
+references:
+  - https://osv.dev/vulnerability/MAL-2024-10301
+  - https://github.com/LottieFiles/lottie-player/issues/254
+  - https://thehackernews.com/2024/10/lottiefiles-issues-warning-about.html

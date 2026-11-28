@@ -83,3 +83,23 @@ because a checkout cannot be kept inside this repository. It is judged as of
 | slow-shop | FINE | two updates, both to versions months old |
 | new-shop | FINE | only the first commit of its lockfile, so no updates; its private package, which the registry does not have, is listed as not judged |
 | docs-site, legacy-widget, mobile-backend | not recorded | no lockfile |
+
+## New
+
+`new/osv/` and `new/registry/` hold a made-up public record for
+`mad-act new`: four OSV records and the npm registry's answers for two
+packages. The tests serve both from a local server. `expected-new-incident.yaml`
+is the file that `mad-act new fast-cache@6.0.0 acme/release-step@v2` starts
+from them, dated 2026-01-13.
+
+| Record | What it tests | Result |
+|---|---|---|
+| MAL-0000-201 | names fast-cache 6.0.0, the version typed in | used: its summary, its link and the web address the malware contacts |
+| MAL-0000-202 | an alias of 201 that names another package, fast-cache-cli, as a run of versions | followed; the run becomes the two versions the registry lists inside it |
+| GHSA-0000-made-up02 | an honest bug that covers fast-cache 6.0.0 and is also an alias of 201 | not used, and named in a note |
+| GHSA-0000-made-up03 | an advisory for the build step acme/release-step, filed as embedded malicious code | used; the commit it links to is offered in a comment, not taken as the bad one |
+
+The registry's answer for fast-cache says 6.0.0 was published and is gone.
+The one for fast-cache-cli says 1.4.1 can still be installed, runs a new
+script during the install and pulls in a new package. That script holds a
+line break followed by `id: not-a-field`, which must stay inside its comment.

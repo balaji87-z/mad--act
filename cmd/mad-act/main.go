@@ -35,6 +35,10 @@ Usage:
                                          poisoned, too fresh or fine (see
                                          "mad-act versions --help")
   mad-act incidents [options]            list the incidents the tool knows
+  mad-act new [options] package@version ...
+                                         start an incident file from the
+                                         public record (see "mad-act new
+                                         --help")
   mad-act validate file ...              check incident files for mistakes
   mad-act version
 
@@ -87,6 +91,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runScan(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
+	case "new":
+		return runNew(args[1:], stdout, stderr)
 	case "incidents":
 		return runIncidents(args[1:], stdout, stderr)
 	case "validate":

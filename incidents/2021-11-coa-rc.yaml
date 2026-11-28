@@ -1,0 +1,38 @@
+# Started with "mad-act new coa@2.0.3 rc@1.2.9", which took the other versions
+# from the two advisories and the start times from the npm registry. npm has
+# removed the versions, and the registry does not record when. The issue that
+# reported the attack says the coa versions were on npm until about 14:24 UTC,
+# but its start time is ten minutes off the registry's, so no end is given.
+id: 2021-11-coa-rc
+title: coa and rc poisoned (November 2021)
+summary: >-
+  The npm accounts behind coa and rc were taken over on 4 November 2021 and
+  nine versions were published with a script that runs during the install and
+  starts what appeared to be password-stealing malware. The advisories say
+  any computer that installed or ran them should be treated as fully
+  compromised and every secret on it replaced.
+target: build-secrets
+packages:
+  # Published in two rounds: 2.0.3, 2.1.3 and 3.1.3 from 13:02:34Z, then
+  # 2.0.4, 2.1.1 and 3.0.1 from 13:46:55Z.
+  - ecosystem: npm
+    name: coa
+    versions: ["2.0.3", "2.0.4", "2.1.1", "2.1.3", "3.0.1", "3.1.3"]
+    window: {start: 2021-11-04T13:02:34Z}
+    starts_from: install-script
+  # Published within half a minute of each other.
+  - ecosystem: npm
+    name: rc
+    versions: ["1.2.9", "1.3.9", "2.3.9"]
+    window: {start: 2021-11-04T15:30:19Z}
+    starts_from: install-script
+traces:
+  # The library the install script loads, named in the issue. A file name
+  # only, so finding it makes a project possible, not confirmed. The script
+  # itself, compile.js, is left out: too many honest builds print that name.
+  files: ["sdd.dll"]
+references:
+  - https://osv.dev/vulnerability/GHSA-73qr-pfmq-6rp8
+  - https://osv.dev/vulnerability/GHSA-g2q5-5433-rhrf
+  - https://github.com/veged/coa/issues/99
+  - https://therecord.media/malware-found-in-coa-and-rc-two-npm-packages-with-23m-weekly-downloads

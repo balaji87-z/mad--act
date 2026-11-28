@@ -1,0 +1,20 @@
+{
+  "id": "GHSA-0000-made-up02",
+  "summary": "fast-cache reads files outside its folder",
+  "details": "An honest bug, which shares an alias with the attack by mistake. It must not be used.",
+  "aliases": ["MAL-0000-201"],
+  "modified": "2025-06-01T00:00:00Z",
+  "published": "2025-06-01T00:00:00Z",
+  "database_specific": {"cwe_ids": ["CWE-22"]},
+  "references": [
+    {"type": "ADVISORY", "url": "https://example.com/advisories/honest-bug"}
+  ],
+  "affected": [
+    {
+      "package": {"name": "fast-cache", "ecosystem": "npm"},
+      "ranges": [
+        {"type": "SEMVER", "events": [{"introduced": "5.0.0"}, {"fixed": "6.1.0"}]}
+      ]
+    }
+  ]
+}

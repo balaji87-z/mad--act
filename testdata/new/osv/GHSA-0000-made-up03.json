@@ -1,0 +1,19 @@
+{
+  "id": "GHSA-0000-made-up03",
+  "summary": "The acme/release-step build step was hijacked",
+  "details": "### Summary\n\nThe label `v2` of acme/release-step was moved to a commit that prints the\nsecrets of the build into its log.\n\n### Patches\n\nThe label was moved back.",
+  "modified": "2026-02-04T00:00:00Z",
+  "published": "2026-02-03T20:00:00Z",
+  "database_specific": {"cwe_ids": ["CWE-506"]},
+  "references": [
+    {"type": "ADVISORY", "url": "https://example.com/advisory-2"},
+    {"type": "WEB", "url": "https://github.com/acme/release-step/commit/1111111111111111111111111111111111111111"},
+    {"type": "WEB", "url": "https://github.com/acme/other-step/commit/2222222222222222222222222222222222222222"}
+  ],
+  "affected": [
+    {
+      "package": {"name": "acme/release-step", "ecosystem": "GitHub Actions"},
+      "versions": ["2"]
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+# Started by "mad-act new" on 2026-01-13 from the public record:
+#   - OSV: MAL-0000-201, GHSA-0000-made-up03, MAL-0000-202 (what is poisoned,
+#     and the links)
+#   - the npm registry: when each version was published, which is the start of
+#     its window
+#
+# Read it against a public report before relying on it, and fill in what the
+# record does not say:
+#   - target: what the malware goes after, build-secrets or browser
+#   - starts_from, for each package: install-script, package-code or both
+#   - the end of each window, when a report says when the versions were
+#     removed
+#   - for each build step: the bad commit, the labels that were moved, and the
+#     window
+#
+# Left as it is, the tool takes the careful reading of each gap: build secrets
+# are at risk, switching install scripts off did not help and a version whose
+# window has no end can still be downloaded.
+id: 2026-01-fast-cache
+title: fast-cache and fast-cache-cli poisoned (January 2026)
+# Copied from MAL-0000-201. Rewrite it in your own words.
+summary: >-
+  Version 6.0.0 of fast-cache runs an install script that reads the secrets of
+  the build machine and sends them away.
+target: unknown
+packages:
+  # npm has removed these versions. The registry does not record when, so the
+  # window has no end.
+  - ecosystem: npm
+    name: fast-cache
+    versions: ["6.0.0"]
+    window:
+      start: 2026-01-12T09:35:00Z
+  # Published: 1.4.0 at 2026-01-12 09:50:00Z, 1.4.1 at 2026-01-12 10:20:00Z.
+  # STILL ON THE REGISTRY on 2026-01-13: 1.4.1 can be installed today, and is
+  # what an install without a version gets.
+  # npm has removed 1.4.0.
+  # 1.4.1 runs a script during an install that 1.3.9 did not (postinstall:
+  # node loader.mjs id: not-a-field).
+  # 1.4.1 pulls in what 1.3.9 did not: tiny-loader 1.0.0. If the malware is in
+  # there, name that package too.
+  - ecosystem: npm
+    name: fast-cache-cli
+    versions: ["1.4.0", "1.4.1"]
+    window:
+      start: 2026-01-12T09:50:00Z
+actions:
+  # The bad commit is not known. With it, under "commits", a build log can
+  # show whether a build ran the bad code. The records link to these commits
+  # of the step, without saying which is the bad one:
+  # 1111111111111111111111111111111111111111.
+  # There is no window, because an OSV record holds no times for a build step.
+  # Until it has a start, "mad-act scan" reads no builds for this step and
+  # judges by the files alone.
+  - name: acme/release-step
+    tags: ["v2"]
+traces:
+  domains: ["example-exfil.invalid"]
+  strings: ["https://example-exfil.invalid/drop"]
+references:
+  - https://osv.dev/vulnerability/MAL-0000-201
+  - https://osv.dev/vulnerability/GHSA-0000-made-up03
+  - https://osv.dev/vulnerability/MAL-0000-202
+  - https://example.com/advisories/201
+  - https://example.com/advisory-2
+  - https://github.com/acme/release-step/commit/1111111111111111111111111111111111111111
+  - https://github.com/acme/other-step/commit/2222222222222222222222222222222222222222
+  - https://example.com/advisories/202

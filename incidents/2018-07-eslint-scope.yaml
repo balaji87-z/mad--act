@@ -1,0 +1,36 @@
+# Started with "mad-act new eslint-scope@3.7.2", which took the second package
+# from the advisory and the start times from the npm registry. The ends, how
+# the malware starts and the traces are from the ESLint team's postmortem and
+# the issue that reported the attack. The postmortem gives the ends to the
+# minute, so each end here is the minute after.
+id: 2018-07-eslint-scope
+title: eslint-scope and eslint-config-eslint poisoned (July 2018)
+summary: >-
+  An attacker took over the npm account of an ESLint maintainer and published
+  one version each of eslint-scope and eslint-config-eslint. Their install
+  script fetched code from pastebin.com that sent the npm access token in the
+  machine's .npmrc file to the attacker. npm then revoked every token issued
+  before 12:30 UTC that day.
+target: build-secrets
+packages:
+  # The attacker removed this version again after about 36 minutes.
+  - ecosystem: npm
+    name: eslint-config-eslint
+    versions: ["5.0.2"]
+    window: {start: 2018-07-12T09:49:24Z, end: 2018-07-12T10:26:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: eslint-scope
+    versions: ["3.7.2"]
+    window: {start: 2018-07-12T10:40:00Z, end: 2018-07-12T12:38:00Z}
+    starts_from: install-script
+traces:
+  # The address the install script fetched its code from, and the two
+  # addresses that code sent the token to. Builds printed them when the
+  # script failed part-way.
+  strings: ["/raw/XLeVP82h", "0.gif?4103075&101", "/11760461/0/7b5b9d71/1/"]
+references:
+  - https://eslint.org/blog/2018/07/postmortem-for-malicious-package-publishes
+  - https://github.com/eslint/eslint-scope/issues/39
+  - https://osv.dev/vulnerability/GHSA-hxxf-q3w9-4xgw
+  - https://github.com/advisories/GHSA-hxxf-q3w9-4xgw

@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -68,7 +69,28 @@ type Record struct {
 			IPs     []string `json:"ips"`
 			URLs    []string `json:"urls"`
 		} `json:"iocs"`
+		// CWEs are the weakness classes GitHub's advisories carry.
+		CWEs []string `json:"cwe_ids"`
 	} `json:"database_specific"`
+}
+
+// embeddedMaliciousCode is the weakness class GitHub gives an advisory about
+// code that was planted on purpose, as opposed to an honest bug.
+const embeddedMaliciousCode = "CWE-506"
+
+// Malicious reports whether the record describes planted code: a record of
+// the OpenSSF malicious-packages collection, or an advisory classed as
+// embedded malicious code.
+func (r *Record) Malicious() bool {
+	if strings.HasPrefix(r.ID, maliciousPrefix) {
+		return true
+	}
+	for _, cwe := range r.Database.CWEs {
+		if cwe == embeddedMaliciousCode {
+			return true
+		}
+	}
+	return false
 }
 
 type Reference struct {
@@ -178,6 +200,41 @@ func (c *Client) Malicious(ctx context.Context, names []string) (map[string][]Re
 	return found, nil
 }
 
+// Records returns every record OSV holds for one package, malicious or not,
+// in full. The ecosystem is "npm" or "GitHub Actions".
+func (c *Client) Records(ctx context.Context, ecosystem, name string) ([]*Record, error) {
+	type query struct {
+		Package struct {
+			Name      string `json:"name"`
+			Ecosystem string `json:"ecosystem"`
+		} `json:"package"`
+		PageToken string `json:"page_token,omitempty"`
+	}
+	var q query
+	q.Package.Name, q.Package.Ecosystem = name, ecosystem
+
+	var records []*Record
+	for {
+		var got struct {
+			Vulns         []*Record `json:"vulns"`
+			NextPageToken string    `json:"next_page_token"`
+		}
+		if err := c.post(ctx, "/v1/query", q, &got); err != nil {
+			return nil, err
+		}
+		records = append(records, got.Vulns...)
+		if got.NextPageToken == "" {
+			break
+		}
+		q.PageToken = got.NextPageToken
+	}
+	sort.Slice(records, func(i, j int) bool { return records[i].ID < records[j].ID })
+	return records, nil
+}
+
+// ErrNoRecord is returned for an ID that OSV does not hold.
+var ErrNoRecord = errors.New("there is no record with that ID")
+
 // Record fetches one record by its ID.
 func (c *Client) Record(ctx context.Context, id string) (*Record, error) {
 	var record Record
@@ -246,6 +303,9 @@ func (c *Client) once(ctx context.Context, method, path string, body []byte, int
 	if resp.StatusCode != http.StatusOK {
 		text, _ := io.ReadAll(io.LimitReader(resp.Body, 300))
 		temporary = resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests
+		if resp.StatusCode == http.StatusNotFound && method == http.MethodGet {
+			return false, ErrNoRecord
+		}
 		return temporary, fmt.Errorf("%s: %s", resp.Status, strings.TrimSpace(string(text)))
 	}
 	if err := json.NewDecoder(resp.Body).Decode(into); err != nil {

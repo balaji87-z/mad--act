@@ -1,0 +1,60 @@
+# Started with "mad-act new eslint-config-prettier@10.1.7 got-fetch@5.1.11",
+# which took the other versions and packages from the advisory and the start
+# times from the npm registry. npm has removed the versions, and the registry
+# does not record when, so no end is given.
+id: 2025-07-eslint-config-prettier
+title: eslint-config-prettier and five other packages poisoned (July 2025)
+summary: >-
+  Maintainers were tricked by an email from a look-alike of the npm site, and
+  versions of six packages were published with their stolen tokens on 17 and
+  18 July 2025. The poisoned versions run a script during the install that
+  starts malware from a DLL file. According to the advisory and StepSecurity
+  it only acts on Windows, so a build on a Linux or macOS machine would have
+  installed the version without the malware doing anything.
+target: build-secrets
+packages:
+  # Published: 5.1.11 at 2025-07-17 17:28:28Z, 5.1.12 at 17:58:24Z, a day
+  # before the others.
+  - ecosystem: npm
+    name: got-fetch
+    versions: ["5.1.11", "5.1.12"]
+    window: {start: 2025-07-17T17:28:28Z}
+    starts_from: install-script
+  # Published: 9.1.1 at 15:51:53Z, 8.10.1 at 16:09:40Z, 10.1.6 at 16:12:58Z,
+  # 10.1.7 at 16:13:43Z.
+  - ecosystem: npm
+    name: eslint-config-prettier
+    versions: ["8.10.1", "9.1.1", "10.1.6", "10.1.7"]
+    window: {start: 2025-07-18T15:51:53Z}
+    starts_from: install-script
+  # Published: 4.2.2 at 16:23:06Z, 4.2.3 at 16:23:49Z.
+  - ecosystem: npm
+    name: eslint-plugin-prettier
+    versions: ["4.2.2", "4.2.3"]
+    window: {start: 2025-07-18T16:23:06Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: synckit
+    versions: ["0.11.9"]
+    window: {start: 2025-07-18T16:27:27Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@pkgr/core"
+    versions: ["0.2.8"]
+    window: {start: 2025-07-18T16:34:28Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: napi-postinstall
+    versions: ["0.3.1"]
+    window: {start: 2025-07-18T16:36:55Z}
+    starts_from: install-script
+traces:
+  # A file name only, so finding it makes a project possible, not confirmed.
+  files: ["node-gyp.dll"]
+references:
+  - https://osv.dev/vulnerability/GHSA-f29h-pxvx-f335
+  - https://osv.dev/vulnerability/MAL-2025-6022
+  - https://osv.dev/vulnerability/MAL-2025-6024
+  - https://nvd.nist.gov/vuln/detail/CVE-2025-54313
+  - https://github.com/prettier/eslint-config-prettier/issues/339
+  - https://www.stepsecurity.io/blog/supply-chain-security-alert-eslint-config-prettier-package-shows-signs-of-compromise

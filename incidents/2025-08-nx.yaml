@@ -1,0 +1,69 @@
+# Started with "mad-act new nx@21.5.0 @nx/key@3.2.0", which took the other
+# versions and six more packages from the OSV records and the start times
+# from the npm registry. The ends, how the malware starts and the trace are
+# from the maintainers' advisory, whose times are in EDT (four hours behind
+# UTC) and to the minute, so each end is the minute after. OSV has no record
+# for @nx/key; the advisory names it.
+id: 2025-08-nx
+title: nx and seven related packages poisoned (August 2025)
+summary: >-
+  A token that publishes the nx packages was stolen through a flaw in one of
+  the project's own GitHub workflows. On 26 August 2025 it was used to publish
+  19 versions of nx and seven related packages. Their install script searches
+  the machine's files, collects credentials, and posts them to a new
+  repository under the victim's own GitHub account, with
+  "s1ngularity-repository" in its name.
+target: build-secrets
+packages:
+  # Published: 21.5.0 at 2025-08-26 22:32:25Z, 20.9.0 at 22:39:32Z, 20.10.0
+  # at 23:54:13Z, 21.6.0 at 23:54:32Z, 20.11.0 at 2025-08-27 00:16:47Z,
+  # 21.7.0 at 00:17:13Z, 21.8.0 at 00:37:19Z, 20.12.0 at 00:37:44Z.
+  - ecosystem: npm
+    name: nx
+    versions: ["20.9.0", "20.10.0", "20.11.0", "20.12.0", "21.5.0", "21.6.0", "21.7.0", "21.8.0"]
+    window: {start: 2025-08-26T22:32:25Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  # For the next four: 21.5.0 was published first, 20.9.0 ten to fifteen
+  # minutes later.
+  - ecosystem: npm
+    name: "@nx/devkit"
+    versions: ["20.9.0", "21.5.0"]
+    window: {start: 2025-08-26T22:31:44Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@nx/js"
+    versions: ["20.9.0", "21.5.0"]
+    window: {start: 2025-08-26T22:32:00Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@nx/node"
+    versions: ["20.9.0", "21.5.0"]
+    window: {start: 2025-08-26T22:32:17Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@nx/workspace"
+    versions: ["20.9.0", "21.5.0"]
+    window: {start: 2025-08-26T22:32:31Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@nx/eslint"
+    versions: ["21.5.0"]
+    window: {start: 2025-08-26T22:31:54Z, end: 2025-08-27T02:45:00Z}
+    starts_from: install-script
+  # npm removed these two later than the rest, at 6:20 AM EDT.
+  - ecosystem: npm
+    name: "@nx/enterprise-cloud"
+    versions: ["3.2.0"]
+    window: {start: 2025-08-26T22:31:49Z, end: 2025-08-27T10:21:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@nx/key"
+    versions: ["3.2.0"]
+    window: {start: 2025-08-26T22:32:06Z, end: 2025-08-27T10:21:00Z}
+    starts_from: install-script
+traces:
+  strings: ["s1ngularity-repository"]
+references:
+  - https://github.com/nrwl/nx/security/advisories/GHSA-cxm3-wv7p-598c
+  - https://osv.dev/vulnerability/MAL-2025-41443
+  - https://github.com/nrwl/nx/issues/32522

@@ -106,7 +106,11 @@ func TestJSONOutput(t *testing.T) {
 
 func TestBuiltInIncidentsAreUsedByDefault(t *testing.T) {
 	out, _ := mustRun(t, 0, "incidents")
-	for _, id := range []string{"2021-10-ua-parser-js", "2025-03-tj-actions-changed-files", "2025-09-chalk-debug", "2026-03-axios", "2026-08-keyv-cacheable"} {
+	for _, id := range []string{
+		"2018-07-eslint-scope", "2021-10-ua-parser-js", "2021-11-coa-rc", "2024-10-lottie-player",
+		"2025-03-reviewdog-action-setup", "2025-03-tj-actions-changed-files", "2025-07-eslint-config-prettier",
+		"2025-08-nx", "2025-09-chalk-debug", "2026-03-axios", "2026-08-keyv-cacheable",
+	} {
 		if !strings.Contains(out, id) {
 			t.Errorf("incidents does not list %s", id)
 		}
@@ -114,7 +118,7 @@ func TestBuiltInIncidentsAreUsedByDefault(t *testing.T) {
 	// The planted organisation uses made-up package names, so no real
 	// incident matches it; the projects without lockfiles stay unknown.
 	out, _ = mustRun(t, 0, "check", "--no-history", org)
-	if !strings.Contains(out, "against 5 known incidents") || strings.Contains(out, "\nLISTED ") {
+	if !strings.Contains(out, "against 11 known incidents") || strings.Contains(out, "\nLISTED ") {
 		t.Errorf("unexpected report:\n%s", out)
 	}
 }
