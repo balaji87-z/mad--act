@@ -1,0 +1,7 @@
+{
+  "name": "near-miss",
+  "version": "1.0.0",
+  "dependencies": {
+    "fast-cache": "^4.5.0"
+  }
+}

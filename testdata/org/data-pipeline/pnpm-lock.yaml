@@ -1,0 +1,20 @@
+lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      web-kit:
+        specifier: ^2.0.0
+        version: 2.3.0
+
+packages:
+  fast-cache@6.0.0:
+    resolution: {integrity: sha512-made-up}
+  web-kit@2.3.0:
+    resolution: {integrity: sha512-made-up}
+
+snapshots:
+  fast-cache@6.0.0: {}
+  web-kit@2.3.0:
+    dependencies:
+      fast-cache: 6.0.0

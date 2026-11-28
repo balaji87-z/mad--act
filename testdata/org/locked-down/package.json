@@ -1,0 +1,7 @@
+{
+  "name": "locked-down",
+  "version": "1.0.0",
+  "dependencies": {
+    "fast-cache": "6.0.0"
+  }
+}

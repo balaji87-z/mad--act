@@ -1,0 +1,9 @@
+name: Release
+on: [workflow_dispatch]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: acme/release-step@1111111111111111111111111111111111111111
+        with:
+          token: ${{ secrets.INFRA_RELEASE_TOKEN }}

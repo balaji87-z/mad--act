@@ -1,0 +1,7 @@
+{
+  "name": "checkout-api",
+  "version": "1.0.0",
+  "dependencies": {
+    "web-kit": "^2.0.0"
+  }
+}

@@ -1,0 +1,78 @@
+# Start times are the publish times recorded by the npm registry for each
+# version. When npm removed the versions is not recorded, so no end is given.
+id: 2026-08-keyv-cacheable
+title: keyv and cacheable packages poisoned (Shai-Hulud worm, August 2026)
+summary: >-
+  The maintainer account behind the keyv and cacheable packages was taken over
+  on 4 August 2026. Eleven packages were published with an install script that
+  steals npm, GitHub and cloud credentials from the machine that installs them.
+target: build-secrets
+incomplete: >-
+  A worm then spread the same malware to at least 434 more packages, which are
+  not listed here. Check the Socket and Aikido trackers in the references for
+  the full list.
+packages:
+  - ecosystem: npm
+    name: keyv
+    versions: ["6.0.0"]
+    window: {start: 2026-08-04T09:35:00Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@cacheable/net"
+    versions: ["2.1.1"]
+    window: {start: 2026-08-04T10:09:44Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@cacheable/node-cache"
+    versions: ["3.1.2"]
+    window: {start: 2026-08-04T10:10:34Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: cacheable
+    versions: ["2.5.1"]
+    window: {start: 2026-08-04T10:10:44Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: flat-cache
+    versions: ["6.1.24"]
+    window: {start: 2026-08-04T10:10:55Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: cacheable-request
+    versions: ["13.0.20"]
+    window: {start: 2026-08-04T10:11:24Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@cacheable/memory"
+    versions: ["2.2.1"]
+    window: {start: 2026-08-04T10:11:29Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: file-entry-cache
+    versions: ["11.1.6"]
+    window: {start: 2026-08-04T10:13:02Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: "@cacheable/utils"
+    versions: ["2.5.1"]
+    window: {start: 2026-08-04T10:14:21Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: cache-manager
+    versions: ["7.2.10"]
+    window: {start: 2026-08-04T10:14:41Z}
+    starts_from: install-script
+  - ecosystem: npm
+    name: ecto
+    versions: ["5.0.1"]
+    window: {start: 2026-08-04T10:28:01Z}
+    starts_from: install-script
+traces:
+  files: ["setup.mjs", "Math_Symbol.js", "math_init.js"]
+  domains: ["npm-cache.com", "pypi-get.com", "js-mirror.com"]
+  strings: ["Bun/1.3.13", "bun-dl-", "Shai-Hulud: Here We Go Again"]
+references:
+  - https://osv.dev/vulnerability/MAL-2026-11524
+  - https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026
+  - https://socket.dev/blog/popular-npm-packages-in-the-keyv-and-cacheable-namespaces-compromised-in-active-supply-chain
+  - https://www.aikido.dev/blog/keyv-and-friends-compromised-in-npm-supply-chain-attack

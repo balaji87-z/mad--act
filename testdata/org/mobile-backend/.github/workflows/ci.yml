@@ -1,0 +1,14 @@
+name: CI
+on: [push]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install
+      - run: npm run push
+        env:
+          PUSH_KEY: ${{ secrets.PUSH_KEY }}

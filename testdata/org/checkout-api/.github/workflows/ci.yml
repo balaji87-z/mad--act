@@ -1,0 +1,32 @@
+name: CI
+on: [push]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm test
+  deploy:
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+      - run: npm run deploy
+        env:
+          AWS_ACCESS_KEY: ${{ secrets.AWS_DEPLOY_KEY }}
+          STRIPE_KEY: ${{ secrets.STRIPE_API_KEY }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+  notify:
+    runs-on: ubuntu-latest
+    needs: deploy
+    steps:
+      - run: curl -X POST "$HOOK"
+        env:
+          HOOK: ${{ secrets.SLACK_WEBHOOK }}

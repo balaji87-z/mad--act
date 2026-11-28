@@ -1,0 +1,26 @@
+# Start times are the publish times recorded by the npm registry. When npm
+# removed the versions is not recorded, so no end is given. How the malware
+# starts is left out because the advisory does not say.
+id: 2021-10-ua-parser-js
+title: ua-parser-js poisoned (October 2021)
+summary: >-
+  Three versions of ua-parser-js were published with malware. The advisory
+  says any computer that installed or ran them should be treated as fully
+  compromised and every secret on it replaced.
+target: build-secrets
+packages:
+  - ecosystem: npm
+    name: ua-parser-js
+    versions: ["0.7.29"]
+    window: {start: 2021-10-22T12:15:21Z}
+  - ecosystem: npm
+    name: ua-parser-js
+    versions: ["0.8.0"]
+    window: {start: 2021-10-22T12:16:06Z}
+  - ecosystem: npm
+    name: ua-parser-js
+    versions: ["1.0.0"]
+    window: {start: 2021-10-22T12:16:19Z}
+references:
+  - https://osv.dev/vulnerability/GHSA-pjwm-rvh2-c87w
+  - https://github.com/faisalman/ua-parser-js/issues/536

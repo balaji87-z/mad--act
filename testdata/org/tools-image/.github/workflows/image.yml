@@ -1,0 +1,12 @@
+name: Image
+on: [push]
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo npm install -g fast-cache
+      - run: npx some-linter .
+      - run: docker build -t tools .
+        env:
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}

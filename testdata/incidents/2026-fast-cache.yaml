@@ -1,0 +1,17 @@
+# Made up for the tests.
+id: 2026-fast-cache
+title: fast-cache 6.0.0 poisoned
+target: build-secrets
+packages:
+  - ecosystem: npm
+    name: fast-cache
+    versions: ["6.0.0"]
+    window:
+      start: 2026-01-12T09:35:00Z
+      end: 2026-01-12T13:00:00Z
+    starts_from: install-script
+traces:
+  files: ["loader.mjs"]
+  domains: ["example-exfil.invalid"]
+references:
+  - https://example.com/advisory

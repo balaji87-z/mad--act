@@ -1,0 +1,13 @@
+# Made up for the tests.
+id: 2026-release-step
+title: acme/release-step build step hijacked
+target: build-secrets
+actions:
+  - name: acme/release-step
+    commits: ["1111111111111111111111111111111111111111"]
+    tags: ["v2", "v2.4.0"]
+    window:
+      start: 2026-02-03T08:00:00Z
+      end: 2026-02-03T19:30:00Z
+references:
+  - https://example.com/advisory-2

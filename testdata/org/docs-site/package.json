@@ -1,0 +1,7 @@
+{
+  "name": "docs-site",
+  "version": "1.0.0",
+  "devDependencies": {
+    "markdown-thing": "^3.0.0"
+  }
+}

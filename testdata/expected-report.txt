@@ -1,0 +1,120 @@
+Checked 14 projects against 2 known incidents (files on disk).
+
+  2026-fast-cache    4 listed, 2 possible, 2 unknown, 6 clear
+  2026-release-step  1 listed, 1 possible, 12 clear
+
+------------------------------------------------------------------------
+Incident 2026-fast-cache: fast-cache 6.0.0 poisoned
+  Poisoned: fast-cache 6.0.0
+  Available from 2026-01-12 09:35 UTC to 2026-01-12 13:00 UTC.
+  This malware steals secrets from the machine that runs it. It starts from an install script,
+  so a build with install scripts switched off did not run it.
+
+LISTED    admin-portal
+          yarn.lock names fast-cache 6.0.0
+          Build jobs that would have fetched it:
+            build.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: DATABASE_URL, SLACK_WEBHOOK
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+
+LISTED    checkout-api
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
+          Build jobs that would have fetched it:
+            ci.yml, job test (installs packages)
+              install scripts: not switched off
+              secrets in reach: none named in the workflow
+              built-in token: read only
+            ci.yml, job deploy (installs packages)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+
+LISTED    data-pipeline
+          pnpm-lock.yaml names fast-cache 6.0.0
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: WAREHOUSE_PASSWORD
+              built-in token: read only
+
+LISTED    locked-down
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache)
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: switched off, so this job downloaded the poisoned version without
+                running its install script
+              secrets in reach: VAULT_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+
+POSSIBLE  mobile-backend
+          package.json asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0, and there
+            is no lockfile to say which version was installed
+          Build jobs that would have fetched it:
+            ci.yml, job build (installs packages)
+              install scripts: not switched off
+              secrets in reach: PUSH_KEY
+              built-in token: could request short-lived cloud keys
+
+POSSIBLE  tools-image
+          .github/workflows/image.yml, job image, runs "sudo npm install -g fast-cache", which
+            fetches fast-cache fresh instead of using the lockfile
+          Build jobs that would have fetched it:
+            image.yml, job image (installs packages)
+              install scripts: not switched off
+              secrets in reach: REGISTRY_PASSWORD
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          Note: 1 build command fetches packages outside the lockfile; the tool did not follow
+            what they bring in: "npx some-linter ."
+
+UNKNOWN   2 projects (listed at the end)
+CLEAR     6 projects
+
+------------------------------------------------------------------------
+Incident 2026-release-step: acme/release-step build step hijacked
+  Poisoned: build step acme/release-step
+  Available from 2026-02-03 08:00 UTC to 2026-02-03 19:30 UTC.
+  This malware steals secrets from the machine that runs it.
+
+LISTED    infra-scripts
+          .github/workflows/release.yml, job publish, runs acme/release-step pinned to the bad
+            commit 1111111
+          Build jobs that would have fetched it:
+            release.yml, job publish (runs acme/release-step@1111111)
+              secrets in reach: INFRA_RELEASE_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+
+POSSIBLE  release-tools
+          .github/workflows/release.yml, job publish, runs acme/release-step@v2, a label that
+            pointed at bad code during the attack; the files cannot show whether a build ran
+            then
+          Build jobs that would have fetched it:
+            release.yml, job publish (runs acme/release-step@v2)
+              secrets in reach: RELEASE_TOKEN, SIGNING_KEY
+              built-in token: could change code
+
+CLEAR     12 projects
+
+------------------------------------------------------------------------
+UNKNOWN: the files of 2 projects do not record enough to say either way.
+
+          docs-site
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache
+          legacy-widget
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+            Applies to: 2026-fast-cache
+
+What this check did not cover
+  - Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version,
+    not that a build installed it. Confirming that needs the build records on GitHub.
+  - Developer laptops, and build systems other than GitHub Actions.
+  - Past versions of lockfiles for 14 projects (not a git checkout, or history was switched
+    off).

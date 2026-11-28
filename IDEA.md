@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** idea stage, written 2026-11-27. No code yet. "Am I affected?" is a working title.
+**Status:** stage 1 started on 2026-11-27. The first step is built: a command-line tool, `mad-act`, that checks projects on disk. The GitHub scan is next (see "Stage 1 in steps"). "Am I affected?" is a working title.
 
 ## Summary
 
@@ -45,6 +45,25 @@ After each one, a security team with a hundred projects has to open them one by 
 
 So this project is not the first of its kind. The aim is to be the first free tool that answers all three questions for a whole organisation. The paid products show the need is real; a free tool reaches the teams that will never buy one.
 
+## The question it answers
+
+"Is every version we use safe?" That is not the same question as "is everything up to date?".
+
+| | Old version with a known bug | Poisoned new version |
+|---|---|---|
+| What is wrong | An honest mistake that attackers can use later | Malware put there on purpose |
+| Which version is risky | The old one | The newest one |
+| Safe move | Update | Wait a few days before updating |
+| Free tools today | Many: Dependabot, Renovate, `npm audit`, `osv-scanner` | None that cover a whole organisation, past builds and secrets |
+
+Being on the newest version protects against the first problem and exposes a team to the second. In the August 2026 keyv attack, the teams that had not updated were the safe ones ([RedEye](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026)). Checking for outdated versions is already done well by free tools, so this tool does not repeat it.
+
+For this tool, each version in use gets one of three labels:
+
+- **Poisoned.** The version is named in a known incident. Act now.
+- **Too fresh.** The version was installed within a few days of being published. It is not known to be bad, but this is how projects get hit, because nobody has had time to notice a problem yet.
+- **Fine.** Neither of the above.
+
 ## What the tool does
 
 1. **Takes an incident.** Package name, poisoned versions, time window, and known traces of the malware. Typed in, or read from an incident file (see below), or picked up from a public feed.
@@ -52,9 +71,24 @@ So this project is not the first of its kind. The aim is to be the first free to
 3. **Lists the secrets in reach.** For each job that installed the bad version, the names of the secrets that job was given.
 4. **Reports and tracks.** Which projects are affected, which secrets must be replaced, who owns them, and whether each has been replaced since the attack.
 
+### What is checked
+
+Six things inside the organisation, compared against a list of known attacks.
+
+| What is checked | What it tells us |
+|---|---|
+| Lockfiles (npm, Yarn, pnpm) on every branch, in open pull requests and in past history | The exact version of every package each project used |
+| Version rules in `package.json`, where there is no lockfile | Whether the project could have picked up the bad version |
+| Builds that ran while the bad version was available | Which builds installed it, and whether install scripts were on |
+| Build logs | Traces of the malware, which code each build step ran, and installs that skipped the lockfile |
+| Workflow files | Which secrets each job was given, and what the built-in token could do |
+| Secret names and the date each was last changed | Whether each exposed secret has been replaced since the attack |
+
+The tool never checks for old versions with known bugs (other free tools do), and never sees secret values.
+
 ### Example
 
-The names below are made up for illustration.
+The names below are made up for illustration. This is the full report, which needs the build records from GitHub. The part built so far reads files on disk and prints the same layout with the verdicts "listed" and "possible"; a sample is in `testdata/expected-report.txt`.
 
 ```
 Incident: fast-cache 6.0.0 (poisoned 09:35-13:00)
@@ -74,6 +108,18 @@ To do: replace 5 secrets. Owners: priya (3), arun (2).
 Not checked: developer laptops, build systems other than GitHub.
 ```
 
+### The five verdicts
+
+| Verdict | Meaning | Needs |
+|---|---|---|
+| **Confirmed** | A build record shows the poisoned version was installed. | Build records from GitHub |
+| **Listed** | The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to the bad commit of a build step. Whether a build installed it is not known. | Files only |
+| **Possible** | The files allowed the poisoned version but do not record which version was installed: no lockfile and a version rule that accepts it, a build command that fetches the package fresh, or a build step used by a label that was moved. | Files only |
+| **Unknown** | The files do not record enough to say either way. Usually there is no lockfile, so packages brought in by other packages are not written down anywhere. | |
+| **Clear** | The files rule the poisoned version out. | Files only |
+
+"Listed" and "unknown" were added when the tool was built. "Listed" is what the tool can say from files alone, and it is also the answer for attacks older than GitHub keeps build records. "Unknown" exists because calling such a project "clear" would be false comfort, and calling it "possible" for every attack would bury the real findings.
+
 ### How it reaches each answer
 
 | Question | How the tool answers it |
@@ -82,6 +128,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | Did the malware run? | Installed is not the same as ran. Most of this malware starts from an install script, and a build can have install scripts switched off (by a setting, or because its npm version switches them off by default, as [RedEye reports](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026) npm 12 does). The tool shows "install scripts on" or "off" beside the verdict. "Off" lowers the risk but is not a clear, because malware can also sit in the package's normal code. |
 | What if there is no lockfile? | If the project's version rule allowed the poisoned version and a build ran inside the window, the verdict is **possible**. |
 | When is a project clear? | Only when none of its lockfiles named a poisoned version at any commit that was built, and the tool found no install that skips the lockfile (see the limits below). |
+| Does this malware steal build secrets at all? | Not always. The poisoned chalk and debug versions of September 2025 only acted in the browser of people using a site built with them; the debug advisory says build machines were not affected ([source](https://osv.dev/vulnerability/GHSA-4x49-vf9v-38px)). Each incident file says which kind it is. For the browser kind the tool lists no secrets and says to rebuild the site instead. |
 | Any other evidence? | It searches the build logs for known traces of the malware (file names, web addresses). |
 | Which secrets were in reach? | Every build has a recipe file (the workflow) naming the secrets each job is handed. The tool lists every secret named for the job that installed the bad version, not only the ones on the install step, because this malware reads the memory of the build machine and takes everything the job holds ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). Other jobs in the same build ran on other machines and are not listed. The tool never sees secret values. |
 | What about the built-in token? | GitHub gives every job a token of its own. It stops working when the job ends, so there is nothing to replace, but the malware could use it while the job ran. The tool reports what that token was allowed to do, such as change code or publish packages, so those can be checked. |
@@ -101,8 +148,8 @@ Not checked: developer laptops, build systems other than GitHub.
 
 **Possible, but only partly**
 
-- **Projects without a lockfile.** The verdict can only be "possible", not "confirmed".
-- **Old incidents.** GitHub deletes build logs after 90 days by default, and since 1 October 2026 it deletes the record of the build itself on the same schedule ([GitHub docs](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization)). An organisation can set this period to between 1 and 90 days for public projects and between 1 and 400 days for private ones. Past that point the tool cannot list which builds ran or search their logs. Lockfile history still shows that the bad version was in the project, and the workflow file from that date shows which secrets a build would have been given, so the verdict is "possible".
+- **Projects without a lockfile.** The verdict is "possible" when the project's own version rule accepts the bad version, and "unknown" when the bad package could only arrive through another package, because nothing records those. It is never "confirmed" from files alone. Improvements 17 and 19 narrow this gap.
+- **Old incidents.** GitHub deletes build logs after 90 days by default, and since 1 October 2026 it deletes the record of the build itself on the same schedule ([GitHub docs](https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization)). An organisation can set this period to between 1 and 90 days for public projects and between 1 and 400 days for private ones. Past that point the tool cannot list which builds ran or search their logs. Lockfile history still shows that the bad version was in the project, and the workflow file shows which secrets a build would have been given, so the verdict is "listed".
 - **Installs that skip the lockfile.** Commands such as `npx some-tool` and `npm install -g some-tool`, and installs inside a Dockerfile, fetch packages without consulting the project's lockfile. The tool searches workflow files and build logs for these and marks the project "possible" when one could have fetched the bad package. It cannot follow every script.
 - **Caches and internal mirrors.** A build cache or a company's own package mirror can keep a copy of the bad version and hand it out after the public store has removed it ([Cycode](https://cycode.com/blog/malicious-package-detection/)). So the end of the window is not a hard cut-off: a later build whose lockfile names the bad version still counts as confirmed if its install step succeeded.
 - **Poisoned build steps.** A build step has no lockfile. Workflows usually name a step by a label such as `v4`, and an attacker can move that label to bad code without any file in the project changing; the Trivy Action had 76 of its 77 labels moved ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). The record of the exact code that ran is in the build log, so this search only reaches back as far as GitHub keeps the log. Projects that name steps by their full commit ID can be checked from the workflow file alone, at any age.
@@ -152,39 +199,85 @@ Not checked: developer laptops, build systems other than GitHub.
 
 14. **Time-to-safe.** Measure the hours from the news breaking to every secret replaced.
 
+**Check the whole stack, every day**
+
+15. **Safe-version check.** On a schedule, label every version in use across the organisation as poisoned, too fresh or fine, and show how quickly each project takes new versions. Projects that take them within hours are the ones to slow down. A made-up example:
+
+    ```
+    Safe-version check: checkout-api
+
+    POISONED    fast-cache 6.0.0     named in incident 2026-fast-cache
+    TOO FRESH   tiny-queue 2.4.0     installed 3 hours after release
+    FINE        412 other packages, 9 build steps
+
+    This project usually takes new versions within 1 day.
+    ```
+
+16. **Cover the rest of the stack.** Packages are not the only thing that gets poisoned. In the last year attackers also hit the Ruby, PHP and Rust package stores and editor extensions ([StepSecurity](https://www.stepsecurity.io/blog/state-of-open-source-supply-chain-attacks)). The same check applies to each; only the place the version is recorded differs.
+
+**Remove the guessing**
+
+17. **Record what was installed.** An optional one-line step that teams add to a build. It saves the full list of installed packages, so every later incident gets "confirmed" or "clear" for that build instead of "possible" or "unknown".
+18. **Keep its own build history.** Once the tool runs on a schedule, it stores a small record of each build: time, commit, job and secret names. That record outlives the 90 days GitHub keeps.
+19. **Rebuild the package tree for projects without a lockfile.** The npm registry records when every version was published, and keeps that record for versions it later removed. This was checked on 2026-11-27 for keyv 6.0.0, axios 1.14.1, ua-parser-js 0.7.29 and chalk 5.6.1: all four are gone from the registry, and all four still have their publish time. With those times the tool can work out which versions npm would have picked at the minute a build ran. Not built or tested yet.
+
 ## Build plan
 
 | Stage | What is built | Result |
 |---|---|---|
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn and pnpm lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
-| 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11) and the time-to-safe measurement (14). | Runs unattended on a schedule. |
+| 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. |
 | 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. |
-| 5 | More sources: Python packages, GitLab, developer laptops (7). | Wider coverage. |
+| 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
-## Incident file (first draft)
+### Stage 1 in steps
 
-One small file per attack. This is a sketch to be refined in stage 1, shown with the made-up incident from the example.
+| Step | What is built | State |
+|---|---|---|
+| A | Check projects on disk: incident files, the three lockfile formats, version rules, workflow files, past lockfiles from git, and the report as text or JSON. | Built on 2026-11-27 |
+| B | The GitHub scan: list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and the "replaced since the attack" tracking. | Next |
+| C | More incident files for past attacks, and a command that starts a new incident file from the public record (package, versions and publish times). | After B |
+| D | The planted test organisation on GitHub, with the results published. | After B |
+
+What step A gave:
+
+- Five incident files for real attacks, in `incidents/`, each checked against the public record: ua-parser-js (2021), tj-actions/changed-files (2025), chalk and debug (2025), axios (2026), keyv and cacheable (2026).
+- A planted organisation of 14 made-up projects in `testdata/org`, one per case. The tests fail if any verdict changes.
+- The four lockfile formats (npm, pnpm, Yarn 1, Yarn 4) were generated with the real tools for the same project and read back: the tool found the same 164 packages in each as npm's own lockfile lists, apart from 6 that Yarn 4 resolved to a different version.
+
+## Incident file
+
+One small file per attack. The format below is the one the tool reads, shown with the made-up incident from the example. The real files are in `incidents/`.
 
 ```yaml
 id: 2026-fast-cache
 title: fast-cache 6.0.0 poisoned
+target: build-secrets  # or: browser (acts on the site's users, not the build)
+incomplete: ""         # a note when the list of packages is known to be partial
 packages:
   - ecosystem: npm
     name: fast-cache
     versions: ["6.0.0"]
     window:            # when these versions could be downloaded
       start: 2026-01-12T09:35:00Z
-      end: 2026-01-12T13:00:00Z
+      end: 2026-01-12T13:00:00Z   # left out when it is not known
     starts_from: install-script   # or: package-code, both
-actions: []            # hijacked GitHub Actions, if any, each with
-                       # its own window and the bad commit IDs
+actions:               # hijacked build steps, if any
+  - name: acme/release-step
+    commits: ["1111111111111111111111111111111111111111"]
+    tags: ["v2"]       # labels that were moved to the bad commit
+    all_tags: false    # true when no full list of moved labels exists
+    window: {start: 2026-02-03T08:00:00Z, end: 2026-02-03T19:30:00Z}
 traces:
   files: ["loader.mjs"]
   domains: ["example-exfil.invalid"]
-references:
+  strings: []
+references:            # at least one public source is required
   - https://example.com/advisory
 ```
+
+The start of each window is the publish time the npm registry records for that version, so it does not have to be typed in. The registry does not record when a version was removed, so the end is only filled in when a public report gives it.
 
 Each package has its own time window because attacks that spread by themselves poison packages at different times. In the August 2026 keyv incident, 11 packages were poisoned within about 40 minutes and 434 more followed ([RedEye](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026)). `starts_from` records how the malware starts, which decides whether a build with install scripts off was at risk.
 
@@ -192,6 +285,7 @@ Public feeds such as [OSV](https://osv.dev) already list malicious packages. Sta
 
 ## How it will be shown to work
 
+- Done, on disk: `testdata/org` holds 14 planted projects and the tests check the verdict of each.
 - Build a test GitHub organisation with planted cases: projects that installed a poisoned version, projects that narrowly missed it, projects without lockfiles, projects on Yarn and pnpm, projects that installed with install scripts off, projects that install outside the lockfile, and clean projects.
 - Write incident files for real past attacks and run the tool against the test organisation.
 - Report how many planted cases were found, how many were missed, and how many clean projects were wrongly flagged.
@@ -216,10 +310,14 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - **GitHub limits.** Builds and their logs are deleted after 90 days by default, which caps how far back the full answer reaches. API rate limits cap how fast the search can go on very large organisations.
 - **False comfort.** A "clear" verdict covers only what the tool could see: lockfiles and GitHub builds. The report must say plainly what was not checked: laptops, other build systems, and installs it could not follow.
 
+## Decisions made
+
+- **Programming language: Go.** It builds into one self-contained program, so the tool does not depend on the npm ecosystem it investigates. It uses two outside libraries, one to read YAML and one to compare version rules.
+- **The known incidents are built into the program.** A check needs no download and no network. `--incident` points it at other incident files.
+
 ## Open decisions
 
-- Final name. "Am I affected" is the phrase StepSecurity uses for its paid feature, so the final name should be different.
-- Programming language. A single self-contained program is preferable to an npm package, so the tool does not depend on the ecosystem it investigates.
+- Final name. "Am I affected" is the phrase StepSecurity uses for its paid feature, so the final name should be different. The command is called `mad-act`, after the repository, until then.
 - Whether stage 3's public checker is hosted or only a page people run themselves.
 
 ## Sources
@@ -228,5 +326,7 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 - RedEye Security, "Shai-Hulud Returns", 2026-08-04 (a manual "were we affected" check): https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026
 - Cycode, "Malicious Package Detection Starts With Workstation Protection", 2026-09-26: https://cycode.com/blog/malicious-package-detection/
 - OSV, open database of vulnerabilities and malicious packages: https://osv.dev
+- OSV record for debug 4.4.2, which says the malware only acts in the browser: https://osv.dev/vulnerability/GHSA-4x49-vf9v-38px
+- npm registry, which records the publish time of every version (for example https://registry.npmjs.org/keyv)
 - GitHub Docs, retention period for workflow runs, artifacts and logs: https://docs.github.com/en/organizations/managing-organization-settings/configuring-the-retention-period-for-github-actions-artifacts-and-logs-in-your-organization
 - GitHub Docs, REST API for GitHub Actions secrets (permissions needed to read secret names): https://docs.github.com/en/rest/actions/secrets

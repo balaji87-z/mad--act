@@ -1,0 +1,8 @@
+{
+  "name": "legacy-widget",
+  "version": "1.0.0",
+  "dependencies": {
+    "fast-cache": "^4.5.0",
+    "web-kit": "^2.0.0"
+  }
+}

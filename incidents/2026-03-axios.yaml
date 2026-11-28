@@ -1,0 +1,30 @@
+# Start times are the publish times recorded by the npm registry. When npm
+# removed the versions is not recorded, so no end is given; Cycode reports they
+# were available for roughly three hours.
+id: 2026-03-axios
+title: axios poisoned with a remote access trojan (March 2026)
+summary: >-
+  Two axios versions were published with an added dependency, plain-crypto-js,
+  which installs a remote access trojan on the machine that installs it.
+target: build-secrets
+packages:
+  - ecosystem: npm
+    name: axios
+    versions: ["1.14.1", "0.30.4"]
+    window: {start: 2026-03-31T00:21:58Z}
+    starts_from: install-script
+  # OSV also lists 0.0.1-security, which is the empty placeholder npm put in
+  # place of the package afterwards. It is left out here.
+  - ecosystem: npm
+    name: plain-crypto-js
+    versions: ["4.2.0", "4.2.1"]
+    window: {start: 2026-03-30T05:57:32Z, end: 2026-03-31T03:25:11Z}
+    starts_from: install-script
+traces:
+  domains: ["sfrclak.com"]
+  strings: ["142.11.206.73"]
+references:
+  - https://osv.dev/vulnerability/MAL-2026-2307
+  - https://osv.dev/vulnerability/MAL-2026-2306
+  - https://www.stepsecurity.io/blog/axios-compromised-on-npm-malicious-versions-drop-remote-access-trojan
+  - https://github.com/axios/axios/issues/10604

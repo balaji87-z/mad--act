@@ -1,0 +1,23 @@
+# The advisory gives the dates of the attack, not the times, so the window
+# covers both whole days. It lists examples of the labels that were moved to
+# the bad commit, not a complete list, so every label is treated as moved.
+id: 2025-03-tj-actions-changed-files
+title: tj-actions/changed-files build step hijacked (March 2025)
+summary: >-
+  The labels of the tj-actions/changed-files build step were moved to a commit
+  that reads secrets from the memory of the build machine and prints them in
+  the build log. Builds that used the step by label on 14 or 15 March 2025
+  ran the bad code.
+target: build-secrets
+actions:
+  - name: tj-actions/changed-files
+    commits: ["0e58ed8671d6b60d0890c21b07f8835ace038e67"]
+    tags: ["v1.0.0", "v35.7.7-sec", "v44.5.1"]
+    all_tags: true
+    window: {start: 2025-03-14T00:00:00Z, end: 2025-03-16T00:00:00Z}
+traces:
+  strings: ["memdump.py", "nikitastupin/30e525b776c409e03c2d6f328f254965"]
+references:
+  - https://osv.dev/vulnerability/GHSA-mrrh-fwg8-r2c3
+  - https://github.com/tj-actions/changed-files/security/advisories/GHSA-mw4p-6x4p-x5m5
+  - https://nvd.nist.gov/vuln/detail/CVE-2025-30066
