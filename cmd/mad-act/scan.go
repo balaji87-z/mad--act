@@ -196,7 +196,9 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 
 	run := report.Run{Projects: outcome.Summary.Projects, HistoryRead: outcome.Summary.Projects, Scan: &outcome.Summary}
 	for _, inc := range incidents {
-		run.Incidents = append(run.Incidents, report.NewIncident(inc, outcome.Results[inc.ID], nil))
+		in := report.NewIncident(inc, outcome.Results[inc.ID], nil)
+		in.Measure(now)
+		run.Incidents = append(run.Incidents, in)
 	}
 	if err := output(stdout, run, report.Options{All: *all}, *asJSON); err != nil {
 		return fail(err)

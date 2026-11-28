@@ -38,6 +38,136 @@ type Incident struct {
 	// NewFindings are the folders of the projects whose verdict is new or
 	// worse than in the previous run of the feed.
 	NewFindings []string `json:"new_findings,omitempty"`
+	// TimeToSafe is how long it took, or has taken so far, to replace the
+	// secrets in reach. It is only measured where GitHub was asked when
+	// each secret last changed.
+	TimeToSafe *TimeToSafe `json:"time_to_safe,omitempty"`
+}
+
+// TimeToSafe measures the response to one incident: from the moment a team
+// could have known to act, to the last secret in reach being replaced.
+type TimeToSafe struct {
+	// From is where the clock starts, and FromWhat says what that moment
+	// is: the attack being made public, when the incident records it, or
+	// else the end or the start of the attack.
+	From     time.Time `json:"from"`
+	FromWhat string    `json:"from_what"`
+	// Secrets counts the secrets in reach that GitHub gave a date for, one
+	// for each project that holds one, and Replaced the ones changed since
+	// the attack.
+	Secrets  int `json:"secrets"`
+	Replaced int `json:"replaced"`
+	// Undated counts the ones GitHub gave no date for.
+	Undated int `json:"undated,omitempty"`
+	// SafeAt is when the last secret was replaced. It is nil while one is
+	// not.
+	SafeAt *time.Time `json:"safe_at,omitempty"`
+	// Hours runs from From to SafeAt, or to the time of the scan while a
+	// secret is not replaced.
+	Hours float64 `json:"hours"`
+}
+
+// Measure works out the time to safe as of now.
+func (in *Incident) Measure(now time.Time) {
+	t := TimeToSafe{}
+	var last time.Time
+	for _, s := range in.Secrets {
+		if s.Shielded {
+			continue
+		}
+		for _, st := range s.Stores {
+			switch st.State {
+			case stateReplaced:
+				t.Secrets++
+				t.Replaced++
+				if st.Changed != nil && st.Changed.After(last) {
+					last = *st.Changed
+				}
+			case stateNotReplaced:
+				t.Secrets++
+			default:
+				t.Undated++
+			}
+		}
+	}
+	if t.Secrets == 0 {
+		return
+	}
+	span := in.Incident.Span()
+	switch {
+	case in.Incident.Reported != nil:
+		t.From, t.FromWhat = *in.Incident.Reported, "the attack was made public"
+	case span.End != nil:
+		t.From, t.FromWhat = *span.End, "the attack ended"
+	case span.Start != nil:
+		t.From, t.FromWhat = *span.Start, "the attack began"
+	default:
+		return
+	}
+	end := now
+	if t.Replaced == t.Secrets {
+		t.SafeAt, end = &last, last
+	}
+	if end.After(t.From) {
+		t.Hours = float64(end.Sub(t.From).Round(time.Minute)) / float64(time.Hour)
+	}
+	in.TimeToSafe = &t
+}
+
+// Describe says the measurement in a sentence or two.
+func (t *TimeToSafe) Describe() string {
+	const layout = "2006-01-02 at 15:04 UTC"
+	from := fmt.Sprintf("%s on %s", t.FromWhat, t.From.UTC().Format(layout))
+	var text string
+	switch {
+	case t.SafeAt != nil && !t.SafeAt.After(t.From):
+		text = fmt.Sprintf("Time to safe: none. Every one of the %s was replaced before %s.", count(t.Secrets, "secret"), from)
+	case t.SafeAt != nil:
+		last := "the secret"
+		if t.Secrets > 1 {
+			last = fmt.Sprintf("the last of the %d secrets", t.Secrets)
+		}
+		text = fmt.Sprintf("Time to safe: %s. %s, and %s was replaced on %s.", length(t.Hours), capital(from), last, t.SafeAt.UTC().Format(layout))
+	default:
+		open := "The secret is"
+		if t.Secrets > 1 {
+			open = fmt.Sprintf("%d of the %d secrets are", t.Secrets-t.Replaced, t.Secrets)
+			if t.Secrets-t.Replaced == 1 {
+				open = fmt.Sprintf("1 of the %d secrets is", t.Secrets)
+			}
+		}
+		text = fmt.Sprintf("Time to safe: not there yet. %s not replaced, %s after %s.", open, length(t.Hours), from)
+	}
+	if t.Undated > 0 {
+		text += fmt.Sprintf(" %s not counted, because GitHub gave no date for %s.", countVerb(t.Undated, "secret is", "secrets are"), itThem(t.Undated))
+	}
+	return text
+}
+
+func itThem(n int) string {
+	if n == 1 {
+		return "it"
+	}
+	return "them"
+}
+
+func capital(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// length says a number of hours the way people do: minutes below two
+// hours, days from three days up.
+func length(hours float64) string {
+	switch {
+	case hours < 2:
+		return count(int(hours*60+0.5), "minute")
+	case hours < 72:
+		return count(int(hours+0.5), "hour")
+	}
+	return count(int(hours/24+0.5), "day")
 }
 
 // Secret is one secret name in reach of a job that would have run the
@@ -467,6 +597,10 @@ func (p *printer) incident(in Incident, opts Options) {
 		}
 	}
 	p.secrets(in.Secrets, check.Worst(in.Results) == check.Confirmed)
+	if in.TimeToSafe != nil {
+		p.wrapped("", "  ", in.TimeToSafe.Describe())
+		p.line("")
+	}
 
 	if unknown > 0 {
 		p.line("%-*s%s (listed at the end)", len(column), check.Unknown, count(unknown, "project"))

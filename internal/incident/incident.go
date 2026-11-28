@@ -40,15 +40,18 @@ const (
 )
 
 type Incident struct {
-	ID         string    `yaml:"id" json:"id"`
-	Title      string    `yaml:"title" json:"title"`
-	Summary    string    `yaml:"summary,omitempty" json:"summary,omitempty"`
-	Target     string    `yaml:"target,omitempty" json:"target,omitempty"`
-	Incomplete string    `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
-	Packages   []Package `yaml:"packages,omitempty" json:"packages,omitempty"`
-	Actions    []Action  `yaml:"actions,omitempty" json:"actions,omitempty"`
-	Traces     Traces    `yaml:"traces,omitempty" json:"traces"`
-	References []string  `yaml:"references" json:"references"`
+	ID         string `yaml:"id" json:"id"`
+	Title      string `yaml:"title" json:"title"`
+	Summary    string `yaml:"summary,omitempty" json:"summary,omitempty"`
+	Target     string `yaml:"target,omitempty" json:"target,omitempty"`
+	Incomplete string `yaml:"incomplete,omitempty" json:"incomplete,omitempty"`
+	// Reported is when the attack was made public: the moment a team could
+	// first have known to act. The time-to-safe measurement starts there.
+	Reported   *time.Time `yaml:"reported,omitempty" json:"reported,omitempty"`
+	Packages   []Package  `yaml:"packages,omitempty" json:"packages,omitempty"`
+	Actions    []Action   `yaml:"actions,omitempty" json:"actions,omitempty"`
+	Traces     Traces     `yaml:"traces,omitempty" json:"traces"`
+	References []string   `yaml:"references" json:"references"`
 }
 
 // Window is the time a poisoned version could be downloaded. Either end may be
@@ -139,6 +142,9 @@ func (inc *Incident) Validate() error {
 	}
 	if len(inc.Packages) == 0 && len(inc.Actions) == 0 {
 		add("an incident needs at least one package or action")
+	}
+	if span := inc.Span(); inc.Reported != nil && span.Start != nil && inc.Reported.Before(*span.Start) {
+		add("reported is before the attack began")
 	}
 	if len(inc.References) == 0 {
 		add("references is empty: every incident needs a public source")

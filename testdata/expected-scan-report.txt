@@ -131,6 +131,10 @@ attack.
 Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
   (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
 
+Time to safe: not there yet. 3 of the 5 secrets are not replaced, 39 days after the attack was
+  made public on 2026-01-12 at 12:40 UTC. 1 secret is not counted, because GitHub gave no date
+  for it.
+
 UNKNOWN   2 projects (listed at the end)
 CLEAR     7 projects
           tools-image
@@ -174,6 +178,9 @@ attack.
    2. SIGNING_KEY    signs releases                release-tools: NOT REPLACED, last changed
                                                    2025-08-08
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+
+Time to safe: not there yet. 1 of the 2 secrets is not replaced, 17 days after the attack ended
+  on 2026-02-03 at 19:30 UTC.
 
 CLEAR     12 projects
 

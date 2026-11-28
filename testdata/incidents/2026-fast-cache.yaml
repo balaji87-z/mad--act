@@ -2,6 +2,7 @@
 id: 2026-fast-cache
 title: fast-cache 6.0.0 poisoned
 target: build-secrets
+reported: 2026-01-12T12:40:00Z
 packages:
   - ecosystem: npm
     name: fast-cache
