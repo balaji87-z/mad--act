@@ -1,0 +1,11 @@
+{
+  "name": "pr-preview",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "echo tests pass"
+  },
+  "dependencies": {
+    "web-kit-planted": "^2.0.0"
+  }
+}

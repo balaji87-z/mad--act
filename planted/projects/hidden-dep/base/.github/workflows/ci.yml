@@ -1,0 +1,15 @@
+name: CI
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install
+      - run: npm run build
+        env:
+          SEARCH_API_KEY: ${{ secrets.SEARCH_API_KEY }}
+      - name: List what was installed
+        run: npm ls --all || true

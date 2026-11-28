@@ -1,0 +1,16 @@
+name: CI
+on: [push, workflow_dispatch]
+permissions: read-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get pnpm
+        run: npm install -g pnpm@9 --registry=https://registry.npmjs.org/
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: pnpm build
+        env:
+          WAREHOUSE_PASSWORD: ${{ secrets.WAREHOUSE_PASSWORD }}
+      - name: List what was installed
+        run: pnpm ls --depth 5 || true

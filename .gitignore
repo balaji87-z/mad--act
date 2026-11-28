@@ -1,3 +1,6 @@
 # The built program
 /mad-act
 /dist/
+
+# The local copies and record of a run of planted/plant
+/.planted/

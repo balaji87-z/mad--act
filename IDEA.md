@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Three things are built, all working on projects on disk: the check itself (`mad-act check`, the first step of stage 1), the feed reader with the two report improvements that need nothing else (`mad-act feed`, the first step of stage 2), and the safe-version check (`mad-act versions`, the second step of stage 2). The GitHub scan, which most of what remains in both stages waits for, is not built (see "Stage 1 in steps" and "Stage 2 in steps"). "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Five commands are built. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (the first three steps of stage 1). `mad-act feed` picks up new incidents from a public list, and `mad-act versions` labels every version in use (the first two steps of stage 2). The last step of stage 1, a planted test organisation on GitHub, is built but has not been run yet (see "Stage 1 in steps"). "Am I affected?" is a working title.
 
 ## Summary
 
@@ -244,7 +244,7 @@ Stage 2 was started before stage 1 was finished, with the parts of it that only 
 | A | Check projects on disk: incident files, the three lockfile formats, version rules, workflow files, past lockfiles from git, and the report as text or JSON. | Built on 2026-11-27 |
 | B | The GitHub scan (`mad-act scan`): list an organisation's projects, find the builds that ran in the window, read the lockfile at each build's commit, search the logs, and read the date each secret was last changed. This adds the "confirmed" verdict and shows which secrets have been replaced since the attack. | Built on 2026-11-27 |
 | C | More incident files for past attacks, and a command that starts a new incident file from the public record (`mad-act new`): package, versions and publish times. | Built on 2026-11-28 |
-| D | The planted test organisation on GitHub, with the results published. | Next |
+| D | The planted test organisation on GitHub, with the results published. | Built on 2026-11-28 and tested on one computer; not yet run on GitHub |
 
 What step A gave:
 
@@ -320,6 +320,23 @@ Choices made for starting a file, and why:
 - **An existing file is never replaced.**
 
 Not built yet for starting a file: times and the bad commit for a build step (they are in the advisory's text, not in a field), the end of a window, and a way to bring an old file up to date when its record changes.
+
+How the planted organisation works (step D):
+
+1. The projects install from a package store of their own: a folder of plain files in one of the organisation's projects, which npm, Yarn and pnpm accept as a registry. Its packages are made up and do nothing.
+2. One version in that store, `fast-cache-planted` 6.0.0, stands for a poisoned package. It has an install script that prints two lines. One build step, `release-step`, stands for a hijacked one: its label `v2` is moved to another commit, which prints a different line.
+3. A program plays the attack out in three steps: the projects as they were before, with a first build each; the attack, during which some projects update and all of them build as on an ordinary day; and the clean-up, in which the version is removed, the label moved back, one project repaired and three secrets replaced.
+4. It writes the two incident files with the times it noted. `mad-act scan` then reads the organisation like any other, and a last command compares its verdicts with what was planted.
+
+`planted/README.md` lists the seventeen projects and the case each one is.
+
+Choices made for the planted organisation, and why:
+
+- **Real installs of made-up packages.** A build must really install the "poisoned" version, or "confirmed" is never tested. A real poisoned version cannot be used: npm has removed them, and nobody should install one. A harmless version of a real package would do, but calling a real package poisoned in public, even in a test, invites a misunderstanding. So the packages are made up, with names that are not on the npm registry.
+- **A package store made of plain files.** Publishing test packages to the npm registry would put made-up names in front of everyone who uses it. A folder of files in a GitHub project needs no account anywhere else, and a version can be published and removed by pushing a commit.
+- **The projects never ask the real npm registry for a made-up name.** Every project has an `.npmrc` that points at the planted store, every lockfile holds its addresses, and the one build command that installs outside a project names the store itself. A test fails if any of this slips, because a name that is free today can be taken by a stranger tomorrow.
+- **The truth is decided by how each project is planted, and includes cases the tool cannot settle.** Two projects have no lockfile and still get the poisoned version. The tool is designed to say "possible" for one and "unknown" for the other, and the results count them as found without being confirmed, and as no answer. A test that held only the cases the tool gets right would say little.
+- **The window is noted, not chosen.** The attack begins and ends when the program pushes the commits that publish and remove the version. Those moments go into the incident files. GitHub's file server goes on handing out a removed file for up to five minutes, so the package's window ends five and a half minutes after the removal.
 
 ### Stage 2 in steps
 

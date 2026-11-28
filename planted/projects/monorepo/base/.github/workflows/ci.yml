@@ -1,0 +1,14 @@
+name: CI
+on: [push, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm ci
+        env:
+          MONOREPO_TOKEN: ${{ secrets.MONOREPO_TOKEN }}
+      - name: List what was installed
+        run: npm ls --all || true

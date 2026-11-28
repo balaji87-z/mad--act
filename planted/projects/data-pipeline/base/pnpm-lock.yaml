@@ -1,0 +1,29 @@
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      web-kit-planted:
+        specifier: ^2.0.0
+        version: 2.3.0
+
+packages:
+
+  fast-cache-planted@5.2.0:
+    resolution: {integrity: sha512-9ga5fo8+UbC6uHxhY6ltPvtvTs1CjHFcB4NLrEU8U655PrUVSxahp7qNVfWLhOSlw7JBRWZhQ1xXkRtPwjeciA==, tarball: __REGISTRY__/-/fast-cache-planted-5.2.0.tgz}
+
+  web-kit-planted@2.3.0:
+    resolution: {integrity: sha512-N8P7paC9autH9rbZeQch+APg8t0LJe2I9DsUTNWja49cTFqMFMC5gYawkV+zmXxwTm1tI+PRjoVzwTSDQH0T1A==, tarball: __REGISTRY__/-/web-kit-planted-2.3.0.tgz}
+
+snapshots:
+
+  fast-cache-planted@5.2.0: {}
+
+  web-kit-planted@2.3.0:
+    dependencies:
+      fast-cache-planted: 5.2.0

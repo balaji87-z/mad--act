@@ -1,0 +1,12 @@
+{
+  "name": "mobile-backend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "push": "echo nothing is pushed"
+  },
+  "dependencies": {
+    "fast-cache-planted": ">=5.0.0",
+    "web-kit-planted": "^2.0.0"
+  }
+}

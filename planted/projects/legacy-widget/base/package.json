@@ -1,0 +1,9 @@
+{
+  "name": "legacy-widget",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "fast-cache-planted": "^4.5.0",
+    "tiny-queue-planted": "^2.0.0"
+  }
+}

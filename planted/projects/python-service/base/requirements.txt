@@ -1,0 +1,1 @@
+# nothing is installed: this project only has to be a project that does not use npm

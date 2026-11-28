@@ -1,0 +1,9 @@
+name: Release
+on: [push, workflow_dispatch]
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: __OWNER__/release-step@__BAD_COMMIT__
+        with:
+          token: ${{ secrets.INFRA_RELEASE_TOKEN }}

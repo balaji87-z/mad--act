@@ -1,0 +1,12 @@
+{
+  "name": "admin-portal",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "echo tests pass"
+  },
+  "dependencies": {
+    "fast-cache-planted": "^5.2.0",
+    "tiny-queue-planted": "^2.0.0"
+  }
+}

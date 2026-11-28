@@ -1,0 +1,8 @@
+{
+  "name": "docs-site",
+  "version": "1.0.0",
+  "private": true,
+  "devDependencies": {
+    "markdown-thing-planted": "^3.0.0"
+  }
+}
