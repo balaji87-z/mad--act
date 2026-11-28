@@ -15,6 +15,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/github"
 	"github.com/balaji87-z/mad-act/internal/history"
+	"github.com/balaji87-z/mad-act/internal/incident"
 	"github.com/balaji87-z/mad-act/internal/report"
 	"github.com/balaji87-z/mad-act/internal/scan"
 )
@@ -95,8 +96,53 @@ var target = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$`)
 var scanRetryWait time.Duration
 
 func runScan(args []string, stdout, stderr io.Writer) int {
-	fs := newFlagSet("scan", stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, scanUsage) }
+	var all, asJSON *bool
+	done, status := scanFor("scan", scanUsage, args, stderr, func(fs *flag.FlagSet) {
+		all = fs.Bool("all", false, "")
+		asJSON = fs.Bool("json", false, "")
+	})
+	if done == nil {
+		return status
+	}
+	defer done.done()
+	if err := output(stdout, done.run, report.Options{All: *all}, *asJSON); err != nil {
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return 2
+	}
+	return done.status(stderr)
+}
+
+// scanned is a finished scan of GitHub.
+type scanned struct {
+	run       report.Run
+	outcome   *scan.Outcome
+	incidents []*incident.Incident
+	client    *github.Client
+	now       time.Time
+	// ctx carries the time limit of the command, and done ends it.
+	ctx  context.Context
+	done context.CancelFunc
+}
+
+// status is the exit status of a command that scanned: 2 when a project
+// could not be read, 1 when one is CONFIRMED, LISTED or POSSIBLE.
+func (s *scanned) status(stderr io.Writer) int {
+	switch {
+	case len(s.outcome.Summary.Failed) > 0:
+		fmt.Fprintf(stderr, "mad-act: %d of the projects could not be read; the report does not cover them\n", len(s.outcome.Summary.Failed))
+		return 2
+	case worst(s.outcome.Results) >= check.Possible:
+		return 1
+	}
+	return 0
+}
+
+// scanFor runs a scan of GitHub for the command of the given name, which
+// may add options of its own. When the scan did not run it returns nil and
+// the exit status.
+func scanFor(name, usage string, args []string, stderr io.Writer, more func(*flag.FlagSet)) (*scanned, int) {
+	fs := newFlagSet(name, stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
 	var incidentPaths paths
 	fs.Var(&incidentPaths, "incident", "")
 	forks := fs.Bool("forks", false, "")
@@ -108,21 +154,20 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	recordRequests := fs.Int("record-requests", 0, "")
 	rebuild := fs.Bool("rebuild-tree", false, "")
 	registryURL := fs.String("registry-url", "", "")
-	all := fs.Bool("all", false, "")
-	asJSON := fs.Bool("json", false, "")
+	more(fs)
 	targets, err := parse(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
-		return 0
+		return nil, 0
 	}
 	if err != nil {
-		return 2
+		return nil, 2
 	}
-	fail := func(err error) int {
+	fail := func(err error) (*scanned, int) {
 		fmt.Fprintln(stderr, "mad-act:", err)
-		return 2
+		return nil, 2
 	}
 	if len(targets) == 0 {
-		return fail(errors.New(`scan needs an organisation, a user or a project, as in "mad-act scan acme" (see "mad-act scan --help")`))
+		return fail(fmt.Errorf(`%s needs an organisation, a user or a project, as in "mad-act %s acme" (see "mad-act %s --help")`, name, name, name))
 	}
 	for _, t := range targets {
 		if !target.MatchString(t) {
@@ -175,8 +220,13 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
+	// The time limit covers what the command does after the scan as well.
 	ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
-	defer cancel()
+	fail = func(err error) (*scanned, int) {
+		cancel()
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return nil, 2
+	}
 	options := scan.Options{Client: client, Cache: *cache, Forks: *forks, Logs: logs, Now: now, Progress: progress}
 	options.Check.Now = now
 	if *state != "" {
@@ -200,14 +250,5 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		in.Measure(now)
 		run.Incidents = append(run.Incidents, in)
 	}
-	if err := output(stdout, run, report.Options{All: *all}, *asJSON); err != nil {
-		return fail(err)
-	}
-	switch {
-	case len(outcome.Summary.Failed) > 0:
-		return fail(fmt.Errorf("%d of the projects could not be read; the report does not cover them", len(outcome.Summary.Failed)))
-	case worst(outcome.Results) >= check.Possible:
-		return 1
-	}
-	return 0
+	return &scanned{run: run, outcome: outcome, incidents: incidents, client: client, now: now, ctx: ctx, done: cancel}, 0
 }

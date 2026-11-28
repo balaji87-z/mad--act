@@ -67,6 +67,9 @@ type Finding struct {
 	// and Links are the pages of the first and the last of them.
 	Builds int      `json:"builds,omitempty"`
 	Links  []string `json:"links,omitempty"`
+	// First and Last are when the first and the last of those builds ran.
+	First *time.Time `json:"first_build,omitempty"`
+	Last  *time.Time `json:"last_build,omitempty"`
 }
 
 // Job is a build job that would have run the poisoned code, with what the

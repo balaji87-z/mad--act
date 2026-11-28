@@ -36,6 +36,15 @@ Usage:
                                          organisation or user, with their
                                          build records (see "mad-act scan
                                          --help")
+  mad-act tasks [options] owner ...      the same scan, and a task with a
+                                         checklist for every project an
+                                         incident reached; --open opens
+                                         them as issues (see "mad-act tasks
+                                         --help")
+  mad-act report [options] owner ...     the same scan, and the report on
+                                         each incident for managers and
+                                         auditors (see "mad-act report
+                                         --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -102,6 +111,10 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runFeed(args[1:], stdout, stderr)
 	case "scan":
 		return runScan(args[1:], stdout, stderr)
+	case "tasks":
+		return runTasks(args[1:], stdout, stderr)
+	case "report":
+		return runReport(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "new":

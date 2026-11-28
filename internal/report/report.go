@@ -419,7 +419,9 @@ func Text(w io.Writer, run Run, opts Options) {
 	p.line("")
 	p.line("What this check did not cover")
 	if run.Scan != nil {
-		p.scanLimits(run)
+		for _, limit := range scanLimits(run) {
+			p.bullet(limit)
+		}
 	} else {
 		p.bullet("Build records. LISTED and POSSIBLE mean the project's files allowed the poisoned version, not that a build installed it. Confirming that needs the build records on GitHub, which \"mad-act scan\" reads.")
 	}
@@ -487,40 +489,43 @@ func (p *printer) scan(run Run, known int) {
 }
 
 // scanLimits lists what a scan of GitHub does not cover.
-func (p *printer) scanLimits(run Run) {
+func scanLimits(run Run) []string {
 	s := run.Scan
+	var limits []string
+	add := func(text string) { limits = append(limits, text) }
 	for _, f := range s.Failed {
-		p.bullet(fmt.Sprintf("%s, which could not be read: %s.", f.Project, f.Reason))
+		add(fmt.Sprintf("%s, which could not be read: %s.", f.Project, f.Reason))
 	}
 	if n := len(s.NoRecords); n > 0 {
 		names := make([]string, n)
 		for i, f := range s.NoRecords {
 			names[i] = f.Project
 		}
-		p.bullet(fmt.Sprintf("The build records of %s: %s. Their verdicts come from the files alone.", shorten(names, 4), s.NoRecords[0].Reason))
+		add(fmt.Sprintf("The build records of %s: %s. Their verdicts come from the files alone.", shorten(names, 4), s.NoRecords[0].Reason))
 	}
-	p.bullet("Builds and logs that GitHub has deleted. It keeps them for 90 days unless the organisation chose another period. Where the records do not reach back to the attack, the project says so and its verdict comes from the files alone.")
+	add("Builds and logs that GitHub has deleted. It keeps them for 90 days unless the organisation chose another period. Where the records do not reach back to the attack, the project says so and its verdict comes from the files alone.")
 	switch {
 	case s.LogsOff:
-		p.bullet("Build logs, which were not read. They hold the traces the malware leaves, and the commit a build step's label pointed at when a build ran.")
+		add("Build logs, which were not read. They hold the traces the malware leaves, and the commit a build step's label pointed at when a build ran.")
 	default:
-		p.bullet("Build logs outside the attack. Logs are searched for the builds that ran while the poisoned version could be downloaded; where an incident does not record when it was removed, that is taken as the 3 days after it appeared.")
+		add("Build logs outside the attack. Logs are searched for the builds that ran while the poisoned version could be downloaded; where an incident does not record when it was removed, that is taken as the 3 days after it appeared.")
 		if s.LogsSkipped > 0 {
-			p.bullet(fmt.Sprintf("%s left unread, because one project had more than the tool reads for a single project.", count(s.LogsSkipped, "build log")))
+			add(fmt.Sprintf("%s left unread, because one project had more than the tool reads for a single project.", count(s.LogsSkipped, "build log")))
 		}
 	}
-	p.bullet("Workflows and build steps kept in another file or repository (reusable workflows, composite steps), and installs inside a Dockerfile. A build that hands over to one is listed under its project as not checked.")
-	p.bullet("A build that was run again. It is dated by its first run, so a second run during the attack of a build first made before it is missed.")
+	add("Workflows and build steps kept in another file or repository (reusable workflows, composite steps), and installs inside a Dockerfile. A build that hands over to one is listed under its project as not checked.")
+	add("A build that was run again. It is dated by its first run, so a second run during the attack of a build first made before it is missed.")
 	if anySecrets(run) {
-		p.bullet("Whether the old value of a replaced secret was cancelled where it was issued. GitHub records that a secret was given a new value, and nothing more.")
+		add("Whether the old value of a replaced secret was cancelled where it was issued. GitHub records that a secret was given a new value, and nothing more.")
 	}
 	if n := len(s.SecretsUnread); n > 0 {
 		names := make([]string, n)
 		for i, f := range s.SecretsUnread {
 			names[i] = f.Project
 		}
-		p.bullet(fmt.Sprintf("The dates of the secrets of %s: %s.", shorten(names, 4), s.SecretsUnread[0].Reason))
+		add(fmt.Sprintf("The dates of the secrets of %s: %s.", shorten(names, 4), s.SecretsUnread[0].Reason))
 	}
+	return limits
 }
 
 func anySecrets(run Run) bool {

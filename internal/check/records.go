@@ -600,7 +600,8 @@ func (c *checker) exposureFindings() {
 			text += fmt.Sprintf(". The first was %s, the last %s", describeRun(e.run, e.job), describeRun(g.last.run, g.last.job))
 			links = append(links, g.last.run.URL)
 		}
-		c.add(Finding{Verdict: e.verdict, Text: text, Package: e.pkg, Version: e.version, Builds: n, Links: links})
+		first, last := e.job.when(e.run).UTC(), g.last.job.when(g.last.run).UTC()
+		c.add(Finding{Verdict: e.verdict, Text: text, Package: e.pkg, Version: e.version, Builds: n, Links: links, First: &first, Last: &last})
 	}
 }
 

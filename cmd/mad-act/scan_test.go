@@ -40,6 +40,18 @@ type fakeGitHub struct {
 	refuse string
 	// limited answers every request with a used-up request limit.
 	limited bool
+	// writes lets a command open and change issues, which only "mad-act
+	// tasks --open" may; written counts those requests.
+	writes  bool
+	written int
+}
+
+type fakeIssue struct {
+	Number  int    `json:"number"`
+	Title   string `json:"title"`
+	Body    string `json:"body"`
+	State   string `json:"state"`
+	HTMLURL string `json:"html_url"`
 }
 
 type fakeRepo struct {
@@ -51,6 +63,7 @@ type fakeRepo struct {
 	secrets, orgSecrets [][2]string
 	// broken makes the address GitHub gives for the repository useless.
 	broken bool
+	issues []fakeIssue
 }
 
 type fakeRun struct {
@@ -294,7 +307,10 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 	defer g.mu.Unlock()
 	g.requests = append(g.requests, req.URL.Path)
 	if req.Method != http.MethodGet {
-		g.t.Errorf("%s %s: the scan must only read", req.Method, req.URL.Path)
+		if !g.writes {
+			g.t.Errorf("%s %s: the scan must only read", req.Method, req.URL.Path)
+		}
+		g.written++
 	}
 	send := func(v any) { json.NewEncoder(w).Encode(v) }
 	parts := strings.Split(strings.Trim(req.URL.Path, "/"), "/")
@@ -330,6 +346,9 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 	}
 
 	switch {
+	case req.URL.Path == "/user":
+		send(map[string]any{"login": "responder"})
+		return
 	case req.URL.Path == "/users/acme":
 		send(map[string]any{"login": "acme", "type": "Organization"})
 		return
@@ -367,6 +386,34 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 	switch {
 	case rest == "":
 		send(g.describe(r))
+	case rest == "issues" && req.Method == http.MethodGet:
+		if req.URL.Query().Get("creator") != "responder" || req.URL.Query().Get("state") != "all" {
+			g.t.Errorf("issues asked for with %s", req.URL.RawQuery)
+		}
+		if r.issues == nil {
+			send([]fakeIssue{})
+		} else {
+			send(r.issues)
+		}
+	case rest == "issues" && req.Method == http.MethodPost:
+		var issue fakeIssue
+		json.NewDecoder(req.Body).Decode(&issue)
+		issue.Number, issue.State = len(r.issues)+1, "open"
+		issue.HTMLURL = fmt.Sprintf("https://github.example/acme/%s/issues/%d", r.name, issue.Number)
+		r.issues = append(r.issues, issue)
+		w.WriteHeader(http.StatusCreated)
+		send(issue)
+	case len(parts) == 5 && parts[3] == "issues" && req.Method == http.MethodPatch:
+		var change fakeIssue
+		json.NewDecoder(req.Body).Decode(&change)
+		for i := range r.issues {
+			if fmt.Sprint(r.issues[i].Number) == parts[4] {
+				r.issues[i].Title, r.issues[i].Body = change.Title, change.Body
+				send(r.issues[i])
+				return
+			}
+		}
+		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case rest == "actions/runs":
 		created := req.URL.Query().Get("created")
 		var from, to time.Time
@@ -433,7 +480,13 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 
 func (g *fakeGitHub) scan(t *testing.T, wantStatus int, args ...string) (stdout, stderr string) {
 	t.Helper()
-	args = append([]string{"scan", "--incident", incidents, "--api-url", g.server.URL, "--as-of", scanAsOf,
+	return g.scan0(t, "scan", wantStatus, args...)
+}
+
+// scan0 runs one of the commands that scan: scan, tasks or report.
+func (g *fakeGitHub) scan0(t *testing.T, command string, wantStatus int, args ...string) (stdout, stderr string) {
+	t.Helper()
+	args = append([]string{command, "--incident", incidents, "--api-url", g.server.URL, "--as-of", scanAsOf,
 		"--cache", filepath.Join(t.TempDir(), "cache")}, args...)
 	return mustRun(t, wantStatus, args...)
 }
