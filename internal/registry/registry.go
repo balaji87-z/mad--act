@@ -64,6 +64,9 @@ type Version struct {
 	// Dependencies are the packages the version pulls in, optional ones
 	// included, with the version rule for each.
 	Dependencies map[string]string
+	// Peers are the packages the version expects beside it, which npm
+	// installs as well unless they are marked optional.
+	Peers map[string]string
 }
 
 // Package asks for everything the tool reads about a package: the publish
@@ -93,9 +96,18 @@ func (p *Package) Version(version string) (Version, bool) {
 		Scripts  map[string]any `json:"scripts"`
 		Deps     map[string]any `json:"dependencies"`
 		Optional map[string]any `json:"optionalDependencies"`
+		Peers    map[string]any `json:"peerDependencies"`
+		PeerMeta map[string]struct {
+			Optional bool `json:"optional"`
+		} `json:"peerDependenciesMeta"`
 	}
 	_ = json.Unmarshal(raw, &doc)
-	v := Version{InstallScripts: map[string]string{}, Dependencies: map[string]string{}}
+	v := Version{InstallScripts: map[string]string{}, Dependencies: map[string]string{}, Peers: map[string]string{}}
+	for dep, rule := range doc.Peers {
+		if rule, ok := rule.(string); ok && !doc.PeerMeta[dep].Optional {
+			v.Peers[dep] = rule
+		}
+	}
 	for _, name := range []string{"preinstall", "install", "postinstall"} {
 		if script, ok := doc.Scripts[name].(string); ok && strings.TrimSpace(script) != "" {
 			v.InstallScripts[name] = script

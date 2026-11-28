@@ -15,6 +15,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/manifest"
 	"github.com/balaji87-z/mad-act/internal/project"
+	"github.com/balaji87-z/mad-act/internal/tree"
 	"github.com/balaji87-z/mad-act/internal/workflow"
 )
 
@@ -125,6 +126,21 @@ type Stored struct {
 	Changed time.Time `json:"last_changed"`
 }
 
+// Options are the sources a check may use beyond the project's files.
+type Options struct {
+	// Trees works out what a package.json without a lockfile would have
+	// installed during the attack. Nil leaves that question open.
+	Trees Trees
+	// Now is the time of the check; the zero value is the present.
+	Now time.Time
+}
+
+// Trees follows the rules of a package.json as npm would have at a past
+// moment, and reports where the named packages are asked for.
+type Trees interface {
+	Walk(rules []manifest.Rule, at time.Time, names []string) *tree.Result
+}
+
 // Project checks one project against one incident. past holds earlier
 // versions of the project's lockfiles, or nil when history was not read.
 func Project(inc *incident.Incident, p *project.Project, past []project.PastLockfile) Result {
@@ -134,7 +150,12 @@ func Project(inc *incident.Incident, p *project.Project, past []project.PastLock
 // FromFiles reports the verdict the project's files give by themselves, for
 // deciding how many build records are worth reading.
 func FromFiles(inc *incident.Incident, p *project.Project, past []project.PastLockfile) Verdict {
-	c := &checker{inc: inc, p: p}
+	return Options{}.FromFiles(inc, p, past)
+}
+
+// FromFiles is FromFiles with the sources the options name.
+func (o Options) FromFiles(inc *incident.Incident, p *project.Project, past []project.PastLockfile) Verdict {
+	c := &checker{inc: inc, p: p, opts: o}
 	c.files(past)
 	return c.verdict()
 }
@@ -143,7 +164,12 @@ func FromFiles(inc *incident.Incident, p *project.Project, past []project.PastLo
 // can show that a build installed the poisoned version, or that none did.
 // records may be nil.
 func ProjectWithRecords(inc *incident.Incident, p *project.Project, past []project.PastLockfile, records *Records) Result {
-	c := &checker{inc: inc, p: p, result: Result{Project: p.Name, Path: p.Root}}
+	return Options{}.Project(inc, p, past, records)
+}
+
+// Project is ProjectWithRecords with the sources the options name.
+func (o Options) Project(inc *incident.Incident, p *project.Project, past []project.PastLockfile, records *Records) Result {
+	c := &checker{inc: inc, p: p, opts: o, result: Result{Project: p.Name, Path: p.Root}}
 	c.files(past)
 	if records != nil {
 		c.records(records)
@@ -199,6 +225,7 @@ func (c *checker) verdict() Verdict {
 type checker struct {
 	inc    *incident.Incident
 	p      *project.Project
+	opts   Options
 	result Result
 
 	// packageHit and actionJobs record why jobs are exposed.
@@ -399,10 +426,98 @@ func (c *checker) rulesWithoutLockfile() {
 		if unread, ok := c.p.UnreadLockfileFor(mf.Path); ok {
 			text = fmt.Sprintf("%s is governed by %s, a Bun lockfile, which the tool cannot read yet", mf.Path, unread)
 		} else {
+			if c.opts.Trees != nil {
+				why, settled := c.broughtIn(mf.Path, mf.Manifest)
+				if settled {
+					continue
+				}
+				text += "; " + why
+			}
 			c.unrecorded = append(c.unrecorded, mf.Path)
 		}
 		c.add(Finding{Verdict: Unknown, File: mf.Path, Text: text})
 	}
+}
+
+// broughtIn works out, for a package.json without a lockfile, whether the
+// packages it asks for would have brought in a poisoned one during the
+// attack. It reports whether that settled the question, and when it did
+// not, why.
+func (c *checker) broughtIn(path string, mf *manifest.Manifest) (why string, settled bool) {
+	at := c.opts.Now
+	if at.IsZero() {
+		at = time.Now()
+	}
+	span := c.inc.Span()
+	switch {
+	case span.End != nil && span.End.Before(at):
+		at = *span.End
+	case span.End == nil && span.Start != nil && span.Start.Add(assumedLength).Before(at):
+		at = span.Start.Add(assumedLength)
+	}
+	res := c.opts.Trees.Walk(mf.Rules, at, c.inc.PackageNames())
+
+	hit := false
+	said := map[string]bool{}
+	for _, edge := range res.Edges {
+		if len(edge.Via) == 0 {
+			// The project's own rule, which was looked at already.
+			continue
+		}
+		var text, version string
+		asker := edge.Via[len(edge.Via)-1]
+		if c.inc.AllVersions(edge.Name) {
+			text = fmt.Sprintf("asks for %s, and every version of %s is malicious", edge.Name, edge.Name)
+		} else {
+			answer, v := c.accepts(edge.Name, edge.Rule)
+			switch answer {
+			case manifest.No:
+				continue
+			case manifest.Yes:
+				version = v
+				text = fmt.Sprintf("asks for %s %q, which accepts the poisoned %s", edge.Name, edge.Rule, v)
+			default:
+				text = fmt.Sprintf("asks for %s %q, and the tool cannot work out which versions that accepts", edge.Name, edge.Rule)
+			}
+		}
+		hit = true
+		if said[asker+text] {
+			continue
+		}
+		said[asker+text] = true
+		c.packageHit = true
+		c.noLockfile = true
+		c.rules = append(c.rules, ruleHit{pkg: edge.Name, version: version, path: path})
+		c.add(Finding{Verdict: Possible, File: path, Package: edge.Name, Version: version,
+			Text: fmt.Sprintf("%s has no lockfile, and %s, which it would have installed%s, %s (worked out from the registry as it was on %s)",
+				path, asker, through(edge.Via), text, at.UTC().Format("2006-01-02 at 15:04 UTC"))})
+	}
+	switch {
+	case hit:
+		return "", true
+	case !res.Whole():
+		why = "what they would have brought in could not be worked out: " + res.Problems[0]
+		if n := len(res.Problems); n > 1 {
+			why += fmt.Sprintf(" (and %d more like it)", n-1)
+		}
+		return why, false
+	}
+	c.note("%s has no lockfile. Worked out from the registry as it was on %s, what it would have installed (%s) holds no poisoned version. That is a calculation, not a record.",
+		path, at.UTC().Format("2006-01-02 at 15:04 UTC"), plural(res.Packages, "package", "packages"))
+	return "", true
+}
+
+// assumedLength is how long a poisoned version is taken to have been
+// downloadable when the incident does not record its removal.
+const assumedLength = 72 * time.Hour
+
+// through says by which packages of the project a package deep in the tree
+// is reached.
+func through(via []string) string {
+	if len(via) < 2 {
+		return ""
+	}
+	return " through " + strings.Join(via[:len(via)-1], " and then ")
 }
 
 // installsOutsideLockfile looks at workflow commands that fetch a package

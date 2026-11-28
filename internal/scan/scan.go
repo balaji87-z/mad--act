@@ -58,6 +58,9 @@ type Options struct {
 	Now time.Time
 	// Workers is how many projects are read at once.
 	Workers int
+	// Check holds the sources the check of each project may use beyond
+	// its files and build records.
+	Check check.Options
 	// Progress is told what the scan is doing; nil means nobody is.
 	Progress func(format string, args ...any)
 }
@@ -335,14 +338,14 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	records := make([]*check.Records, len(r.incidents))
 	for _, i := range order {
 		inc := r.incidents[i]
-		if records[i], err = r.records(ctx, inc, check.FromFiles(inc, p, past)); err != nil {
+		if records[i], err = r.records(ctx, inc, r.opts.Check.FromFiles(inc, p, past)); err != nil {
 			return nil, err
 		}
 	}
 
 	results := make([]check.Result, len(r.incidents))
 	for i, inc := range r.incidents {
-		result := check.ProjectWithRecords(inc, p, past, records[i])
+		result := r.opts.Check.Project(inc, p, past, records[i])
 		result.Path = r.repo.HTMLURL
 		if result.Verdict >= check.Possible && len(result.Jobs) > 0 {
 			if err := r.dates(ctx, &result); err != nil {
@@ -422,7 +425,7 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 		inAttack := !run.Created.After(during)
 		// After the attack only a build whose own files name or allow the
 		// poisoned version can matter.
-		if !inAttack && (files == nil || check.FromFiles(inc, files, nil) < check.Possible) {
+		if !inAttack && (files == nil || r.opts.Check.FromFiles(inc, files, nil) < check.Possible) {
 			continue
 		}
 		jobs, err := r.jobsOf(ctx, run.ID)

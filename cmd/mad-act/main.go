@@ -4,18 +4,24 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
 	madact "github.com/balaji87-z/mad-act"
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/incident"
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/project"
+	"github.com/balaji87-z/mad-act/internal/registry"
 	"github.com/balaji87-z/mad-act/internal/report"
+	"github.com/balaji87-z/mad-act/internal/tree"
 )
 
 const version = "0.1.0-dev"
@@ -49,6 +55,13 @@ Options for check and feed:
   --incident path   an incident file, or a folder of them (may be repeated);
                     without it, the incidents built into the tool are used
   --no-history      do not read past versions of lockfiles from git
+  --rebuild-tree    (check only) for a project without a lockfile, work out
+                    from the npm registry which packages it would have
+                    installed during the attack; this sends the names of
+                    its packages to the registry
+  --registry-url url
+                    (with --rebuild-tree) ask a mirror instead of
+                    registry.npmjs.org
   --all             also list clear projects and incidents
   --json            print the results as JSON
 
@@ -167,6 +180,8 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	var incidentPaths paths
 	fs.Var(&incidentPaths, "incident", "")
 	noHistory := fs.Bool("no-history", false, "")
+	rebuild := fs.Bool("rebuild-tree", false, "")
+	registryURL := fs.String("registry-url", "", "")
 	all := fs.Bool("all", false, "")
 	asJSON := fs.Bool("json", false, "")
 	folders, err := parse(fs, args)
@@ -184,8 +199,14 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
 	}
+	var opts check.Options
+	if *rebuild {
+		ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
+		defer cancel()
+		opts.Trees = newTrees(ctx, *registryURL, opts.Now)
+	}
 
-	run, results := checkAll(incidents, projects, !*noHistory, stderr)
+	run, results := checkAll(incidents, projects, !*noHistory, opts, stderr)
 	for _, inc := range incidents {
 		run.Incidents = append(run.Incidents, report.NewIncident(inc, results[inc.ID], nil))
 	}
@@ -226,7 +247,7 @@ func loadProjects(folders []string, stderr io.Writer) ([]*project.Project, error
 
 // checkAll checks every project against every incident. The results are
 // keyed by incident ID, one per project in the order given.
-func checkAll(incidents []*incident.Incident, projects []*project.Project, history bool, stderr io.Writer) (report.Run, map[string][]check.Result) {
+func checkAll(incidents []*incident.Incident, projects []*project.Project, history bool, opts check.Options, stderr io.Writer) (report.Run, map[string][]check.Result) {
 	// Past lockfiles are only worth parsing when they mention a package
 	// that some incident names.
 	names := map[string]bool{}
@@ -264,11 +285,27 @@ func checkAll(incidents []*incident.Incident, projects []*project.Project, histo
 	for _, inc := range incidents {
 		list := make([]check.Result, 0, len(projects))
 		for i, p := range projects {
-			list = append(list, check.Project(inc, p, past[i]))
+			list = append(list, opts.Project(inc, p, past[i], nil))
 		}
 		results[inc.ID] = list
 	}
 	return run, results
+}
+
+// newTrees makes what works out the packages of a project without a
+// lockfile from the npm registry, or from the mirror named. What the
+// registry says is kept for a day in the user's cache folder.
+func newTrees(ctx context.Context, registryURL string, now time.Time) *tree.Trees {
+	source := registry.New(registryURL)
+	resolver := &tree.Resolver{Source: source, Now: now}
+	if dir, err := os.UserCacheDir(); err == nil {
+		host := "registry"
+		if u, err := url.Parse(source.BaseURL); err == nil && u.Host != "" {
+			host = strings.NewReplacer(":", "_", "/", "_").Replace(u.Host + u.Path)
+		}
+		resolver.Cache = filepath.Join(dir, "mad-act", "registry", host)
+	}
+	return &tree.Trees{Ctx: ctx, Resolver: resolver}
 }
 
 func worst(results map[string][]check.Result) check.Verdict {

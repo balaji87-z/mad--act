@@ -231,7 +231,7 @@ func (c *checker) records(rec *Records) {
 		}
 		sub := at[run.Files]
 		if sub == nil {
-			sub = &checker{inc: c.inc, p: run.Files}
+			sub = &checker{inc: c.inc, p: run.Files, opts: c.opts}
 			sub.files(nil)
 			at[run.Files] = sub
 		}

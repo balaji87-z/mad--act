@@ -93,7 +93,7 @@ func runFeed(args []string, stdout, stderr io.Writer) int {
 	}
 
 	incidents := append(known[:len(known):len(known)], f.Incidents...)
-	run, results := checkAll(incidents, projects, !*noHistory, stderr)
+	run, results := checkAll(incidents, projects, !*noHistory, check.Options{}, stderr)
 	fresh := f.Compare(results)
 	// On the first run everything is new, so marking it says nothing.
 	mark := f.Summary.PreviousRun != nil || *newOnly

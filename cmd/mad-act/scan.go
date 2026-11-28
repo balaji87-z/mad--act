@@ -58,6 +58,13 @@ Options:
                     (default: mad-act/repos in the user's cache folder)
   --api-url url     the API of a GitHub Enterprise Server, such as
                     https://github.example.com/api/v3
+  --rebuild-tree    for a project without a lockfile, work out from the npm
+                    registry which packages it would have installed during
+                    the attack; this sends the names of its packages to the
+                    registry
+  --registry-url url
+                    (with --rebuild-tree) ask a mirror instead of
+                    registry.npmjs.org
   --as-of moment    scan as if it were this day (2026-01-14) or moment
                     (2026-01-14T10:00:00Z): builds made after it are not read
   --all             also list clear projects and incidents
@@ -86,6 +93,8 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	cache := fs.String("cache", "", "")
 	apiURL := fs.String("api-url", "", "")
 	asOfText := fs.String("as-of", "", "")
+	rebuild := fs.Bool("rebuild-tree", false, "")
+	registryURL := fs.String("registry-url", "", "")
 	all := fs.Bool("all", false, "")
 	asJSON := fs.Bool("json", false, "")
 	targets, err := parse(fs, args)
@@ -155,9 +164,12 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 
 	ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
 	defer cancel()
-	outcome, err := scan.Run(ctx, targets, incidents, scan.Options{
-		Client: client, Cache: *cache, Forks: *forks, Logs: logs, Now: now, Progress: progress,
-	})
+	options := scan.Options{Client: client, Cache: *cache, Forks: *forks, Logs: logs, Now: now, Progress: progress}
+	options.Check.Now = now
+	if *rebuild {
+		options.Check.Trees = newTrees(ctx, *registryURL, now)
+	}
+	outcome, err := scan.Run(ctx, targets, incidents, options)
 	if err != nil {
 		return fail(err)
 	}
