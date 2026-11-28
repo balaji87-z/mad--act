@@ -65,6 +65,40 @@ type Log struct {
 	// Traces are the traces of malware that the log contains, out of the
 	// ones the incidents name.
 	Traces map[string]bool
+	// Lists are the lists of installed packages that the job printed, as
+	// "npm ls --all" does, and Installed is what they name: the versions
+	// of each package, by name.
+	Lists     []Listing
+	Installed map[string][]string
+}
+
+// Listing is one list of installed packages in a job's log.
+type Listing struct {
+	Manager string `json:"manager"` // npm, pnpm or yarn
+	// Global is set for a list of the packages installed for the whole
+	// machine, and not for the project.
+	Global bool `json:"global,omitempty"`
+	// Full is set when the list holds every package, also the ones that
+	// other packages brought in. Only a full list shows that a package is
+	// absent.
+	Full bool `json:"full,omitempty"`
+	// Partial is set when the command asked for a part of the packages.
+	Partial bool `json:"partial,omitempty"`
+}
+
+// listed reports whether the job printed a full list of the packages an
+// install put in place: the project's own, or the machine's for a global
+// install.
+func (l *Log) listed(global bool) bool {
+	if l == nil {
+		return false
+	}
+	for _, list := range l.Lists {
+		if list.Full && list.Global == global {
+			return true
+		}
+	}
+	return false
 }
 
 func (j *RunJob) ran() bool {
@@ -172,6 +206,8 @@ type fetchHit struct {
 // records adds what the build records show to what the files say.
 func (c *checker) records(rec *Records) {
 	fromFiles := c.verdict()
+	c.listedClean = map[*Run]bool{}
+	c.unrecordedListed, c.unrecordedOpen = map[string]int{}, map[string]int{}
 	at := map[*project.Project]*checker{}
 	blind := map[string]int{}
 	// clean counts the builds that used a suspect label and got clean code.
@@ -266,6 +302,42 @@ func (c *checker) records(rec *Records) {
 	case len(c.exposures) == 0 && len(blind) == 0 && fromFiles >= Possible:
 		c.ruledOut()
 	}
+	if rec.Problem == "" && rec.Complete && len(blind) == 0 {
+		c.settledByLists()
+	}
+}
+
+// settledByLists drops the finding that a package.json without a lockfile
+// leaves open, when every build that installed from it during the attack
+// printed a full list of what it had installed. A poisoned version in such
+// a list is reported as an exposure, so what is left names none.
+func (c *checker) settledByLists() {
+	if len(c.exposures) > 0 {
+		return
+	}
+	kept := c.result.Findings[:0]
+	for _, f := range c.result.Findings {
+		n := c.unrecordedListed[f.File]
+		if f.Verdict != Unknown || n == 0 || c.unrecordedOpen[f.File] > 0 || !c.isUnrecorded(f.File) {
+			kept = append(kept, f)
+			continue
+		}
+		builds := "the one build that installed from it during the attack printed the list of what it had installed, which names no poisoned version"
+		if n > 1 {
+			builds = fmt.Sprintf("the %d builds that installed from it during the attack each printed the list of what they had installed, none of which names a poisoned version", n)
+		}
+		c.note("%s has no lockfile, so the files do not record what its packages bring in; %s", f.File, builds)
+	}
+	c.result.Findings = kept
+}
+
+func (c *checker) isUnrecorded(file string) bool {
+	for _, have := range c.unrecorded {
+		if have == file {
+			return true
+		}
+	}
+	return false
 }
 
 // dropAnswered removes the findings from the files that only ask a question
@@ -326,14 +398,37 @@ func (c *checker) expose(sub *checker, run *Run, job *RunJob, path string, wj *w
 				after: fmt.Sprintf(" started to install %s %s and the record does not show the install finishing", v.name, v.version)})
 		}
 	}
+	// The job's own list of what it had installed. It is the strongest
+	// record there is, and the only one for a project without a lockfile.
+	inList := map[string]bool{}
+	if job.Log != nil {
+		for _, name := range c.inc.PackageNames() {
+			for _, v := range job.Log.Installed[name] {
+				if !c.inc.IsBad(name, v) {
+					continue
+				}
+				inList[name] = true
+				if got[version{name, v}] == yes {
+					continue
+				}
+				got[version{name, v}] = yes
+				add(exposure{verdict: Confirmed, pkg: name, version: v, scripts: true, why: "installed it",
+					after: fmt.Sprintf(" listed %s %s among the installed packages", name, v)})
+			}
+		}
+	}
 	// No lockfile, a version rule that allows the poisoned version, and an
 	// install while it could be downloaded.
 	for _, hit := range sub.rules {
 		v := version{hit.pkg, hit.version}
-		if _, seen := got[v]; seen || !c.inc.PackageWindow(hit.pkg).Holds(when) {
+		if _, seen := got[v]; seen || inList[hit.pkg] || !c.inc.PackageWindow(hit.pkg).Holds(when) {
 			continue
 		}
 		if a, _ := installed(run.Files, job, wj, hit.path); a == no {
+			continue
+		}
+		if job.Log.listed(false) {
+			c.listedClean[run] = true
 			continue
 		}
 		got[v] = maybe
@@ -345,8 +440,27 @@ func (c *checker) expose(sub *checker, run *Run, job *RunJob, path string, wj *w
 			after: fmt.Sprintf(" installed packages without a lockfile while %s could be downloaded", what)})
 	}
 
+	// A package.json without a lockfile, whose packages bring in others
+	// that nothing records: a full list from the build settles it.
+	for _, file := range sub.unrecorded {
+		if a, _ := installed(run.Files, job, wj, file); a == no || !c.inc.Span().Holds(when) {
+			continue
+		}
+		if job.Log.listed(false) {
+			c.unrecordedListed[file]++
+		} else {
+			c.unrecordedOpen[file]++
+		}
+	}
+
 	for _, hit := range sub.fetches {
-		if hit.path != path || hit.job != wj.ID || !c.inc.PackageWindow(hit.pkg).Holds(when) || job.finished(hit.install.Shown) == no {
+		if hit.path != path || hit.job != wj.ID || inList[hit.pkg] || !c.inc.PackageWindow(hit.pkg).Holds(when) || job.finished(hit.install.Shown) == no {
+			continue
+		}
+		// A command that runs a package once, such as npx, leaves nothing
+		// behind for a list to show.
+		if hit.install.Manager != "npx" && job.Log.listed(hit.install.Global) {
+			c.listedClean[run] = true
 			continue
 		}
 		add(exposure{verdict: Possible, pkg: hit.pkg, why: "may have fetched it",
@@ -512,7 +626,14 @@ func (c *checker) ruledOut() {
 		if len(was) > 1 {
 			text += fmt.Sprintf(" (and %d more like it)", len(was)-1)
 		}
-		c.note("going by the files alone this would be POSSIBLE: %s. %s and show no build that could have fetched the poisoned code, so builds are ruled out.", text, records)
+		shown := " and show no build that could have fetched the poisoned code"
+		switch n := len(c.listedClean); {
+		case n == 1:
+			shown = ", and the one build that installed during the attack printed the list of what it had installed, which does not name the poisoned version"
+		case n > 1:
+			shown = fmt.Sprintf(", and the %d builds that installed during the attack each printed the list of what they had installed, none of which names the poisoned version", n)
+		}
+		c.note("going by the files alone this would be POSSIBLE: %s. %s%s, so builds are ruled out.", text, records, shown)
 	}
 	if listed {
 		c.noBuild = true

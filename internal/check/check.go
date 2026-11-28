@@ -226,6 +226,15 @@ type checker struct {
 	// noBuild is set when the records show that no build ran the poisoned
 	// code, so no build secrets were in reach.
 	noBuild bool
+	// listedClean are the builds that could have fetched the poisoned
+	// version and whose own list of installed packages does not name it.
+	listedClean map[*Run]bool
+	// unrecorded are the package.json files without a lockfile whose
+	// packages bring in others that nothing records. The two counts are
+	// the jobs that installed from each during the attack, with a full
+	// list of what they had installed and without one.
+	unrecorded                       []string
+	unrecordedListed, unrecordedOpen map[string]int
 }
 
 // taken is a poisoned version that a lockfile recorded.
@@ -389,6 +398,8 @@ func (c *checker) rulesWithoutLockfile() {
 		text := fmt.Sprintf("%s has no lockfile, so the versions of packages that its packages bring in are not recorded", mf.Path)
 		if unread, ok := c.p.UnreadLockfileFor(mf.Path); ok {
 			text = fmt.Sprintf("%s is governed by %s, a Bun lockfile, which the tool cannot read yet", mf.Path, unread)
+		} else {
+			c.unrecorded = append(c.unrecorded, mf.Path)
 		}
 		c.add(Finding{Verdict: Unknown, File: mf.Path, Text: text})
 	}

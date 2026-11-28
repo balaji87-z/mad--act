@@ -176,6 +176,7 @@ func (r *repoScan) log(ctx context.Context, job int64) (*check.Log, error) {
 	defer body.Close()
 
 	log = &check.Log{Actions: map[string]string{}, Traces: map[string]bool{}}
+	lists := &listReader{log: log}
 	reader := bufio.NewReaderSize(io.LimitReader(body, longestLog), 1<<20)
 	for {
 		// A line longer than the buffer comes in pieces, which is good
@@ -192,6 +193,7 @@ func (r *repoScan) log(ctx context.Context, job int64) (*check.Log, error) {
 					log.Actions[strings.ToLower(string(m[1]))+"@"+string(m[2])] = strings.ToLower(string(m[3]))
 				}
 			}
+			lists.line(line)
 		}
 		if err == bufio.ErrBufferFull {
 			continue
@@ -203,6 +205,7 @@ func (r *repoScan) log(ctx context.Context, job int64) (*check.Log, error) {
 			return nil, fmt.Errorf("reading the log of job %d of %s: %w", job, r.repo.FullName, err)
 		}
 	}
+	lists.finish()
 	r.mu.Lock()
 	r.logsRead++
 	r.logs[job] = log

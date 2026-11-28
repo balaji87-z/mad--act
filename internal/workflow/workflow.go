@@ -61,7 +61,10 @@ type Install struct {
 	// Outside is set when the command fetches packages without consulting
 	// the project's lockfile: a named package, a global install, or a
 	// run-once command such as npx.
-	Outside  bool          `json:"outside"`
+	Outside bool `json:"outside"`
+	// Global is set for an install for the whole machine ("npm install
+	// -g"), which a list of the project's packages does not show.
+	Global   bool          `json:"global,omitempty"`
 	Packages []PackageSpec `json:"packages,omitempty"`
 	// Shown is the name GitHub gives the step in a build record.
 	Shown string `json:"-"`

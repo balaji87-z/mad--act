@@ -1,11 +1,13 @@
 package check
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/balaji87-z/mad-act/internal/incident"
 	"github.com/balaji87-z/mad-act/internal/project"
 )
 
@@ -413,5 +415,131 @@ jobs:
 	r = ProjectWithRecords(inc, p, nil, rec)
 	if r.Verdict != Listed || !hasFinding(r, Possible, "which lockfile it used is not known") {
 		t.Errorf("an install in a folder that is not known: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+}
+
+// listing gives a job a log with the list of what it had installed, as
+// "npm ls --all" prints it.
+func listing(j RunJob, list Listing, installed ...string) RunJob {
+	log := &Log{Lists: []Listing{list}, Installed: map[string][]string{}}
+	for _, entry := range installed {
+		name, version, _ := strings.Cut(entry, " ")
+		log.Installed[name] = append(log.Installed[name], version)
+	}
+	j.Log = log
+	return j
+}
+
+// A build that prints what it installed leaves the one record of the
+// versions it really had. For a project without a lockfile that turns
+// "possible" into "confirmed", or into "clear".
+func TestListOfWhatABuildInstalled(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	full := Listing{Manager: "npm", Full: true}
+	install := job("build", "Run npm install=success")
+
+	p := planted(t, "mobile-backend")
+	scan := func(j RunJob) Result {
+		return ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{build(p, "ci.yml", duringFastCache, j)}})
+	}
+	r := scan(listing(install, full, "fast-cache 6.0.0", "web-kit 2.3.0"))
+	if r.Verdict != Confirmed || !hasFinding(r, Confirmed, "1 build listed fast-cache 6.0.0 among the installed packages") {
+		t.Errorf("a list that names it: %s, %+v", r.Verdict, r.Findings)
+	}
+	if len(r.Jobs) != 1 || strings.Join(r.Jobs[0].Secrets, " ") != "PUSH_KEY" || r.Jobs[0].Why != "installed it in 1 build" {
+		t.Errorf("jobs = %+v", r.Jobs)
+	}
+	if hasFinding(r, Possible, "installed packages without a lockfile") {
+		t.Errorf("the same build is also counted as one that may have installed it: %+v", r.Findings)
+	}
+
+	r = scan(listing(install, full, "fast-cache 5.2.0", "web-kit 2.3.0"))
+	if r.Verdict != Clear || !r.RuledOut || !hasNote(r, "the one build that installed during the attack printed the list of what it had installed, which does not name the poisoned version") {
+		t.Errorf("a full list without it: %s, %+v, %q", r.Verdict, r.Findings, r.Notes)
+	}
+
+	// A list of the packages the project asks for itself does not show
+	// what those bring in.
+	r = scan(listing(install, Listing{Manager: "npm"}, "web-kit 2.3.0"))
+	if r.Verdict != Possible || !hasFinding(r, Possible, "installed packages without a lockfile") {
+		t.Errorf("a list of the top only: %s, %+v", r.Verdict, r.Findings)
+	}
+	if r = scan(install); r.Verdict != Possible {
+		t.Errorf("no list: %s", r.Verdict)
+	}
+
+	// A package installed for the whole machine is in the machine's list,
+	// not in the project's.
+	p = planted(t, "tools-image")
+	image := job("image", "Run sudo npm install -g fast-cache=success")
+	global := Listing{Manager: "npm", Global: true, Full: true}
+	r = scan2(inc, p, "image.yml", listing(image, global, "fast-cache 6.0.0"))
+	if r.Verdict != Confirmed {
+		t.Errorf("the machine's list names it: %s, %+v", r.Verdict, r.Findings)
+	}
+	r = scan2(inc, p, "image.yml", listing(image, global, "fast-cache 5.2.0"))
+	if r.Verdict != Clear || !r.RuledOut {
+		t.Errorf("the machine's list names another version: %s, %+v", r.Verdict, r.Findings)
+	}
+	r = scan2(inc, p, "image.yml", listing(image, full, "left-pad 1.3.0"))
+	if r.Verdict != Possible {
+		t.Errorf("only the project's list: %s, %+v", r.Verdict, r.Findings)
+	}
+}
+
+func scan2(inc *incident.Incident, p *project.Project, workflow string, j RunJob) Result {
+	return ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{build(p, workflow, duringFastCache, j)}})
+}
+
+// A project without a lockfile that does not ask for the package itself is
+// UNKNOWN from its files: another package may bring it in. A full list
+// from every build of the attack settles that as well.
+func TestListSettlesWhatPackagesBringIn(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	dir := t.TempDir()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("package.json", `{"name": "hidden-dep", "version": "1.0.0", "dependencies": {"web-kit": "^2.0.0"}}`)
+	write(".github/workflows/ci.yml", "name: CI\non: [push]\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: actions/checkout@v4\n      - run: npm install\n      - run: npm ls --all\n")
+	p, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r := Project(inc, p, nil); r.Verdict != Unknown {
+		t.Fatalf("from the files: %s, %+v", r.Verdict, r.Findings)
+	}
+	full := Listing{Manager: "npm", Full: true}
+	install := job("build", "Run npm install=success", "Run npm ls --all=success")
+
+	r := scan2(inc, p, "ci.yml", listing(install, full, "web-kit 2.3.0", "fast-cache 6.0.0"))
+	if r.Verdict != Confirmed || !hasFinding(r, Confirmed, "listed fast-cache 6.0.0") {
+		t.Errorf("a list that names it: %s, %+v", r.Verdict, r.Findings)
+	}
+	r = scan2(inc, p, "ci.yml", listing(install, full, "web-kit 2.3.0", "fast-cache 5.2.0"))
+	if r.Verdict != Clear || !hasNote(r, "the one build that installed from it during the attack printed the list of what it had installed, which names no poisoned version") {
+		t.Errorf("a full list without it: %s, %+v, %q", r.Verdict, r.Findings, r.Notes)
+	}
+	if r = scan2(inc, p, "ci.yml", install); r.Verdict != Unknown {
+		t.Errorf("no list: %s", r.Verdict)
+	}
+	// One build with a list and one without leaves the question open.
+	rec := &Records{Complete: true, Runs: []Run{
+		build(p, "ci.yml", duringFastCache, listing(install, full, "web-kit 2.3.0")),
+		build(p, "ci.yml", "2026-01-12T11:00:00Z", install)}}
+	if r = ProjectWithRecords(inc, p, nil, rec); r.Verdict != Unknown {
+		t.Errorf("one build without a list: %s", r.Verdict)
+	}
+	// Without a build from before the attack, the builds that are left may
+	// not be all of them.
+	rec = &Records{Runs: []Run{build(p, "ci.yml", duringFastCache, listing(install, full, "web-kit 2.3.0"))}}
+	if r = ProjectWithRecords(inc, p, nil, rec); r.Verdict != Unknown {
+		t.Errorf("records with a gap: %s", r.Verdict)
 	}
 }

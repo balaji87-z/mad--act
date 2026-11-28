@@ -284,6 +284,7 @@ func named(install Install, args []string, global bool) Install {
 		install.Packages = append(install.Packages, parsePackageSpec(word))
 	}
 	install.Outside = global || len(install.Packages) > 0
+	install.Global = global
 	return install
 }
 
