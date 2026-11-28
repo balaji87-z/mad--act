@@ -33,7 +33,10 @@ func (p *Project) LockfileHistory(keep func(data []byte) bool, wanted func(lockf
 		return nil, nil
 	}
 
-	args := []string{"-C", p.Root, "log", "--all", "--relative", "--name-only", "--format=%x00%H%x09%cI", "--"}
+	// -m lists the files of a merge commit too, against each of its parents.
+	// Without it git lists none, and a lockfile written while merging, which
+	// exists in no other commit, would never be read.
+	args := []string{"-C", p.Root, "log", "--all", "-m", "--relative", "--name-only", "--format=%x00%H%x09%cI", "--"}
 	for _, name := range lockfile.Names {
 		args = append(args, ":(glob)**/"+name)
 	}
@@ -48,6 +51,7 @@ func (p *Project) LockfileHistory(keep func(data []byte) bool, wanted func(lockf
 		path   string
 	}
 	var changes []change
+	listed := map[[2]string]bool{}
 	for _, record := range strings.Split(string(out), "\x00") {
 		lines := strings.Split(strings.TrimSpace(record), "\n")
 		commit, stamp, ok := strings.Cut(lines[0], "\t")
@@ -59,7 +63,9 @@ func (p *Project) LockfileHistory(keep func(data []byte) bool, wanted func(lockf
 			continue
 		}
 		for _, file := range lines[1:] {
-			if file = strings.TrimSpace(file); file != "" {
+			// A merge commit is listed once for each parent.
+			if file = strings.TrimSpace(file); file != "" && !listed[[2]string{commit, file}] {
+				listed[[2]string{commit, file}] = true
 				changes = append(changes, change{commit, date, file})
 			}
 		}
