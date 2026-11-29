@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes for what the test on a real attack showed: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. [IDEA.md](IDEA.md) has the account, under "The test on a real attack".
+Fixes for what the test on a real attack showed: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. The full account is in [real-test/README.md](real-test/README.md), and a shorter one in [IDEA.md](IDEA.md) under "The test on a real attack".
 
 - pnpm from version 10 does not run the install script of a package the project has not allowed. A build that installed a poisoned version that way is still CONFIRMED, and its job is now listed with "install scripts: not run".
 - A `package.json` that asks for a version its lockfile does not hold is noticed, in a project whose builds install with `npm install`, `bun install` or `pnpm install --no-frozen-lockfile`. Those commands choose a version afresh where `npm ci` stops.

@@ -464,7 +464,7 @@ Not built yet in step C: lists in JSON; the tree for the minute of each build; a
 
 ### The test on a real attack
 
-On 2026-11-28 the scan was run for the first time on projects that a real attack reached: the keyv and cacheable attack of 4 August 2026. The planted organisation shows that the tool finds what was planted. This test asked the other question: what does it say about projects nobody arranged for it?
+On 2026-11-28 the scan was run for the first time on projects that a real attack reached: the keyv and cacheable attack of 4 August 2026. The planted organisation shows that the tool finds what was planted. This test asked the other question: what does it say about projects nobody arranged for it? The full account, finding by finding, is in [real-test/README.md](real-test/README.md).
 
 How it was done:
 
