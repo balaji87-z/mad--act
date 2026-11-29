@@ -132,7 +132,7 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	if open > 0 {
 		p.wrapped("  ", "  ", fmt.Sprintf("%s could not be compared, and %s listed too: the log gives no address, and the account did nothing like it before.", countVerb(open, "action", "actions"), plural(open, "is", "are")))
 	}
-	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not read, and where something was done to a secret or a key, its name is left out.")
+	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
 	p.line("")
 
 	if len(t.Sources) == 0 {

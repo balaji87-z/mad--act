@@ -6,8 +6,9 @@ Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of th
   1 action could not be compared, and is listed too: the log gives no address, and the account
   did nothing like it before.
   This is made from what the logs say about each action: when it was done, what, by which
-  account, from which address and to what. Which key an action was done with is not read, and
-  where something was done to a secret or a key, its name is left out.
+  account, from which address and to what. Which key an action was done with is not used and is
+  not in it. The name of a secret or a key is left out wherever a text holds one, and a record
+  that holds something shaped like a secret gives no timeline.
 
 SUSPICIOUS  github  3 of 5 actions stand out; 1 more could not be compared. Compared with 4
                     actions before the incident, from 2026-01-06 on.

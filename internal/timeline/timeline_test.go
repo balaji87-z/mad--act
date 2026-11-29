@@ -286,7 +286,8 @@ func TestOnlyWhatAnEventSaysAboutTheActionIsRead(t *testing.T) {
 // The code of the timeline, and of the report that prints it, does not
 // name the fields of an event that say which key was used, by which
 // program and in which entry, and uses nothing of the key-use check but
-// its times and logs.
+// its times and logs. Of the record it uses the event, its check and the
+// names of the sources.
 func TestTheCodeReadsNoKey(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -294,10 +295,10 @@ func TestTheCodeReadsNoKey(t *testing.T) {
 	}
 	files = append(files, "../report/timeline.go")
 	allowed := map[string]map[string]bool{
-		"activity": {"Event": true, "Clean": true, "Sources": true, "AWS": true, "Trap": true, "TrapKeyUsed": true},
+		"activity": {"Event": true, "Sources": true, "AWS": true, "Trap": true, "TrapKeyUsed": true},
 		"keyuse":   {"Options": true, "Period": true},
 	}
-	read := 0
+	read, takes := 0, 0
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
 			continue
@@ -308,22 +309,94 @@ func TestTheCodeReadsNoKey(t *testing.T) {
 		}
 		read++
 		ast.Inspect(tree, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			switch sel.Sel.Name {
-			case "KeyID", "Agent", "ID":
-				t.Errorf("%s reads .%s", file, sel.Sel.Name)
-			}
-			if pkg, ok := sel.X.(*ast.Ident); ok && allowed[pkg.Name] != nil && !allowed[pkg.Name][sel.Sel.Name] {
-				t.Errorf("%s uses %s.%s", file, pkg.Name, sel.Sel.Name)
+			switch n := n.(type) {
+			case *ast.SelectorExpr:
+				switch n.Sel.Name {
+				case "KeyID", "Agent", "ID":
+					t.Errorf("%s reads .%s", file, n.Sel.Name)
+				}
+				if pkg, ok := n.X.(*ast.Ident); ok && allowed[pkg.Name] != nil && !allowed[pkg.Name][n.Sel.Name] {
+					t.Errorf("%s uses %s.%s", file, pkg.Name, n.Sel.Name)
+				}
+			case *ast.FuncDecl:
+				// An event is taken apart in one place.
+				event := eventParameter(n)
+				switch {
+				case event == "":
+				case n.Name.Name != "take":
+					t.Errorf("%s: %s is given an event", file, n.Name.Name)
+				default:
+					takes++
+					ast.Inspect(n.Body, func(inner ast.Node) bool {
+						sel, ok := inner.(*ast.SelectorExpr)
+						if x, isEvent := selX(sel, ok); isEvent && x == event && !approved[sel.Sel.Name] && sel.Sel.Name != "Check" {
+							t.Errorf("take reads .%s of an event", sel.Sel.Name)
+						}
+						return true
+					})
+				}
 			}
 			return true
 		})
 	}
-	if read < 2 {
-		t.Fatalf("%d files were read", read)
+	if read < 3 || takes != 1 {
+		t.Fatalf("%d files were read, and %d functions take an event apart", read, takes)
+	}
+}
+
+// approved are the fields of an event that the timeline goes by.
+var approved = map[string]bool{"At": true, "Source": true, "Action": true, "Account": true, "IP": true, "Resource": true, "Refused": true}
+
+// eventParameter returns the name under which a function is given one
+// event, or "".
+func eventParameter(f *ast.FuncDecl) string {
+	for _, param := range f.Type.Params.List {
+		sel, ok := param.Type.(*ast.SelectorExpr)
+		if pkg, isPkg := selX(sel, ok); isPkg && pkg == "activity" && sel.Sel.Name == "Event" && len(param.Names) == 1 {
+			return param.Names[0].Name
+		}
+	}
+	return ""
+}
+
+// selX returns the name before the dot of a selector.
+func selX(sel *ast.SelectorExpr, ok bool) (string, bool) {
+	if !ok {
+		return "", false
+	}
+	x, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	return x.Name, true
+}
+
+// The fields of an event are the seven the timeline goes by and the
+// three it leaves alone. A field that is added to the record is in
+// neither list, and fails here until someone decides which it belongs to.
+func TestEveryFieldOfAnEventIsApprovedOrLeftAlone(t *testing.T) {
+	leftAlone := map[string]bool{"ID": true, "KeyID": true, "Agent": true}
+	event := reflect.TypeOf(activity.Event{})
+	for i := 0; i < event.NumField(); i++ {
+		name := event.Field(i).Name
+		if approved[name] == leftAlone[name] {
+			t.Errorf("the field %s of an event is not in exactly one of the two lists", name)
+		}
+	}
+	if event.NumField() != len(approved)+len(leftAlone) {
+		t.Errorf("an event has %d fields, and the lists name %d", event.NumField(), len(approved)+len(leftAlone))
+	}
+
+	// A line of the timeline has a place for what the seven say, for why
+	// it is listed, and for nothing else.
+	var got []string
+	line := reflect.TypeOf(Line{})
+	for i := 0; i < line.NumField(); i++ {
+		got = append(got, strings.Split(line.Field(i).Tag.Get("json"), ",")[0])
+	}
+	want := []string{"at", "source", "action", "account", "ip", "resource", "secret_or_key_name_left_out", "refused", "before_the_incident", "why"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("a line holds %v", got)
 	}
 }
 
@@ -793,43 +866,11 @@ func TestWhatCannotBePutInATimelineIsRefused(t *testing.T) {
 	}
 }
 
-// The events of a timeline need not come from a record, so each text is
-// cleaned as a record cleans it, and an address that is none is dropped.
-// The made-up tokens are put together here so that no file holds the
-// shape of one.
-func TestTheTimelineHoldsNoSecret(t *testing.T) {
-	token := "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4)
-	accessKey := "AKIA" + "IOSFODNN7EXAMPLE"
-	digest := "sha256:" + strings.Repeat("0f", 32)
-	events := []activity.Event{
-		made{at: -600, ip: runner}.event(),
-		{At: after(10), Source: activity.AWS, Action: "sts:GetCallerIdentity " + accessKey, Account: user + "?X-Amz-Signature=" + strings.Repeat("a1", 20), IP: thief,
-			Resource: "https://ci:PLANTED-SECRET-password@example.com/hooks/deploy"},
-		{At: after(11), Source: activity.AWS, Action: "iam:CreateAccessKey", Account: "dana " + digest, IP: thief + ":443", Resource: "user ci-deploy " + token},
-		{At: after(12), Source: activity.AWS, Action: "s3:GetObject", Account: user, IP: "lambda.amazonaws.com", Resource: "bucket acme, Authorization: Bearer PLANTED-SECRET-bearer"},
-	}
-	report, err := Of(events, keyuse.Options{Since: since, Until: until, Logs: whole()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := json.Marshal(report)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, secret := range []string{token, accessKey, digest, strings.Repeat("0f", 32), "PLANTED-SECRET", strings.Repeat("a1", 20)} {
-		if bytes.Contains(out, []byte(secret)) {
-			t.Errorf("the timeline holds %q", secret)
-		}
-	}
-	if len(report.Lines) != 3 {
-		t.Fatalf("%d lines", len(report.Lines))
-	}
-	if line := report.Lines[1]; line.IP != "" || line.Resource != "user ci-deploy [removed]" {
-		t.Errorf("got %+v", line)
-	}
-
-	// Every text of the timeline of the made-up record is one a record
-	// would keep.
+// Every text of the timeline of the made-up record is one a record would
+// keep, and the texts of its lines are as the timeline's own guard leaves
+// them.
+func TestTheTimelineOfTheMadeUpRecordHoldsNoSecret(t *testing.T) {
+	texts := 0
 	var walk func(v any)
 	walk = func(v any) {
 		switch v := v.(type) {
@@ -842,12 +883,14 @@ func TestTheTimelineHoldsNoSecret(t *testing.T) {
 				walk(inner)
 			}
 		case string:
+			texts++
 			if activity.Clean(v) != v {
 				t.Errorf("the timeline holds a text the record would not keep: %q", v)
 			}
 		}
 	}
-	out, err = json.Marshal(sampleReport(t))
+	report := sampleReport(t)
+	out, err := json.Marshal(report)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -856,30 +899,13 @@ func TestTheTimelineHoldsNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	walk(all)
-}
-
-// Whatever a resource holds, what is kept of it is its beginning, and
-// holds neither a word that says a secret or a key is named next nor the
-// name of a key.
-func FuzzWhere(f *testing.F) {
-	for _, seed := range []string{
-		"acme/checkout-api, secret DEPLOY_WEBHOOK_URL", "secret prod/payments-db", "arn:aws:kms:eu-west-1:123456789012:key/0a1b",
-		"user ci-deploy, AccessKey AKIAIOSFODNN7EXAMPLE", "projects/acme-prod/secrets/stripe-live/versions/3", "acme/checkout-api", "", " , /:",
-	} {
-		f.Add(seed)
+	if texts < 100 {
+		t.Fatalf("only %d texts were looked at", texts)
 	}
-	f.Fuzz(func(t *testing.T, resource string) {
-		where, leftOut := Where(resource)
-		if !strings.HasPrefix(resource, where) || leftOut == (where == resource) {
-			t.Fatalf("%q gives %q (left out: %v)", resource, where, leftOut)
+	for _, line := range report.Lines {
+		where, leftOut := place(line.Resource)
+		if operation(line.Action) != line.Action || identity(line.Account) != line.Account || where != line.Resource || leftOut {
+			t.Errorf("a line holds a text that the guard would not leave as it is: %+v", line)
 		}
-		if keyName.MatchString(where) {
-			t.Fatalf("%q keeps the name of a key: %q", resource, where)
-		}
-		for _, part := range strings.FieldsFunc(where, func(r rune) bool { return strings.ContainsRune("/:, ", r) }) {
-			if names(part) {
-				t.Fatalf("%q keeps %q", resource, where)
-			}
-		}
-	})
+	}
 }

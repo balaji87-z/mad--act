@@ -6,13 +6,18 @@
 //
 // It goes by what an event says about the action and by nothing else: the
 // time, the log it is from, what was done, by which account, from which
-// address, to what, and whether it was refused. It does not read which
-// key an action was done with, the program that did it or the log's name
-// for the entry, and it is not told which keys were exposed. Where the
-// record says that an action was done to a secret or a key, the timeline
-// keeps where that secret or key is and leaves its name out. So a
-// timeline can be shown to people who should not learn the names of the
-// team's secrets, and nothing in it helps to find a key.
+// address, to what, and whether it was refused. It takes nothing from
+// which key an action was done with, the program that did it or the
+// log's name for the entry, and it is not told which keys were exposed.
+//
+// Nothing secret gets into it. An event that holds something shaped like
+// a secret or an access token, in any of its fields, is refused as the
+// record refuses it, and no timeline is made. Of the texts a record does
+// keep, the timeline leaves out the name of a key or a secret and what a
+// word says is one: where an action was done to a secret, it keeps where
+// that secret is. So a timeline can be shown to people who should not
+// learn the names of the team's secrets, and nothing in it helps to find
+// a key.
 //
 // Like the key-use check, it says that nothing stands out only when the
 // logs that were read cover the whole time from the start of the incident
@@ -20,10 +25,8 @@
 package timeline
 
 import (
-	"errors"
 	"fmt"
 	"net/netip"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -198,89 +201,24 @@ type seen struct {
 }
 
 // take reads the seven things an event says about an action, and nothing
-// else of it. Each text is cleaned as the record cleans its texts, since
-// the events may not come from a record.
+// else of it.
+//
+// Before that the event goes through the record's own check, which looks
+// at every text of an event for the shape of a secret or an access token
+// and never repeats what it refuses. An event that a record would not
+// keep is not put in a timeline either. What the record does keep and
+// the timeline must not (the name of a key or a secret, and what a word
+// says is one) is then left out of each text: see guard.go.
 func take(e activity.Event) (seen, error) {
-	s := seen{at: e.At.UTC(), source: e.Source, action: noKeyNames(activity.Clean(e.Action)), account: noKeyNames(activity.Clean(e.Account)), refused: e.Refused}
-	switch {
-	case s.at.IsZero():
-		return s, errors.New("it has no time")
-	case !known(s.source):
-		return s, fmt.Errorf("its source is not one of %s", strings.Join(activity.Sources, ", "))
-	case s.action == "":
-		return s, errors.New("it has no action")
+	if err := e.Check(); err != nil {
+		return seen{}, err
 	}
-	if addr, err := netip.ParseAddr(strings.TrimSpace(e.IP)); err == nil {
+	s := seen{at: e.At.UTC(), source: e.Source, action: operation(e.Action), account: identity(e.Account), refused: e.Refused}
+	if addr, err := netip.ParseAddr(e.IP); err == nil {
 		s.ip = addr.Unmap().WithZone("").String()
 	}
-	s.resource, s.leftOut = Where(activity.Clean(e.Resource))
+	s.resource, s.leftOut = place(e.Resource)
 	return s, nil
-}
-
-func known(source string) bool {
-	for _, s := range activity.Sources {
-		if s == source {
-			return true
-		}
-	}
-	return false
-}
-
-// naming are the words after which a resource gives the name of a secret
-// or a key: "secret prod/payments-db", ".../secrets/db-password",
-// "...:key/1234abcd", ".../accessKeys/...". A word that ends in one of
-// them counts too, so that "accessKeys" and "deploy-token" are caught;
-// that also takes "monkey" for a key, and the name after it is left out
-// without need. Parameters are here because that is where AWS keeps
-// secrets that are not in its secrets manager.
-var naming = []string{"secret", "key", "token", "password", "passwd", "passphrase", "credential", "parameter"}
-
-// keyName is the ID of an AWS access key or the SHA-256 of a token: the
-// names the record gives a key, in a text that is not a key_id.
-var keyName = regexp.MustCompile(`(?:AKIA|ASIA)[A-Z0-9]{12,}|sha256:[A-Za-z0-9+/=]{43,}`)
-
-// noKeyNames takes the name of a key out of a text that is kept whole.
-func noKeyNames(s string) string { return keyName.ReplaceAllString(s, "[removed]") }
-
-// Where returns what a resource says about the place of a thing, without
-// the name of a secret or a key: the text up to the first word that says
-// a secret or a key is named next. leftOut reports whether something was
-// left out. "acme/checkout-api, secret DEPLOY_WEBHOOK_URL" gives
-// "acme/checkout-api", and "secret prod/payments-db" gives "".
-func Where(resource string) (where string, leftOut bool) {
-	cut := len(resource)
-	if at := keyName.FindStringIndex(resource); at != nil {
-		cut = at[0]
-	}
-	// The parts of a resource are what stands between the signs that
-	// ARNs, paths and the record's own words are put together with.
-	start := 0
-	for i := 0; i <= len(resource) && start < cut; i++ {
-		if i < len(resource) && !strings.ContainsRune("/:, ", rune(resource[i])) {
-			continue
-		}
-		if names(resource[start:i]) {
-			cut = start
-		}
-		start = i + 1
-	}
-	if cut == len(resource) {
-		return resource, false
-	}
-	return strings.TrimRight(resource[:cut], "/:, "), true
-}
-
-// names reports whether a part of a resource says that the name of a
-// secret or a key follows.
-func names(part string) bool {
-	for _, word := range strings.FieldsFunc(strings.ToLower(part), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
-		for _, n := range naming {
-			if strings.HasSuffix(word, n) || strings.HasSuffix(word, n+"s") {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // who puts an account in the form it is compared in. GitHub logins and

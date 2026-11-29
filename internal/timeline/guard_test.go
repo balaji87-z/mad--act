@@ -1,0 +1,416 @@
+package timeline
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/balaji87-z/mad-act/internal/activity"
+	"github.com/balaji87-z/mad-act/internal/keyuse"
+)
+
+// Everything below that looks like a key, a token or a password is made
+// up. The ones with a telling shape are put together here, so that no
+// file holds the shape of one.
+var (
+	accessKey = "AKIA" + "IOSFODNN7EXAMPLE"
+	sessionID = "ASIA" + "Y34FZKBOKMUTVV7A"
+	hex32     = strings.Repeat("0f", 16)
+	hex40     = strings.Repeat("3a", 20)
+	hex64     = strings.Repeat("9c", 32)
+	googleKey = "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f"
+	keyUUID   = "0a1b2c3d-1111-4222-8333-444455556666"
+	pairs     = "1f:51:ae:28:bf:89:e9:d8:1f:25:5d:37:2d:7d:b8:ca"
+)
+
+// secrets are things a record never holds: each has the shape of a
+// secret or an access token.
+func secrets() map[string]string {
+	return map[string]string{
+		"a GitHub token":                "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4),
+		"an npm token":                  "np" + "m_" + strings.Repeat("aB3dE6gH9", 4),
+		"a signed token":                "ey" + "J" + strings.Repeat("hbGciOi", 3) + "." + strings.Repeat("zdWIiOi", 3) + ".PLANTEDsignature",
+		"a private key":                 "-----BEGIN " + "PRIVATE KEY-----MIIEvPLANTEDkey-----END PRIVATE KEY-----",
+		"a password in a web address":   "https://ci:PLANTED-password@example.com/hooks/deploy",
+		"a signed web address":          "https://acme-builds.s3.amazonaws.com/app.tgz?X-Amz-Signature=PLANTED" + strings.Repeat("a1", 20),
+		"a header":                      "Authorization: Bearer PLANTED-bearer-value",
+		"a value named as a secret":     "client_secret=PLANTED-value",
+		"the secret half of an AWS key": "k9Xq2Lm7Vb4Tz8Rw3Np6" + "Yh1Jc5Gd0Fs/Ae+U2oiB",
+		"a chat webhook":                "https://hooks.slack.com/services/T000/B000/PLANTEDhook",
+	}
+}
+
+// later is an action after the incident began, from an address the log
+// does not show before: it is in the timeline whatever its texts are.
+func later() activity.Event {
+	return activity.Event{At: after(10), Source: activity.AWS, Action: "sts:GetCallerIdentity", Account: user, IP: thief, Resource: "account 123456789012"}
+}
+
+// judge makes the timeline of what the build did before the incident
+// and one later event.
+func judge(e activity.Event) (Report, error) {
+	return Of([]activity.Event{made{at: -600, ip: runner}.event(), e}, keyuse.Options{Since: since, Until: until, Logs: whole()})
+}
+
+// An event that holds something shaped like a secret is not put in a
+// timeline, whichever of its fields holds it: also the three fields the
+// timeline goes by nothing of. No timeline is made, and the message does
+// not repeat what was refused.
+func TestAnEventThatHoldsASecretIsRefused(t *testing.T) {
+	fields := map[string]func(e *activity.Event, secret string){
+		"action":     func(e *activity.Event, secret string) { e.Action += " " + secret },
+		"account":    func(e *activity.Event, secret string) { e.Account += " " + secret },
+		"resource":   func(e *activity.Event, secret string) { e.Resource += " " + secret },
+		"id":         func(e *activity.Event, secret string) { e.ID = "entry " + secret },
+		"user_agent": func(e *activity.Event, secret string) { e.Agent = "curl/8.4.0 " + secret },
+		"key_id":     func(e *activity.Event, secret string) { e.KeyID = secret },
+	}
+	for what, secret := range secrets() {
+		for field, put := range fields {
+			e := later()
+			put(&e, secret)
+			report, err := judge(e)
+			if err == nil {
+				t.Errorf("%s in the %s of an event: a timeline was made", what, field)
+				continue
+			}
+			if !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) {
+				t.Errorf("%s in the %s of an event: %v", what, field, err)
+			}
+			said := err.Error() + fmt.Sprintf("%+v", report)
+			if strings.Contains(said, secret) || strings.Contains(said, secret[len(secret)-10:]) || strings.Contains(said, "PLANTED") {
+				t.Errorf("%s in the %s of an event: the answer repeats it: %s", what, field, said)
+			}
+			if !reflect.DeepEqual(report, Report{}) {
+				t.Errorf("%s in the %s of an event: something was made of the record: %+v", what, field, report)
+			}
+		}
+	}
+
+	// A key in the place of its name, a password with no shape at all:
+	// the record knows the name of a key by its form.
+	e := later()
+	e.KeyID = "PLANTED-hunter2"
+	if report, err := judge(e); err == nil || strings.Contains(err.Error(), "PLANTED") || !reflect.DeepEqual(report, Report{}) {
+		t.Errorf("a password as the key of an event gave %v and %+v", err, report)
+	}
+}
+
+// named are texts that a record keeps and a timeline must not hold all
+// of: each names a key or a secret, or holds what a word says is one.
+// planted is what must not be in the timeline.
+var named = []struct {
+	text    string
+	planted string
+}{
+	// The names keys go by.
+	{"user ci-deploy, AccessKey " + accessKey, accessKey},
+	{"session " + sessionID, sessionID},
+	{"token sha256:" + hex64, hex64},
+	{"dana SHA256:" + hex64, hex64},
+	{"dana MD5:" + pairs, pairs},
+	{"dana, fingerprint " + pairs, pairs},
+	{googleKey, "0a1b2c3d4e5f"},
+	{"arn:aws:kms:eu-west-1:123456789012:key/" + keyUUID, keyUUID},
+	{"keyId " + keyUUID, keyUUID},
+	// A digest with nothing that says what it is: the SHA-256 of a token,
+	// the ID of a Google key, the password of a trap key.
+	{"dana " + hex64, hex64},
+	{"dana " + hex40, hex40},
+	{"dana " + hex32, hex32},
+	// The names of secrets.
+	{"acme/checkout-api, secret PLANTED_WEBHOOK_URL", "PLANTED"},
+	{"arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/PLANTED-db-AbCdEf", "PLANTED"},
+	{"SecretId prod/PLANTED-db", "PLANTED"},
+	{"acme-vault, secretName PLANTED-db", "PLANTED"},
+	// What a word says is a secret, however the two are put together.
+	{"dana password: PLANTED-hunter2", "PLANTED"},
+	{"dana --password PLANTED-hunter2", "PLANTED"},
+	{"dana -pass PLANTED-hunter2", "PLANTED"},
+	{`{"user":"dana","password":"PLANTED-hunter2"}`, "PLANTED"},
+	{"dana (token) PLANTED-hunter2", "PLANTED"},
+	{"dana password|PLANTED-hunter2", "PLANTED"},
+	{"dana pwd PLANTED-hunter2", "PLANTED"},
+	{"dana pass=PLANTED-hunter2", "PLANTED"},
+	{"dana passphrase 'PLANTED correct horse'", "PLANTED"},
+	{"x-api-key PLANTED-hunter2", "PLANTED"},
+	{"AccountKey=PLANTED-hunter2", "PLANTED"},
+	{"DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=PLANTED-hunter2;EndpointSuffix=core.windows.net", "PLANTED"},
+	{"acme/checkout-api, deploy_key PLANTED-12", "PLANTED"},
+	{"acme, credentials PLANTED-hunter2", "PLANTED"},
+}
+
+// What a record keeps of the names of keys and secrets is not kept by
+// the timeline, in whichever of its three texts it stands. Each of these
+// events passes the record's check, so the timeline's own guard is what
+// is tried.
+func TestNoNameOfAKeyAndNoAnnouncedSecretIsKept(t *testing.T) {
+	fields := map[string]func(e *activity.Event, text string){
+		// Something after the name of the operation.
+		"action":   func(e *activity.Event, text string) { e.Action += " " + text },
+		"account":  func(e *activity.Event, text string) { e.Account = text },
+		"resource": func(e *activity.Event, text string) { e.Resource = text },
+	}
+	for _, c := range named {
+		for field, put := range fields {
+			e := later()
+			put(&e, c.text)
+			if err := e.Check(); err != nil {
+				t.Fatalf("%q as %s is refused by the record, and tries nothing here: %v", c.text, field, err)
+			}
+			report, err := judge(e)
+			if err != nil {
+				t.Errorf("%q as %s: %v", c.text, field, err)
+				continue
+			}
+			if len(report.Lines) != 1 {
+				t.Fatalf("%q as %s: %d lines", c.text, field, len(report.Lines))
+			}
+			out, err := json.Marshal(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(out, []byte(c.planted)) {
+				t.Errorf("%q as %s: the timeline holds %q: %+v", c.text, field, c.planted, report.Lines[0])
+			}
+		}
+	}
+}
+
+func TestWhatIsKeptOfAnAction(t *testing.T) {
+	// The name of an operation is kept as the source wrote it, with the
+	// words that say a secret or a key was handled.
+	for _, action := range []string{
+		"sts:GetCallerIdentity", "secretsmanager:GetSecretValue", "iam:CreateAccessKey", "iamcredentials:GenerateAccessToken",
+		"kms:Decrypt", "git.push", "org.add_member", "org.update_actions_secret", "personal_access_token.access_granted",
+		"google.iam.admin.v1.CreateServiceAccountKey", "storage.objects.create", "Microsoft.KeyVault/vaults/secrets/read",
+		"Microsoft.Storage/storageAccounts/listKeys/action", "MICROSOFT.STORAGE/STORAGEACCOUNTS/LISTKEYS/ACTION", activity.TrapKeyUsed,
+	} {
+		if got := operation(action); got != action {
+			t.Errorf("%q gives %q", action, got)
+		}
+	}
+	for action, want := range map[string]string{
+		"sts:GetCallerIdentity " + accessKey:      "sts:GetCallerIdentity [removed]",
+		"iam:CreateAccessKey/" + accessKey:        "iam:CreateAccessKey [removed]",
+		"login password hunter2":                  "login [removed]",
+		"login, password hunter2":                 "login [removed]",
+		"login?password=[removed]":                "login [removed]",
+		`{"action":"login","password":"hunter2"}`: "[removed]",
+		accessKey:                                   "[removed]",
+		"sha256:" + hex64:                           "[removed]",
+		"git.push " + hex40:                         "git.push [removed]",
+		"List Storage Account Keys":                 "List [removed]",
+		"sts:GetCallerIdentity [removed]":           "sts:GetCallerIdentity [removed]",
+		"[removed]":                                 "[removed]",
+		"sts:GetCallerIdentity (dana, from a tool)": "sts:GetCallerIdentity [removed]",
+	} {
+		if got := operation(action); got != want {
+			t.Errorf("%q gives %q, expected %q", action, got, want)
+		}
+	}
+}
+
+func TestWhatIsKeptOfAnAccount(t *testing.T) {
+	// Who acted is kept as the log names them, also where the name has
+	// a word such as "key" in it.
+	for _, account := range []string{
+		"", "acme-build-bot", "github-actions[bot]", "deploy_key", "dana-dev", "Root", user,
+		"arn:aws:iam::123456789012:user/key-rotator",
+		"arn:aws:iam::123456789012:role/SecretsReader",
+		"arn:aws:sts::123456789012:assumed-role/release-publisher/build-4411",
+		"arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_SecretsReader_0a1b2c3d/dana@example.com",
+		"deploy@acme-prod.iam.gserviceaccount.com",
+		"deploy-key@acme-prod.iam.gserviceaccount.com",
+		"serviceAccount:secret-reader@acme-prod.iam.gserviceaccount.com",
+		"AWS service secretsmanager.amazonaws.com",
+		"AWS service cloudtrail.amazonaws.com",
+		"3f2a1b0c-0000-4000-8000-0000000000aa",
+		"application 3f2a1b0c-0000-4000-8000-0000000000aa",
+	} {
+		if got := identity(account); got != account {
+			t.Errorf("%q gives %q", account, got)
+		}
+	}
+	for account, want := range map[string]string{
+		"dana " + accessKey:       "dana [removed]",
+		accessKey:                 "[removed]",
+		"dana sha256:" + hex64:    "dana [removed]",
+		"dana " + hex32 + " (ci)": "dana [removed] (ci)",
+		googleKey:                 "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com[removed]",
+		"dana password: hunter2":  "dana password:[removed]",
+		"dana, token ghs-12":      "dana, token [removed]",
+		"dana AccountKey=hunter2": "dana AccountKey=[removed]",
+		`{"password":"hunter2"}`:  `{"password [removed]`,
+		"arn:aws:sts::123456789012:assumed-role/secrets-reader/build-4411": "arn:aws:sts::123456789012:assumed-role/secrets-reader/[removed]",
+		"dana password:[removed]": "dana password:[removed]",
+	} {
+		if got := identity(account); got != want {
+			t.Errorf("%q gives %q, expected %q", account, got, want)
+		}
+	}
+}
+
+// A role whose name says "secrets" loses the name of its session, and is
+// still one account: what it does from the address it used before is as
+// before.
+func TestARoleNamedAfterSecretsIsStillOneAccount(t *testing.T) {
+	const reader = "arn:aws:sts::123456789012:assumed-role/secrets-reader/"
+	report, err := Of([]activity.Event{
+		made{at: -600, account: reader + "build-4411", ip: runner}.event(),
+		made{at: 10, account: reader + "build-4502", ip: runner}.event(),
+		made{at: 20, account: reader + "build-4503", ip: thief}.event(),
+	}, keyuse.Options{Since: since, Until: until, Logs: whole()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aws := source(t, report, activity.AWS)
+	if aws.AsBefore != 1 || len(report.Lines) != 1 {
+		t.Fatalf("got %+v and %+v", aws, report.Lines)
+	}
+	if line := report.Lines[0]; line.Account != reader+"[removed]" || !reflect.DeepEqual(line.Why, []Reason{NewAddress}) {
+		t.Errorf("got %+v", line)
+	}
+}
+
+func TestWhatIsKeptOfAResource(t *testing.T) {
+	for resource, want := range map[string]string{
+		`{"password":"hunter2"}`:                                     "",
+		"AccountKey=hunter2":                                         "",
+		"vault acme-vault; password=[removed]":                       "vault acme-vault",
+		"SecretId prod/payments-db":                                  "",
+		"acme-vault, secretName db":                                  "acme-vault",
+		"acme-vault (keyId " + keyUUID + ")":                         "acme-vault",
+		"acme, tokenValue x":                                         "acme",
+		"acme, pass hunter2":                                         "acme",
+		"user ci-deploy, fingerprint SHA256:" + hex64:                "user ci-deploy, fingerprint",
+		"user ci-deploy, " + pairs:                                   "user ci-deploy",
+		"user ci-deploy, ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 dana@host": "user ci-deploy",
+		"user " + sessionID:                                          "user",
+		"github-actions[bot], secret DEPLOY_WEBHOOK_URL":             "github-actions[bot]",
+	} {
+		got, leftOut := place(resource)
+		if got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+	// A long number in hexadecimal is removed where it stands, and the
+	// rest of the resource stays: it may be a commit.
+	for resource, want := range map[string]string{
+		"arn:aws:s3:::acme-builds/" + hex40 + "/app.tgz": "arn:aws:s3:::acme-builds/[removed]/app.tgz",
+		"acme/checkout-api, commit " + hex40:             "acme/checkout-api, commit [removed]",
+		hex32:                                            "[removed]",
+	} {
+		got, leftOut := place(resource)
+		if got != want || leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+	// Words that only begin like one of the naming words, or pass by.
+	for _, resource := range []string{"acme/bypass-proxy", "acme/compass", "acme/passport-service", "acme/tokenizer", "acme/keyring-tools", "acme/secretary-bot"} {
+		if got, leftOut := place(resource); got != resource || leftOut {
+			t.Errorf("%q gives %q (left out: %v)", resource, got, leftOut)
+		}
+	}
+}
+
+// Whatever a resource holds, what is kept of it is its beginning, and
+// holds neither a word that says a secret or a key is named next nor the
+// name of a key.
+func FuzzWhere(f *testing.F) {
+	for _, seed := range []string{
+		"acme/checkout-api, secret DEPLOY_WEBHOOK_URL", "secret prod/payments-db", "arn:aws:kms:eu-west-1:123456789012:key/0a1b",
+		"user ci-deploy, AccessKey AKIAIOSFODNN7EXAMPLE", "projects/acme-prod/secrets/stripe-live/versions/3", "acme/checkout-api", "", " , /:",
+		`{"password":"x"}`, "a=b;AccountKey=c", "x sha256:" + hex64, hex32 + "AKIAIOSFODNN7EXAMPLE", "MD5:" + pairs, googleKey,
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, resource string) {
+		where, leftOut := Where(resource)
+		if !strings.HasPrefix(resource, where) || leftOut == (where == resource) {
+			t.Fatalf("%q gives %q (left out: %v)", resource, where, leftOut)
+		}
+		if keyName.MatchString(where) {
+			t.Fatalf("%q keeps the name of a key: %q", resource, where)
+		}
+		if start, _ := announced(where); start >= 0 {
+			t.Fatalf("%q keeps %q", resource, where)
+		}
+		if again, _ := Where(where); again != where {
+			t.Fatalf("%q gives %q, and that gives %q", resource, where, again)
+		}
+	})
+}
+
+// Whatever a text holds, what the timeline keeps of it holds nothing in
+// the form of a key's name, and is kept as it is when it comes again.
+func FuzzKept(f *testing.F) {
+	for _, c := range named {
+		f.Add(c.text)
+	}
+	for _, seed := range []string{"", "sts:GetCallerIdentity", user, "github-actions[bot]", "[removed]", "key", "key ", " key x", hex32 + accessKey, "ssh-rsa AAAA", "a/keys/0a1b2c3d4e", "tokeY" + hex32} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		where, _ := place(text)
+		for what, kept := range map[string]string{"action": operation(text), "account": identity(text), "resource": where} {
+			if keyName.MatchString(kept) || digest.MatchString(kept) {
+				t.Fatalf("%q as %s keeps the name of a key: %q", text, what, kept)
+			}
+			var again string
+			switch what {
+			case "action":
+				again = operation(kept)
+			case "account":
+				again = identity(kept)
+			case "resource":
+				again, _ = place(kept)
+			}
+			if again != kept {
+				t.Fatalf("%q as %s gives %q, and that gives %q", text, what, kept, again)
+			}
+		}
+		if start, _ := announced(where); start >= 0 {
+			t.Fatalf("%q as resource keeps %q", text, where)
+		}
+		// Of an account, nothing follows the word that announces but the
+		// mark that something was removed.
+		account := identity(text)
+		if _, end := announced(account); end >= 0 {
+			if rest := strings.TrimLeft(account[end:], "/:= "); rest != "" && rest != removed && strings.ContainsAny(rest, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") {
+				t.Fatalf("%q as account keeps %q after the word", text, rest)
+			}
+		}
+		// An action is the name of an operation, with or without the mark.
+		if action := operation(text); action != removed && operationName.FindString(strings.TrimSuffix(action, " "+removed)) != strings.TrimSuffix(action, " "+removed) {
+			t.Fatalf("%q as action gives %q", text, action)
+		}
+	})
+}
+
+// A value that a naming word announces is not kept, whatever stands
+// before and after and whatever sign joins the two.
+func FuzzAnnounced(f *testing.F) {
+	signs := []string{" ", ": ", "=", `":"`, "|", ") ", "/", ",", ";", "\t", " = ", "' '"}
+	f.Add("dana", uint8(0), uint8(0), "")
+	f.Add("acme/checkout-api,", uint8(3), uint8(1), " and more")
+	f.Add("", uint8(9), uint8(6), "/versions/3")
+	f.Add(`{"user":"dana","`, uint8(3), uint8(3), `"}`)
+	f.Fuzz(func(t *testing.T, before string, word, sign uint8, behind string) {
+		const planted = "PLANTED"
+		if strings.Contains(before+behind, "PLANT") {
+			t.Skip()
+		}
+		words := append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...)
+		text := before + " " + words[int(word)%len(words)] + signs[int(sign)%len(signs)] + planted + behind
+		where, _ := place(text)
+		for what, kept := range map[string]string{"action": operation(text), "account": identity(text), "resource": where} {
+			if strings.Contains(kept, planted) {
+				t.Fatalf("%q as %s keeps %q", text, what, kept)
+			}
+		}
+	})
+}

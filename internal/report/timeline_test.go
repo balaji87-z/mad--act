@@ -93,7 +93,8 @@ func TestTheTimelineOfTheMadeUpRecord(t *testing.T) {
 		"From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on 2026-01-12 at 12:20:00 UTC.",
 		"A trap key was used 1 time.",
 		"1 action could not be compared, and is listed too",
-		"Which key an action was done with is not read",
+		"Which key an action was done with is not used and is not in it.",
+		"a record that holds something shaped like a secret gives no timeline.",
 		"10:30:55 trap the trap key of acme/checkout-api was used from 203.0.113.66",
 		"10:32:12 aws secretsmanager:GetSecretValue on a secret or key (name left out)",
 		"10:32:40 aws kms:Decrypt on a secret or key of arn:aws:kms:eu-west-1:123456789012 (name left out)",
@@ -256,4 +257,69 @@ func TestTheWordsOfASmallTimeline(t *testing.T) {
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
 		"AS BEFORE github Nothing was done there from the start of the incident to its end.",
 	)
+}
+
+// What a record keeps of the names of keys and secrets, and what a word
+// in one of its texts says is a secret, is neither printed nor written as
+// JSON. Everything here is made up; each event passes the record's check,
+// so it is the timeline that has to leave these out.
+func TestThePrintedTimelineHoldsNoKeyAndNoSecret(t *testing.T) {
+	const user = "arn:aws:iam::123456789012:user/ci-deploy"
+	accessKey := "AKIA" + "IOSFODNN7EXAMPLE"
+	digest := strings.Repeat("9c", 32)
+	trapPassword := strings.Repeat("0f", 16)
+	at := func(minutes int) time.Time { return timelineSince.Add(time.Duration(minutes) * time.Minute) }
+	events := []activity.Event{
+		{At: at(-600), Source: activity.AWS, Action: "sts:GetCallerIdentity", Account: user, IP: "198.51.100.7", Resource: "account 123456789012"},
+		{At: at(-500), Source: activity.GitHub, Action: "git.clone", Account: "acme-build-bot", IP: "198.51.100.7", Resource: "acme/checkout-api"},
+		{At: at(1), Source: activity.AWS, Action: "iam:CreateAccessKey " + accessKey, Account: user, IP: "203.0.113.66", Resource: "user ci-deploy, AccessKey " + accessKey},
+		{At: at(2), Source: activity.AWS, Action: "secretsmanager:GetSecretValue", Account: "dana password: PLANTED-hunter2", IP: "203.0.113.66", Resource: "SecretId prod/PLANTED-db"},
+		{At: at(3), Source: activity.AWS, Action: "sts:AssumeRole", Account: "arn:aws:sts::123456789012:assumed-role/secrets-reader/PLANTED-session", IP: "203.0.113.66", Resource: `{"role":"reader","password":"PLANTED-hunter2"}`},
+		{At: at(4), Source: activity.AWS, Action: "s3:GetObject", Account: "dana sha256:" + digest, IP: "203.0.113.66", Resource: "arn:aws:s3:::acme-builds/" + digest + "/app.tgz"},
+		{At: at(5), Source: activity.AWS, Action: "s3:GetObject", Account: "dana " + trapPassword, IP: "203.0.113.66", Resource: "vault acme-vault; AccountKey=PLANTED-hunter2"},
+		{At: at(6), Source: activity.GitHub, Action: "git.clone", Account: "acme-build-bot", IP: "203.0.113.66", Resource: "acme/checkout-api, deploy_key PLANTED-12",
+			KeyID: "sha256:" + digest, Agent: "PLANTED-program/1.0", ID: "PLANTED-entry"},
+	}
+	for i, e := range events {
+		if err := e.Check(); err != nil {
+			t.Fatalf("event %d is refused by the record, and tries nothing here: %v", i+1, err)
+		}
+	}
+	report := timelineOf(t, events, nil)
+	if len(report.Lines) != 6 {
+		t.Fatalf("%d lines", len(report.Lines))
+	}
+	var asJSON bytes.Buffer
+	if err := TimelineJSON(&asJSON, report); err != nil {
+		t.Fatal(err)
+	}
+	text := timelineText(report)
+	for _, out := range []string{text, asJSON.String()} {
+		for _, hidden := range []string{"PLANTED", accessKey, digest, trapPassword, "prod/", "hunter2"} {
+			if strings.Contains(out, hidden) {
+				t.Errorf("the timeline holds %q:\n%s", hidden, out)
+			}
+		}
+	}
+	lacking(t, text,
+		"iam:CreateAccessKey [removed] on a secret or key of user ci-deploy (name left out)",
+		"secretsmanager:GetSecretValue on a secret or key (name left out) by dana password:[removed]",
+		"by arn:aws:sts::123456789012:assumed-role/secrets-reader/[removed] from 203.0.113.66",
+		"s3:GetObject on arn:aws:s3:::acme-builds/[removed]/app.tgz by dana [removed]",
+		"s3:GetObject on a secret or key of vault acme-vault (name left out) by dana [removed]",
+		"git.clone on a secret or key of acme/checkout-api (name left out) by acme-build-bot",
+	)
+
+	// The same record with a token in it gives no timeline, and the
+	// message does not repeat the token.
+	token := "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4)
+	events[4].Resource = "acme/checkout-api " + token
+	opts := keyuse.Options{Since: timelineSince, Until: timelineUntil}
+	made, err := timeline.Of(events, opts)
+	if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "event 5") {
+		t.Fatalf("a record with a token in it gave %v", err)
+	}
+	if text := timelineText(made); strings.Contains(text, "203.0.113.66") || strings.Contains(text, token) {
+		t.Errorf("something of the record was printed:\n%s", text)
+	}
 }

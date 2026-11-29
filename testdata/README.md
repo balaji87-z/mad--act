@@ -196,4 +196,6 @@ The cases that the story does not hold (an address that was only ever refused be
 
 The record says which key each action was done with, by which program and under which entry name, and its resources name a secret, a key and the secret the trap key is stored as. None of that is in either expected file, and two tests fail if it gets there.
 
+What the timeline refuses and what it leaves out is tried in `internal/timeline/guard_test.go` and at the end of `internal/report/timeline_test.go`, with made-up tokens, keys and passwords that are put together in the tests, so that no file here holds the shape of one: an event with one of ten kinds of secret in any of its six texts gives no timeline and a message that does not repeat it, and thirty texts that a record would keep (the ID of an access key, the SHA-256 of a token, `password: ...`, `AccountKey=...`) come out of the timeline without the name or the value, as JSON and as printed.
+
 The cases that the story does not hold (an address or an account that was only ever refused before, the moment the incident began, the team's own addresses, a new account from a known address, actions without an address, a trap key used before the time given, partial logs and unread entries) are small records written out in `internal/timeline/timeline_test.go`.
