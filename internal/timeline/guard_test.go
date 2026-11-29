@@ -317,6 +317,187 @@ func TestWhatIsKeptOfAResource(t *testing.T) {
 	}
 }
 
+// fieldNames are names that programs give the field that holds a
+// credential: written in one word, with a capital where the next word
+// begins. No sign stands between the words to split the name at, so the
+// word that says a secret comes next has to be found at its end.
+var fieldNames = []string{"clientSecret", "secretAccessKey", "apiToken", "accessToken"}
+
+// spellings are the ways one such name is written: as it is, with a
+// capital first, all in capitals and all in small letters.
+func spellings(name string) []string {
+	return []string{name, strings.ToUpper(name[:1]) + name[1:], strings.ToUpper(name), strings.ToLower(name)}
+}
+
+// A field named in one word says that a secret comes next, however it is
+// spelt, in the plural and with the endings and numbers that logs add,
+// and the part that says so is the name and nothing more.
+func TestAFieldNamedInOneWordAnnouncesWhatFollows(t *testing.T) {
+	for _, name := range fieldNames {
+		for _, spelt := range spellings(name) {
+			for _, ending := range []string{"", "s", "Value", "Id", "2"} {
+				field := spelt + ending
+				if !names(field) {
+					t.Errorf("%q is not taken for the name of a secret", field)
+				}
+				const before = "dana, "
+				if start, end := announced(before + field + ": made-up"); start != len(before) || end != len(before)+len(field) {
+					t.Errorf("%q is found from %d to %d", field, start, end)
+				}
+			}
+		}
+	}
+}
+
+// What follows a field named in one word is kept in none of the three
+// texts, whatever joins the two and whatever stands before the name. In
+// an action it stands after the name of the operation.
+func TestTheValueOfAFieldNamedInOneWordIsNotKept(t *testing.T) {
+	const planted = "PLANTED-value"
+	signs := []string{" ", ": ", ":", "=", " = ", `":"`, `": "`, "|", ") ", "/", ",", ";", "\t", "' '", ">", "%3D"}
+	befores := []string{"", "dana ", "dana, ", `{"user":"dana","`, "login?", "scope=read&", "<"}
+	for _, name := range fieldNames {
+		for _, spelt := range spellings(name) {
+			for _, sign := range signs {
+				for _, before := range befores {
+					text := before + spelt + sign + planted
+					where, leftOut := place(text)
+					if !leftOut {
+						t.Errorf("%q as resource: nothing is said to be left out", text)
+					}
+					for what, kept := range map[string]string{"action": operation("sts:GetCallerIdentity " + text), "account": identity(text), "resource": where} {
+						if strings.Contains(kept, "PLANTED") {
+							t.Errorf("%q as %s keeps %q", text, what, kept)
+						}
+					}
+				}
+			}
+		}
+	}
+
+	// What is kept instead: the operation, who acted with the name of the
+	// field, and the place up to the name of the field.
+	for action, want := range map[string]string{
+		"login clientSecret " + planted:                             "login [removed]",
+		"sts:AssumeRole, secretAccessKey: " + planted:               "sts:AssumeRole [removed]",
+		`token.create {"apiToken":"` + planted + `"}`:               "token.create [removed]",
+		"iamcredentials:GenerateAccessToken accessToken " + planted: "iamcredentials:GenerateAccessToken [removed]",
+	} {
+		if got := operation(action); got != want {
+			t.Errorf("%q gives %q, expected %q", action, got, want)
+		}
+	}
+	for account, want := range map[string]string{
+		"dana clientSecret: " + planted:                "dana clientSecret:[removed]",
+		"dana, secretAccessKey " + planted:             "dana, secretAccessKey [removed]",
+		`{"user":"dana","apiToken":"` + planted + `"}`: `{"user":"dana","apiToken [removed]`,
+		"dana accessToken=" + planted + " (ci)":        "dana accessToken=[removed]",
+	} {
+		if got := identity(account); got != want {
+			t.Errorf("%q gives %q, expected %q", account, got, want)
+		}
+	}
+	for resource, want := range map[string]string{
+		"acme/checkout-api, clientSecret " + planted:      "acme/checkout-api",
+		"acme-vault (secretAccessKey " + planted + ")":    "acme-vault",
+		`{"apiToken":"` + planted + `"}`:                  "",
+		"acme/checkout-api?accessToken=" + planted + "&x": "acme/checkout-api",
+	} {
+		if got, leftOut := place(resource); got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+
+	// The names of operations that are written the same way are names,
+	// and stay whole.
+	for _, action := range []string{"oauth2.accessToken", "sts:GetSessionToken", "iam:UpdateAccessKey", "apps.rotateClientSecret"} {
+		if got := operation(action); got != action {
+			t.Errorf("%q gives %q", action, got)
+		}
+	}
+}
+
+// An event whose text holds a field named in one word is judged like any
+// other: it is in the timeline for the address it came from and for
+// nothing else, the source is suspicious, and the check of the exposed
+// key finds the same use. Only what followed the name of the field is
+// gone. Written as name=value, the record itself refuses it, and so does
+// the timeline.
+func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
+	const planted = "PLANTED-value"
+	fields := map[string]func(e *activity.Event, text string){
+		"action":   func(e *activity.Event, text string) { e.Action += " " + text },
+		"account":  func(e *activity.Event, text string) { e.Account += " " + text },
+		"resource": func(e *activity.Event, text string) { e.Resource += ", " + text },
+	}
+	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+	key := keyuse.Key{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: accessKey}
+	for _, name := range fieldNames {
+		for field, put := range fields {
+			// The build wrote the same field before the incident, with
+			// another value: without the values the two texts are one.
+			before, e := made{at: -600, ip: runner}.event(), later()
+			before.KeyID, e.KeyID = accessKey, accessKey
+			put(&before, name+": PLANTED-earlier")
+			put(&e, name+": "+planted)
+			for _, event := range []activity.Event{before, e} {
+				if err := event.Check(); err != nil {
+					t.Fatalf("%s in the %s is refused by the record, and tries nothing here: %v", name, field, err)
+				}
+			}
+			events := []activity.Event{before, e}
+			given := append([]activity.Event(nil), events...)
+
+			report, err := Of(events, opts)
+			if err != nil {
+				t.Errorf("%s in the %s: %v", name, field, err)
+				continue
+			}
+			if len(report.Lines) != 1 {
+				t.Fatalf("%s in the %s: %d lines", name, field, len(report.Lines))
+			}
+			line := report.Lines[0]
+			if line.IP != thief || !reflect.DeepEqual(line.Why, []Reason{NewAddress}) || !line.At.Equal(e.At) {
+				t.Errorf("%s in the %s: the line is %+v", name, field, line)
+			}
+			if aws := source(t, report, activity.AWS); report.State != Suspicious || aws.State != Suspicious || aws.Suspicious != 1 {
+				t.Errorf("%s in the %s: the report is %s and the source %+v", name, field, report.State, aws)
+			}
+			out, err := json.Marshal(report)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(out, []byte("PLANTED")) || bytes.Contains(out, []byte(accessKey)) {
+				t.Errorf("%s in the %s: the timeline holds what followed it, or the key: %+v", name, field, line)
+			}
+
+			// The record is as it was, and the check of the key reads it
+			// as before: used from an address it was never used from.
+			if !reflect.DeepEqual(events, given) {
+				t.Errorf("%s in the %s: the timeline changed the record", name, field)
+			}
+			uses, err := keyuse.Check(events, []keyuse.Key{key}, opts)
+			if err != nil {
+				t.Fatalf("%s in the %s: %v", name, field, err)
+			}
+			if f := uses.Findings[0]; f.State != keyuse.Unfamiliar || f.Uses != 1 || len(f.Unfamiliar) != 1 {
+				t.Errorf("%s in the %s: the check of the key gives %s, %d uses, %d places", name, field, f.State, f.Uses, len(f.Unfamiliar))
+			}
+
+			refused := later()
+			put(&refused, name+"="+planted)
+			none, err := judge(refused)
+			if err == nil || !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) {
+				t.Errorf("%s=value in the %s gave %v", name, field, err)
+				continue
+			}
+			if strings.Contains(err.Error(), "PLANTED") || !reflect.DeepEqual(none, Report{}) {
+				t.Errorf("%s=value in the %s: the answer repeats it, or something was made of the record: %v, %+v", name, field, err, none)
+			}
+		}
+	}
+}
+
 // Whatever a resource holds, what is kept of it is its beginning, and
 // holds neither a word that says a secret or a key is named next nor the
 // name of a key.
@@ -399,12 +580,16 @@ func FuzzAnnounced(f *testing.F) {
 	f.Add("acme/checkout-api,", uint8(3), uint8(1), " and more")
 	f.Add("", uint8(9), uint8(6), "/versions/3")
 	f.Add(`{"user":"dana","`, uint8(3), uint8(3), `"}`)
+	for i := range fieldNames {
+		f.Add("dana,", uint8(16+i), uint8(1), "")
+		f.Add(`{"`, uint8(16+i), uint8(3), `"}`)
+	}
 	f.Fuzz(func(t *testing.T, before string, word, sign uint8, behind string) {
 		const planted = "PLANTED"
 		if strings.Contains(before+behind, "PLANT") {
 			t.Skip()
 		}
-		words := append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...)
+		words := append(append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...), fieldNames...)
 		text := before + " " + words[int(word)%len(words)] + signs[int(sign)%len(signs)] + planted + behind
 		where, _ := place(text)
 		for what, kept := range map[string]string{"action": operation(text), "account": identity(text), "resource": where} {
