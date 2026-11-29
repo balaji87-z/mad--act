@@ -642,7 +642,7 @@ func (c *checker) outOfStep() {
 		if len(drifts) == 0 || c.testFile(mf.Path) {
 			continue
 		}
-		command := c.looseInstall(lf)
+		command := c.looseInstall(lf, mf.Path)
 		if command == "" {
 			continue
 		}
@@ -712,14 +712,16 @@ func holds(lockfilePath string, d project.Drift) string {
 	return fmt.Sprintf("%s holds %s", lockfilePath, strings.Join(d.Locked, " and "))
 }
 
-// looseInstall returns a build command that installs from the lockfile's
-// folder and does not keep to the lockfile when package.json has moved on
-// from it, or "" when no workflow has one.
-func (c *checker) looseInstall(lockfilePath string) string {
+// looseInstall returns a build command that installs the packages of a
+// package.json from its lockfile and does not keep to the lockfile when
+// the two disagree, or "" when no workflow has one. A command run in
+// another folder that happens to use the same lockfile is not one: it
+// installs what that folder asks for.
+func (c *checker) looseInstall(lockfilePath, manifestPath string) string {
 	for _, wf := range c.p.Workflows {
 		for _, job := range wf.Jobs {
 			for _, in := range job.Installs {
-				if in.Loose && !in.Outside && follows(c.p, in, lockfilePath) != no {
+				if in.Loose && !in.Outside && follows(c.p, in, lockfilePath) != no && follows(c.p, in, manifestPath) != no {
 					return in.Command
 				}
 			}
@@ -828,9 +830,23 @@ func (c *checker) buildSteps() {
 // unreadableFiles stops a project from being called clear when one of its
 // files could not be read.
 func (c *checker) unreadableFiles() {
+	var broken []string
 	for _, problem := range c.p.Problems {
+		// Test files are often broken on purpose.
+		if c.testFile(problem.Path) {
+			broken = append(broken, problem.Path)
+			continue
+		}
 		c.add(Finding{Verdict: Unknown, File: problem.Path,
 			Text: fmt.Sprintf("%s could not be read: %v", problem.Path, problem.Err)})
+	}
+	switch n := len(broken); {
+	case n == 1:
+		c.note("%s is in a folder of test files and could not be read; no build installs from it, so it is not counted", broken[0])
+	case n > 1:
+		sort.Strings(broken)
+		c.note("%d files in folders of test files could not be read; no build installs from them, so they are not counted: %s",
+			n, quoteList(broken, 3))
 	}
 }
 

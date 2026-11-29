@@ -482,6 +482,7 @@ func TestLockfilesKeptAsTestFilesAreSetAside(t *testing.T) {
 	write(t, root, "tests/fixtures/infected/package-lock.json", bad)
 	write(t, root, "test-cases/no-lockfile/package.json", `{"name": "y", "dependencies": {"fast-cache": "6.0.0"}}`)
 	write(t, root, "testdata/clean/package.json", `{"name": "z", "dependencies": {"left-pad": "^1.0.0"}}`)
+	write(t, root, "tests/fixtures/cut-off/package.json", `{"name": "w", "dependencies": {`)
 	write(t, root, ".github/workflows/ci.yml", "jobs:\n  test:\n    steps:\n      - run: npm ci\n")
 	p, err := project.Load(root)
 	if err != nil {
@@ -492,6 +493,9 @@ func TestLockfilesKeptAsTestFilesAreSetAside(t *testing.T) {
 		t.Errorf("verdict %s, findings %+v", r.Verdict, r.Findings)
 	}
 	if !hasNote(r, `2 files in folders of test files name or ask for a poisoned version; no build installs from them, so they are not counted: "test-cases/no-lockfile/package.json", "tests/fixtures/infected/package-lock.json"`) {
+		t.Errorf("notes = %q", r.Notes)
+	}
+	if !hasNote(r, "tests/fixtures/cut-off/package.json is in a folder of test files and could not be read; no build installs from it, so it is not counted") {
 		t.Errorf("notes = %q", r.Notes)
 	}
 

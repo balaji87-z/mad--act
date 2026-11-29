@@ -685,6 +685,12 @@ func TestPackageJSONOutOfStepWithItsLockfile(t *testing.T) {
 		t.Errorf("a package that may bring it in: verdict %s, findings %+v", r.Verdict, r.Findings)
 	}
 
+	// A command that installs another folder says nothing about this one,
+	// though the folder has no lockfile of its own and so uses the same.
+	if r := Project(inc, drifted(t, indirect, "npm install --prefix ./tools"), nil); r.Verdict != Clear {
+		t.Errorf("an install in another folder: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+
 	// With the registry, what the newer version brings in is worked out.
 	p := drifted(t, indirect, "npm install")
 	brings := Options{Trees: fakeTrees{edges: []tree.Edge{{Name: "fast-cache", Rule: "^6.0.0", Via: []string{"web-kit 3.0.0"}}}}}
@@ -743,5 +749,23 @@ func TestFirstAndLastBuildAreInTheOrderOfTheirTimes(t *testing.T) {
 	r := ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{waited, prompt}})
 	if !hasFinding(r, Confirmed, "The first was build 9 of ci.yml on 2026-01-12 at 10:05 UTC, the last build 8 of ci.yml on 2026-01-12 at 10:20 UTC") {
 		t.Errorf("findings = %+v", r.Findings)
+	}
+}
+
+// A build whose jobs could not be checked is counted once, however many
+// jobs it has.
+func TestBuildThatCouldNotBeCheckedIsCountedOnce(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	root := t.TempDir()
+	write(t, root, "package.json", `{"name": "shop"}`)
+	write(t, root, ".github/workflows/ci.yml", "jobs:\n  release:\n    uses: ./.github/workflows/release.yml\n")
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := build(p, "ci.yml", duringFastCache, job("release / linux"), job("release / macos"), job("release / windows"))
+	r := ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{run}})
+	if !hasNote(r, "some builds could not be checked: 1 handed over to a workflow kept in another file") {
+		t.Errorf("notes = %q", r.Notes)
 	}
 }

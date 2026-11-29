@@ -267,6 +267,9 @@ func (c *checker) records(rec *Records) {
 			at[run.Files] = sub
 		}
 
+		// A reason is counted once for a build, however many of its jobs
+		// it holds for.
+		why := map[string]bool{}
 		named := make([]bool, len(run.Jobs))
 		for w := range wf.Jobs {
 			wj := &wf.Jobs[w]
@@ -280,7 +283,7 @@ func (c *checker) records(rec *Records) {
 					continue
 				}
 				if wj.Reusable != "" {
-					blind["handed over to a workflow kept in another file, which the tool does not follow"]++
+					why["handed over to a workflow kept in another file, which the tool does not follow"] = true
 					continue
 				}
 				if use := c.expose(sub, run, job, wf.Path, wj); use != "" {
@@ -290,8 +293,11 @@ func (c *checker) records(rec *Records) {
 		}
 		for j := range run.Jobs {
 			if !named[j] && run.Jobs[j].ran() {
-				blind["had a job that the workflow file at its commit does not name"]++
+				why["had a job that the workflow file at its commit does not name"] = true
 			}
+		}
+		for reason := range why {
+			blind[reason]++
 		}
 		c.traces(run, wf)
 	}
