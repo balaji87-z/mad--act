@@ -67,6 +67,9 @@ type fakeRepo struct {
 	// broken makes the address GitHub gives for the repository useless.
 	broken bool
 	issues []fakeIssue
+	// elsewhere are the reports of other systems on a commit, by the name
+	// the test gives the commit: "context=state=time".
+	elsewhere map[string][]string
 }
 
 type fakeRun struct {
@@ -477,6 +480,20 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 			}
 		}
 		http.Error(w, `{"message":"Gone"}`, http.StatusGone)
+	case strings.HasPrefix(rest, "commits/") && strings.HasSuffix(rest, "/check-runs"):
+		send(map[string]any{"total_count": 0, "check_runs": []any{}})
+	case strings.HasPrefix(rest, "commits/") && strings.HasSuffix(rest, "/status"):
+		statuses := []map[string]any{}
+		for name, reports := range r.elsewhere {
+			if r.commits[name] != parts[4] {
+				continue
+			}
+			for _, report := range reports {
+				fields := strings.SplitN(report, "=", 3)
+				statuses = append(statuses, map[string]any{"context": fields[0], "state": fields[1], "created_at": fields[2]})
+			}
+		}
+		send(map[string]any{"state": "success", "statuses": statuses})
 	case rest == "actions/secrets":
 		secrets(r.secrets)
 	case rest == "actions/organization-secrets":
@@ -802,6 +819,28 @@ func TestScanAsksForLaterBuildsByCommit(t *testing.T) {
 	}
 	if byCommit == 0 {
 		t.Error("the builds of the commit that names the poisoned version were not asked for")
+	}
+}
+
+// A project can build somewhere other than GitHub Actions, where the tool
+// cannot look. GitHub is still told that such a build ran, and on which
+// commit.
+func TestScanSaysWhenAnotherSystemBuiltThePoisonedCommit(t *testing.T) {
+	g := newFakeGitHub(t)
+	r := g.repo("checkout-api")
+	r.elsewhere = map[string][]string{
+		"project": {"ci/circleci: build=success=2026-01-12T09:53:00Z"},
+		"fixed":   {"ci/circleci: build=success=2026-01-12T15:02:00Z"},
+	}
+	_, got := g.verdicts(t, 1, "acme/checkout-api")
+	notes := strings.Join(got.result(t, "2026-fast-cache", "checkout-api").Notes, "\n")
+	want := `systems other than GitHub Actions reported on the commits whose lockfile names the poisoned version, and if one of them is a build, the tool cannot read what it installed: "ci/circleci: build" (success) on commit ` +
+		r.commits["project"][:7] + ` on 2026-01-12 at 09:53 UTC`
+	if !strings.Contains(notes, want) {
+		t.Errorf("notes = %s\nwant %s", notes, want)
+	}
+	if strings.Contains(notes, "15:02") {
+		t.Errorf("the commit that went back to a clean version was asked about: %s", notes)
 	}
 }
 

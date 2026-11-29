@@ -56,6 +56,10 @@ const (
 	// commitsAsked is the most commits whose builds are asked for one by
 	// one. Past that, reading every build of the period is cheaper.
 	commitsAsked = 200
+
+	// commitsChecked is the most commits for which the scan asks what
+	// other systems reported on them, at two requests each.
+	commitsChecked = 25
 )
 
 type Options struct {
@@ -325,8 +329,12 @@ type repoScan struct {
 
 	runs   map[[2]int64][]github.Run
 	before map[int64]int
-	// ofCommit are the builds of single commits.
+	// ofCommit are the builds of single commits, and holding the commits
+	// whose lockfile names a poisoned version of an incident, where they
+	// are few enough to ask about one by one.
 	ofCommit map[string][]github.Run
+	holding  map[string][]string
+	checks   map[string][]github.Check
 	// noneBefore is a moment before which GitHub holds no build of the
 	// repository.
 	noneBefore time.Time
@@ -355,6 +363,8 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	r.runs = map[[2]int64][]github.Run{}
 	r.before = map[int64]int{}
 	r.ofCommit = map[string][]github.Run{}
+	r.holding = map[string][]string{}
+	r.checks = map[string][]github.Check{}
 	r.jobs = map[int64][]github.Job{}
 	r.logs = map[int64]*check.Log{}
 	r.builds = map[int64]bool{}
@@ -526,6 +536,10 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 		return r.unreadable(err)
 	}
 
+	if rec.Elsewhere, err = r.elsewhere(ctx, r.holding[inc.ID]); err != nil {
+		return r.unreadable(err)
+	}
+
 	var wanted []logOf
 	for _, run := range runs {
 		files := r.at(ctx, run.Commit)
@@ -648,6 +662,7 @@ func (r *repoScan) runsAfter(ctx context.Context, inc *incident.Incident, past [
 	if !ok {
 		return r.runsBetween(ctx, after.Add(time.Second), to)
 	}
+	r.holding[inc.ID] = commits
 	var runs []github.Run
 	seen := map[int64]bool{}
 	for _, commit := range commits {
@@ -664,6 +679,36 @@ func (r *repoScan) runsAfter(ctx context.Context, inc *incident.Incident, past [
 	}
 	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
 	return runs, nil
+}
+
+// elsewhere asks what systems other than GitHub Actions reported on the
+// commits whose lockfile names a poisoned version. A project often builds
+// somewhere else as well, or only there, and GitHub is told how it went.
+// A token that may not read this is not a reason to stop.
+func (r *repoScan) elsewhere(ctx context.Context, commits []string) ([]check.Elsewhere, error) {
+	if len(commits) > commitsChecked {
+		return nil, nil
+	}
+	var found []check.Elsewhere
+	for _, commit := range commits {
+		checks, ok := r.checks[commit]
+		if !ok {
+			var err error
+			checks, err = r.opts.Client.ChecksOf(ctx, r.repo.FullName, commit)
+			if github.Denied(err) || github.NotFound(err) {
+				return nil, nil
+			}
+			if err != nil {
+				return nil, err
+			}
+			r.checks[commit] = checks
+		}
+		for _, c := range checks {
+			found = append(found, check.Elsewhere{Commit: commit, Name: c.Name, System: c.System, State: c.State, At: c.At})
+		}
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].At.Before(found[j].At) })
+	return found, nil
 }
 
 func (r *repoScan) runsOf(ctx context.Context, commit string) ([]github.Run, error) {

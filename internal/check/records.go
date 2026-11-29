@@ -25,6 +25,20 @@ type Records struct {
 	// Kept counts the builds among them that GitHub no longer holds and
 	// that come from the record the tool kept itself.
 	Kept int
+	// Elsewhere is what systems other than GitHub Actions reported on the
+	// commits whose lockfile names a poisoned version: a build on another
+	// build system, most often. The tool cannot read what they installed.
+	Elsewhere []Elsewhere
+}
+
+// Elsewhere is one report by a system other than GitHub Actions.
+type Elsewhere struct {
+	Commit string
+	// Name is the name the system gave its report, such as "ci/circleci:
+	// build", and System the system, where GitHub records it.
+	Name, System string
+	State        string
+	At           time.Time
 }
 
 // Run is one build.
@@ -300,6 +314,9 @@ func (c *checker) records(rec *Records) {
 		c.note("some builds could not be checked: %s", strings.Join(reasons, "; "))
 	}
 
+	if len(rec.Elsewhere) > 0 {
+		c.note("%s", elsewhere(rec.Elsewhere))
+	}
 	if rec.Kept > 0 {
 		c.note("%s read here %s no longer on GitHub; %s from the record this tool kept at the time, which holds how each step ended and not the whole log",
 			plural(rec.Kept, "build", "builds"), isAre(rec.Kept), itThey(rec.Kept))
@@ -839,4 +856,34 @@ func itThey(n int) string {
 		return "it comes"
 	}
 	return "they come"
+}
+
+// elsewhere says which other systems reported on the commits whose lockfile
+// names the poisoned version.
+func elsewhere(reports []Elsewhere) string {
+	const shown = 4
+	var items []string
+	for i, r := range reports {
+		if i == shown {
+			break
+		}
+		item := fmt.Sprintf("%q", r.Name)
+		if r.System != "" && !strings.Contains(strings.ToLower(r.Name), strings.ToLower(r.System)) {
+			item += " of " + r.System
+		}
+		if r.State != "" {
+			item += " (" + r.State + ")"
+		}
+		item += " on commit " + short(r.Commit)
+		if !r.At.IsZero() {
+			item += " on " + r.At.UTC().Format("2006-01-02 at 15:04 UTC")
+		}
+		items = append(items, item)
+	}
+	text := "systems other than GitHub Actions reported on the commits whose lockfile names the poisoned version, and if one of them is a build, the tool cannot read what it installed: " +
+		strings.Join(items, "; ")
+	if extra := len(reports) - shown; extra > 0 {
+		text += fmt.Sprintf("; and %d more", extra)
+	}
+	return text
 }

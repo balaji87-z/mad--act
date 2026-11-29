@@ -1,6 +1,6 @@
 Scanned 14 projects of acme on GitHub against 2 known incidents (files on every branch and pull
   request, git history, and build records).
-  Read 8 builds and searched 12 build logs, in 77 requests to GitHub.
+  Read 8 builds and searched 12 build logs, in 85 requests to GitHub.
   Left out: 1 copy of other people's projects (--forks includes them), 1 project with no
     commits.
 

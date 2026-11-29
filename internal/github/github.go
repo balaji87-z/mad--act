@@ -416,6 +416,75 @@ func (c *Client) runs(ctx context.Context, repo string, from, to time.Time) ([]R
 	return runs, nil
 }
 
+// Check is what a system other than GitHub Actions reported on a commit: a
+// build on another build system, a deployment, a scanner.
+type Check struct {
+	// Name is the name the system gave its report, such as "ci/circleci:
+	// build", and System the system, where GitHub records it.
+	Name, System string
+	// State is how it ended: "success", "failure" and so on.
+	State string
+	At    time.Time
+}
+
+// ownSystems report on a commit without being a build elsewhere: GitHub
+// Actions, whose builds the scan reads itself, and GitHub's own helpers.
+var ownSystems = map[string]bool{
+	"github-actions": true, "github-advanced-security": true, "github-code-scanning": true,
+	"dependabot": true, "github-pages": true, "copilot-pull-request-reviewer": true,
+}
+
+// ChecksOf lists what systems other than GitHub Actions reported on a
+// commit.
+func (c *Client) ChecksOf(ctx context.Context, repo, commit string) ([]Check, error) {
+	what := fmt.Sprintf("reading what was reported on commit %s of %s", commit, repo)
+	var checks []Check
+	address := fmt.Sprintf("/repos/%s/commits/%s/check-runs?per_page=100", repo, commit)
+	for address != "" {
+		var list struct {
+			Runs []struct {
+				Name       string     `json:"name"`
+				Conclusion string     `json:"conclusion"`
+				Started    *time.Time `json:"started_at"`
+				App        struct {
+					Slug string `json:"slug"`
+					Name string `json:"name"`
+				} `json:"app"`
+			} `json:"check_runs"`
+		}
+		next, err := c.page(ctx, what, address, &list)
+		if err != nil {
+			return nil, err
+		}
+		for _, run := range list.Runs {
+			if ownSystems[run.App.Slug] {
+				continue
+			}
+			check := Check{Name: run.Name, System: run.App.Name, State: run.Conclusion}
+			if run.Started != nil {
+				check.At = *run.Started
+			}
+			checks = append(checks, check)
+		}
+		address = next
+	}
+	var combined struct {
+		Statuses []struct {
+			Context string    `json:"context"`
+			State   string    `json:"state"`
+			Created time.Time `json:"created_at"`
+		} `json:"statuses"`
+	}
+	if _, err := c.page(ctx, what, fmt.Sprintf("/repos/%s/commits/%s/status?per_page=100", repo, commit), &combined); err != nil {
+		return nil, err
+	}
+	for _, status := range combined.Statuses {
+		checks = append(checks, Check{Name: status.Context, State: status.State, At: status.Created})
+	}
+	sort.SliceStable(checks, func(i, j int) bool { return checks[i].At.Before(checks[j].At) })
+	return checks, nil
+}
+
 // RunsOf lists the builds of one commit of a repository.
 func (c *Client) RunsOf(ctx context.Context, repo, commit string) ([]Run, error) {
 	query := url.Values{"per_page": {"100"}, "head_sha": {commit}}
