@@ -83,6 +83,10 @@ With a version, as in `mad-act drill fast-cache@6.0.0`, only that version counts
 | 4 | some-linter | only fetched by the `npx` command of tools-image, whose job holds one |
 | not ranked | markdown-thing | asked for by docs-site, which has no workflow |
 
+## Trap
+
+The tests of `mad-act trap` use the same stand-in for GitHub, and a listener of their own in place of one on a server. A test does what the plan asks of a person: it adds the secret to the stand-in's list for a project, and commits the two lines to the top of the project's workflow files. Then it sends a request with the key, as whoever stole it would, and reads what `trap check` says. No key of a test is a real credential of anything: each is 16 random bytes in an address on this computer. The stand-in fails any test in which `trap new` or `trap check` sends a request that is not a read, and the tests search every plan and every check for the keys they made.
+
 ## Feed
 
 `feed/osv/` holds made-up OSV records and `feed/registry/` the made-up

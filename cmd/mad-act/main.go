@@ -78,6 +78,11 @@ Usage:
                                          the same drill for every package
                                          the projects use, and the packages
                                          in order of what each would expose
+  mad-act trap new|value|check|listen [options]
+                                         trap keys: put a made-up key in the
+                                         builds of each project, and tell
+                                         when one was used (see "mad-act
+                                         trap --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -159,6 +164,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runServe(args[1:], stdout, stderr)
 	case "drill":
 		return runDrill(args[1:], stdout, stderr)
+	case "trap":
+		return runTrap(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "new":

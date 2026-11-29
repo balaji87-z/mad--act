@@ -4,7 +4,7 @@ A free, open-source tool that tells a software team whether a poisoned open-sour
 
 **Check a public project now:** the public checker is online at https://mad-act-checker.onrender.com/. Enter a project on GitHub as `owner/project` and read whether a known attack reached it. Nothing to install, no sign-up.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. Before any attack, a [fire drill](#fire-drill-what-if-a-package-were-poisoned-today) pretends a package of your choosing is poisoned today and shows which projects, builds and secrets would be exposed, and it can [rank every package](#which-package-would-expose-the-most) the organisation uses by what it would expose. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The same check is online as [the public checker](https://mad-act-checker.onrender.com/), a web page where anyone names a public project and reads whether a known attack reached it. The page can also run on your own computer, and the repository holds what it takes to [host it](#hosting-the-checker). The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in release 0.2.0. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. Before any attack, a [fire drill](#fire-drill-what-if-a-package-were-poisoned-today) pretends a package of your choosing is poisoned today and shows which projects, builds and secrets would be exposed, and it can [rank every package](#which-package-would-expose-the-most) the organisation uses by what it would expose. [Trap keys](#trap-keys-notice-a-theft-nobody-has-reported) put a made-up key in the builds of each project and tell when somebody used it, which catches a theft that nobody has reported. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The same check is online as [the public checker](https://mad-act-checker.onrender.com/), a web page where anyone names a public project and reads whether a known attack reached it. The page can also run on your own computer, and the repository holds what it takes to [host it](#hosting-the-checker). The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in release 0.2.0. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -31,7 +31,9 @@ After a scan it can write the follow-up: a task with a checklist for every proje
 
 Before an attack it can run a fire drill: `mad-act drill` pretends a package of your choosing is poisoned today, and shows which projects would install it, in which build jobs, how often those jobs really ran in the last two weeks, and which secrets they hold. `mad-act drill --rank` does that for every package the organisation uses, and puts the packages in order: the ones whose build jobs hold the most powerful secrets first.
 
-It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act drill`, `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [drill](#fire-drill-what-if-a-package-were-poisoned-today), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)). With `--folder`, `mad-act drill` reads folders on disk and uses no network either.
+For the attack nobody has reported yet there are [trap keys](#trap-keys-notice-a-theft-nobody-has-reported): `mad-act trap` puts a made-up key in the builds of each project, beside the real secrets, and tells when somebody used it.
+
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act drill`, `mad-act trap`, `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [drill](#fire-drill-what-if-a-package-were-poisoned-today), [trap](#trap-keys-notice-a-theft-nobody-has-reported), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)). With `--folder`, `mad-act drill` reads folders on disk and uses no network either.
 
 ## Try it
 
@@ -711,6 +713,110 @@ Things to know:
 - **What is not in the ranking** is listed under it: the packages that the files name where no build job installs them, and the projects whose files do not name every package, where a package may be installed without the ranking knowing.
 
 What the ranking does not say: how likely a package is to be poisoned. It orders by what would be in reach, so a package kept by one tired volunteer is not ranked above a well-kept one. It does not count the built-in token of a job, which a drill of one package shows. It counts a job with install scripts off like any other. And it leaves out a project's own packages, which come from its folders and not from the registry.
+
+## Trap keys: notice a theft nobody has reported
+
+Everything above starts from an attack that someone has already found and reported. A trap key works without that. It is a fake secret that sits in your builds beside the real ones. Nothing in a build has a reason to use it, so if it is ever used, something read that build's secrets, whether or not anyone knows the attack yet.
+
+A trap key here is a made-up address with a made-up password in it, such as
+
+```
+https://ci:5f2b…@traps.acme.example/hooks/deploy
+```
+
+It opens nothing. The address is a small listener that you run yourself, which turns every request away and writes down the ones that carry such a password. The tool makes the password from random bytes. It never creates an account, a user or a key at a cloud or at any other service, and the key is not shaped like one of theirs, so it cannot give anybody access to anything.
+
+There are four parts:
+
+```
+./mad-act trap listen --hits hits.jsonl                                   # 1. run the listener
+GH_TOKEN=$(gh auth token) ./mad-act trap new --listener https://traps.acme.example acme   # 2. make the keys
+./mad-act trap value acme/checkout-api | gh secret set DEPLOY_WEBHOOK_URL --repo acme/checkout-api   # 3. put each one in its builds
+GH_TOKEN=$(gh auth token) ./mad-act trap check --hits hits.jsonl          # 4. ask whether one was used
+```
+
+1. **The listener** (`trap listen`) answers every request with `401 Unauthorized`, the same answer whatever was sent. For a request that carries a password shaped like a trap key's it writes down the time, the address it came from, the path and the user agent. It keeps the SHA-256 of the password and not the password, never reads a request body, and holds no list of keys or projects. It listens on your own computer unless told otherwise; the keys need an address that starts with `https://`, so on a server it goes behind a proxy or a host that speaks HTTPS for it.
+2. **Making the keys** (`trap new`) reads the workflow files of each project as the main branch has them now, and makes one key for every project with a build. It then prints what is left to do. It stores nothing and changes nothing on GitHub.
+3. **Putting a key in the builds** is yours to do, in two steps the plan spells out for each project: one command that stores the key as a secret, and two lines at the top of each workflow file that hand it to every job. `trap value` is the only command that shows a key, and in that command the value goes straight into `gh secret set`, so it never appears on the screen.
+4. **Checking** (`trap check`) reads the projects again and the listener's record, and gives each key one of four words.
+
+| Word | Meaning |
+|---|---|
+| USED | A request that carried the key reached the listener. The report lists the requests, the jobs that hold the key and the other secrets of those jobs, which went with it. |
+| NOT ARMED | No build holds the key: GitHub stores no secret of that name, or no workflow file hands it to a job. It cannot be stolen, so it tells nothing. |
+| UNKNOWN | The workflow files hand the key to a job, and GitHub was not asked whether the secret is stored (no token), or the project could not be read. |
+| ARMED | The secret is stored and a build job is handed it. |
+
+This is what the plan looks like. Every name is made up, and the projects are the ones of the tests:
+
+```
+Two steps put a key in the builds of its project:
+  1. Store it as the secret DEPLOY_WEBHOOK_URL, with the command given for the project. The
+     value goes from one command into the other and is not shown.
+  2. Hand it to every build. At the top level of each workflow file named for the project,
+     beside "on:" and "jobs:", add these two lines, or the second one to the "env:" block that
+     is there:
+       env:
+         DEPLOY_WEBHOOK_URL: ${{ secrets.DEPLOY_WEBHOOK_URL }}
+
+MADE      acme/checkout-api
+          1. mad-act trap value acme/checkout-api | gh secret set DEPLOY_WEBHOOK_URL --repo acme/checkout-api
+          2. The workflow files:
+             - .github/workflows/ci.yml (jobs test and deploy install packages)
+
+NO BUILD  1 project has no GitHub Actions workflow with a job of its own, so there is no build
+          to put a key in: acme/docs-site.
+```
+
+And this is a check after somebody used a key:
+
+```
+  1 key was USED: a request that carried it reached the listener.
+  1 key is not in a build, and cannot tell anything.
+
+------------------------------------------------------------------------
+USED      acme/checkout-api, DEPLOY_WEBHOOK_URL
+          1 request carried this key, on 2026-01-12 at 09:53 UTC:
+            2026-01-12 at 09:53 UTC GET /hooks/deploy from 203.0.113.9 (curl/8.5.0)
+          Something read the secrets of a build of this project and tried this one. The key is
+            handed to: ci.yml, job test; ci.yml, job deploy; ci.yml, job notify.
+          Those jobs also hold, most powerful first: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN
+            (publishes packages or images), STRIPE_API_KEY (payments), SLACK_WEBHOOK (chat or
+            notification). Whoever took the key took those too.
+          What to do:
+            - Replace those secrets, in that order. How: mad-act guide AWS_DEPLOY_KEY NPM_TOKEN
+              STRIPE_API_KEY SLACK_WEBHOOK
+            - Find what read them: the builds of the project before 2026-01-12 at 09:53 UTC, and
+              what they installed and ran. "mad-act scan acme/checkout-api" checks them against
+              the attacks that are known.
+            - Then give the project a new key: mad-act trap new --replace acme/checkout-api
+          It is a false alarm only if someone who was shown the key used it: "mad-act trap
+            value" prints it, and the folder the keys are kept in holds it.
+
+NOT ARMED acme/admin-portal, DEPLOY_WEBHOOK_URL
+          No build job is handed it: no workflow file on the main branch names
+            secrets.DEPLOY_WEBHOOK_URL
+          GitHub holds no secret named DEPLOY_WEBHOOK_URL for the project, so the builds get an
+            empty value
+```
+
+Things to know:
+
+- **It only reads GitHub.** `trap new` and `trap check` send the same kind of read-only requests as `scan`, with the same token: the projects, their files, and the names of the stored secrets. They never see the value of a secret. Without a token only public projects are read, and whether a secret is stored is not known. The tests fail if either command sends anything but a read.
+- **It will not overwrite a real secret.** Where a workflow file already names a secret of the trap's name, or GitHub already stores one, no key is made for that project, and `--name` chooses another name. Without a token the tool cannot ask GitHub, and the plan says so beside the project.
+- **The name** is `DEPLOY_WEBHOOK_URL` unless `--name` gives another. A name that build tools read by themselves is refused (`DATABASE_URL`, `NPM_TOKEN`, anything that starts with `AWS_` or `GITHUB_`, and the like): an honest build would use the key, and every build would look robbed.
+- **The keys are kept on your computer**, in a folder only you can read (`--state` names another). Whoever reads a key can use it, and a used key looks like a robbed build. No report shows one.
+- **`scan` and `drill` do not know a trap key from a real secret.** They list it among the secrets of its jobs, with the least powerful ones. After a real incident that reached such a job, replace the trap key too.
+- **`--replace`** gives a project a new key and retires the old one. A request with a retired key still counts.
+- **The record** is read from a file (`--hits`), or from the listener itself: start the listener with a reading password of 24 characters or more in `MAD_ACT_TRAP_READ_TOKEN`, and give `trap check` the same password the same way. The listener keeps the first 20 requests with one key and requests for at most 5,000 different passwords, so that nobody can fill its disk, and the check says when that limit was reached.
+- **Exit status of `trap check`** is 1 when a key was used, 0 when none was, and 2 when the record or a project could not be read or the record had no room left, so a check that failed never looks like a clean one. On a schedule that makes it an alarm.
+
+What a trap key does not tell:
+
+- **A thief who never tries it.** The key is an address, and it tells only when somebody, or a thief's tool, sends a request to it. Malware that takes the npm and GitHub tokens of a build and leaves the rest springs no trap. Some tools do try what they find: the first Shai-Hulud worm ran the secret scanner TruffleHog on the machines it reached and validated what it collected ([Wiz](https://www.wiz.io/blog/shai-hulud-npm-supply-chain-attack)), and TruffleHog tests an address that carries a password by requesting it ([its source](https://github.com/trufflesecurity/trufflehog/blob/main/pkg/detectors/uri/uri.go)). Whether the next thief does is not known.
+- **Which build was robbed.** A request names the project and the moment the key was tried, which can be long after it was taken.
+- **Why a cloud key was not used as the trap.** A fake cloud key that tells when it is used has to be a real key of a real account, which this tool will not create. An address needs no account behind it.
+- Builds whose workflow files differ from the main branch's, pull requests from copies of a project (GitHub hands those no secrets), reusable workflows, developer laptops, and build systems other than GitHub Actions.
 
 ## What it does not check
 

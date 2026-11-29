@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Stage 5 is not started. There are eleven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`; the key-use checks and the signs of spreading are not started. Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -182,7 +182,7 @@ Not checked: developer laptops, build systems other than GitHub.
 
 3. **Cover poisoned build steps, not only packages.** Attackers also hijack the ready-made steps that builds use (GitHub Actions). The tool covers this second class of attack by reading from the build log which exact code each step ran, within the limit described above.
 4. **Check whether a key was used.** Connect to cloud and GitHub activity logs and look for an exposed key being used from an unfamiliar place after the attack.
-5. **Trap keys.** Put a fake key in every build. Nobody has a reason to use it, so if it is ever used, that build was robbed. This catches attacks nobody has reported yet.
+5. **Trap keys.** Put a fake key in every build. Nobody has a reason to use it, so if it is ever used, that build was robbed. This catches attacks nobody has reported yet. Built on 2026-11-29 as `mad-act trap`, with a made-up address as the key and a listener the team runs itself; no cloud key is created.
 6. **Signs it already spread.** Stolen keys are often used to push new build recipes or publish new package versions under the victim's name. Check for those.
 7. **Laptop check.** One command a developer runs locally to see whether the bad version or its traces are on their machine.
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill and its ranking; the other three are not started. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys; the other two are not started. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -555,7 +555,8 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 |---|---|---|
 | A | The fire drill (2), first half: `mad-act drill PACKAGE OWNER` pretends the package is poisoned today and shows which projects, builds and secrets would be exposed. | Built on 2026-11-29 |
 | B | The fire drill, second half: `mad-act drill --rank OWNER` runs the drill for every package the organisation's projects name and puts the packages in order of what each would expose. | Built on 2026-11-29 |
-| C | Trap keys (5), key-use checks (4), signs it already spread (6). | Not started |
+| C | Trap keys (5): `mad-act trap` makes a made-up key for each project, says how to put it in the builds, runs the listener it points at and tells when a key was used. | Built on 2026-11-29 |
+| D | Key-use checks (4), signs it already spread (6). | Not started |
 
 How the drill works:
 
@@ -624,6 +625,43 @@ Choices made in step B:
 Tried on 2026-11-29 on three of the planted projects on GitHub, without a token: 3 requests, 4 packages in 4 places, and the package that all three projects install came first, with the cloud key of the one project that holds one. With a token the ranking also reads where the secrets are stored, which has only been run against the stand-in in the tests.
 
 Not built in step B: counting the built-in token of a job, which in some jobs can change code or ask for cloud keys; how often the jobs of a package really run (the drill of one package reads that); how likely a package is to be poisoned, such as how many people look after it; ranking build steps instead of packages; and packages that are not from npm.
+
+How trap keys work (step C):
+
+- **The key is an address, not a credential.** A fake cloud key that tells when it is used has to be a real key of a real account, with someone watching that account's log. This tool creates no account and no key anywhere. Its trap key is a made-up address with a made-up password in it, `https://ci:PASSWORD@traps.example.com/hooks/deploy`, where the password is 16 random bytes and the address is a listener the team runs itself. An address says where to use it, so it needs nothing behind it but the listener.
+- **The listener gives nothing and keeps little.** It answers every request with "401 Unauthorized", the same answer whatever was sent, so nothing tells a key from a guess or the listener from a locked door. For a request that carries a password shaped like a key's it writes down the time, the address, the path and the user agent, and the SHA-256 of the password in place of the password. It reads no request body, and it holds no list of keys or projects: which key a request carried is worked out later, on the computer that keeps the keys.
+- **The tool makes the key and a person puts it in.** `trap new` reads the workflow files of each project and makes a key for every project with a job of its own. It then prints two steps: the command that stores the key as a secret (`mad-act trap value PROJECT | gh secret set NAME --repo PROJECT`), and two lines for the top of each workflow file, which hand the secret to every job. It writes nothing to GitHub.
+- **One key for each project.** A request then says which project's builds were robbed. One key for the whole organisation could not say that.
+- **The check reads two things.** The projects again, for whether each key is in the builds: the secret is stored, and a job is handed it. And the listener's record, for whether a key was used. For a used key it lists the jobs that hold the key and the other secrets of those jobs, most powerful first, with the guides that say how to replace them: the same jobs, secrets and order as the rest of the tool.
+
+A made-up example of what the check answers:
+
+```
+USED      acme/checkout-api, DEPLOY_WEBHOOK_URL
+          1 request carried this key, on 2026-01-12 at 09:53 UTC:
+            2026-01-12 at 09:53 UTC GET /hooks/deploy from 203.0.113.9 (curl/8.5.0)
+          Something read the secrets of a build of this project and tried this one. The key is
+            handed to: ci.yml, job test; ci.yml, job deploy; ci.yml, job notify.
+          Those jobs also hold, most powerful first: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN
+            (publishes packages or images), STRIPE_API_KEY (payments), ...
+```
+
+Choices made in step C:
+
+- **No real credential, and nothing shaped like one.** The key does not start like a key of AWS, GitHub, npm or any other service, so no secret scanner of a provider reports it and no provider is asked about it. A test holds the beginnings of the well-known kinds against it.
+- **It reads GitHub and never writes to it.** Storing a secret through GitHub's API would need a token that may write secrets, which is more than this tool has ever asked for. The person who runs it stores the key with the command they are given, and the tests fail on any request that is not a read.
+- **It will not overwrite a real secret.** No key is made where a workflow file names a secret of that name or GitHub stores one. Without a token GitHub cannot be asked, and the plan says so beside the project.
+- **A key is shown by one command only.** `trap value` prints it, for the command that stores it. The plan, the check and their JSON are made from records that hold no key, and tests search every output for the keys of the test.
+- **Names that tools read by themselves are refused.** A trap under `DATABASE_URL` or `NPM_TOKEN` would be used by an honest build. The usual name is `DEPLOY_WEBHOOK_URL`, which the ranking of secrets takes for the least powerful kind, so that `scan` and `drill`, which do not know a trap from a real secret, never list it before one.
+- **A record that was not read is not "no key was used".** `trap check` exits with 2 and says so in capitals when it could not read the listener's record, and also when the record says it had no room. It reads the record before it asks GitHub, so a key that was used is reported even when GitHub does not answer.
+- **Limits against strangers.** The listener keeps the first 20 requests with one password and requests for at most 5,000 passwords, keeps only the plain letters of what was sent, and hands out its record only to whoever sends a reading password of 24 characters or more.
+- **Retired keys still count.** `--replace` makes a new key and keeps the old one on record, so a request with a key that was stolen before it was replaced is still reported.
+
+What it cannot do, which the check prints under every answer: it tells only when somebody, or a thief's tool, sends a request to the address. Malware that takes the npm and GitHub tokens of a build and leaves the rest springs no trap. Some tools do try what they find: the first Shai-Hulud worm ran the secret scanner TruffleHog and validated what it collected ([Wiz](https://www.wiz.io/blog/shai-hulud-npm-supply-chain-attack)), and TruffleHog tests an address that carries a password by requesting it ([its source](https://github.com/trufflesecurity/trufflehog/blob/main/pkg/detectors/uri/uri.go)); a test holds TruffleHog's pattern against the key. Whether the next thief does is not known, and a trap key has not been stolen in a real attack yet.
+
+Tried on 2026-11-29 on two of the planted projects on GitHub, without a token, with the listener on the same computer: two keys were made in 2 requests and nothing was stored on GitHub; a request with one key was answered with 401, written down, and reported as USED with exit status 1; the other key was reported as NOT ARMED. Not tried: a key stored on GitHub and handed to real builds, and a listener on a server. With a token the check also asks GitHub whether the secret is stored, which has only been run against the stand-in in the tests.
+
+Not built in step C: storing the secret or changing the workflow files for the team (a pull request); looking for a key in build logs and in public code, where malware that prints or publishes what it steals would leave it; a container and a host for the listener, as the checker has; an alert when a key is used, beyond the exit status of a scheduled check; checking on a schedule from a machine that does not hold the keys; keys for projects read from a folder on disk; and a key for each job, which would say which job was robbed.
 
 ### The test on a real attack
 

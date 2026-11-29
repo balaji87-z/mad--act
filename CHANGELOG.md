@@ -11,6 +11,15 @@ New: `mad-act drill`, a fire drill.
 - `mad-act drill --rank OWNER ...` names no package. It runs the drill for every npm package the files of the projects name, one package at a time, and puts the packages in order of what each would expose: more secrets of the most powerful kind first, then more of each kind below it, then more projects with a build job that would install the package, then more build jobs. Packages that the same build jobs would install share a place. Each place names its packages, projects and secrets, says whether a release that came out today would be installed at the next build, and gives the command that drills one of its packages in full.
 - The ranking reads the files and where the secrets are stored, and no builds, so it costs two or three requests for a project and none for a project where no job installs packages. `--top N` sets how many places are printed (10 unless told otherwise, 0 for all), and `--json` holds every place. `--folder PATH` ranks projects on disk without any network.
 
+New: `mad-act trap`, trap keys.
+
+- A trap key is a made-up address with a made-up password, stored as a secret of a project and handed to its builds beside the real secrets. Nothing in a build has a reason to use it, so a request that carries it means that something read the secrets of a build, also when nobody has reported the attack. The tool makes the key from random bytes. It creates no account and no key at a cloud or at any other service, and the key is not shaped like one of theirs.
+- `mad-act trap new --listener URL OWNER ...` makes a key for every project with a build and prints the two steps that put it there: the command that stores it as a secret, and the two lines for each workflow file. It stores and changes nothing on GitHub, and makes no key where a secret of that name exists already. `--name` chooses the name of the secret, and `--replace` gives a project a new key.
+- `mad-act trap value OWNER/PROJECT` prints the key of one project, for the command that stores it. No other command and no report shows a key.
+- `mad-act trap listen` runs the listener the keys point at. It answers every request with "401 Unauthorized" and writes down the time, address, path and user agent of each request that carries a password shaped like a key's, with the SHA-256 of the password in place of the password.
+- `mad-act trap check` says for each key whether it is ARMED (stored, and handed to a build job), NOT ARMED or USED, and for a used key lists the requests, the jobs that hold it and the other secrets of those jobs. It exits with 1 when a key was used and with 2 when the listener's record or a project could not be read.
+- Every request to GitHub is a read. `scan` and `drill` are unchanged; they list a trap key like any other secret of its jobs.
+
 Fixed in `mad-act serve`:
 
 - Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.
