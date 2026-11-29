@@ -1,29 +1,28 @@
 # Changes
 
-## Unreleased
+## 0.2.0 (2026-11-29)
 
-New, the start of the fourth step of stage 3: what a host needs to put the checker online.
+The second release. It adds three commands for what comes after a scan has found something: how to replace the secrets that were in reach, a page that shows how far the response has got, and a web page on which anyone can check a public project. It also fixes the mistakes that the first run on a real attack showed.
 
-- `mad-act serve --per-visitor 5` lets one visitor start five checks an hour and answers the next with how long to wait. Behind a proxy, `--visitor-header NAME` names the request header in which the proxy gives the visitor's address. The address is kept in memory for an hour and is never written to the log.
-- The log of `mad-act serve` gives the counts once a minute and when it stops: checks started, answered and not, and how often a visitor was turned away.
-- A `Dockerfile` builds the checker with git into a container that runs as a user of its own, with limits set for strangers and a small machine. `render.yaml` hosts that container on Render's free plan. The checker is not online yet.
-
-New, the third step of stage 3: the public checker, to run yourself.
-
-- `mad-act serve` runs a web page on this computer on which a public project on GitHub is named and checked against every incident the tool knows. It reads only what anyone can read: a project that is not public is answered like one that does not exist, and the names and dates of stored secrets are never asked for. Each check has limits on time, size and how many run at once, and its copy of the project is deleted when it ends.
-
-New, the second step of stage 3: the dashboard.
-
-- `mad-act dashboard owner ...` scans and writes one page of HTML that shows where the response stands: the open incidents, the projects each one reached with what was found and what is done, the secrets in reach with whether each is replaced, and how to replace them. The page is one file that loads nothing from the network and runs no script. `--out file` writes it to a file.
-
-New, the first step of stage 3: replacement guides.
+New: `mad-act guide`, how to replace a secret.
 
 - `mad-act guide NAME ...` says how to replace a secret, going by its name, in four steps: cancel the old value where it was issued, make a new one, store it in GitHub, and look for use of the old one. There are 23 guides, among them AWS, Google Cloud, Azure, Cloudflare, npm, PyPI, Docker Hub, GitHub, Stripe, Slack and HashiCorp Vault, and a general one for each other kind of secret. A guide for one provider names that provider's own page as its source.
 - Every task of `mad-act tasks` holds the guides for the secrets of its project, with the command that stores each new value. Issues opened by an earlier version are brought up to date by the next `tasks --open`.
 - `--guides` adds the guides to the end of the report of `check`, `feed` and `scan`. Without it the report names the `mad-act guide` command to run.
 - In `--json`, each secret to replace has its guide under `how_to_replace`.
 
-Fixes for what the test on a real attack showed: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. The full account is in [real-test/README.md](real-test/README.md), and a shorter one in [IDEA.md](IDEA.md) under "The test on a real attack".
+New: `mad-act dashboard`, where the response stands.
+
+- `mad-act dashboard owner ...` scans and writes one page of HTML: the open incidents, the projects each one reached with what was found and what is done, the secrets in reach with whether each is replaced, and how to replace them. The page is one file that loads nothing from the network and runs no script. `--out file` writes it to a file.
+
+New: `mad-act serve`, the public checker.
+
+- `mad-act serve` runs a web page on your own computer on which a public project on GitHub is named and checked against every incident the tool knows. It reads only what anyone can read: a project that is not public is answered like one that does not exist, and the names and dates of stored secrets are never asked for. Each check has limits on time, size and how many run at once, and its copy of the project is deleted when it ends.
+- `--per-visitor 5` lets one visitor start five checks an hour and answers the next with how long to wait. Behind a proxy, `--visitor-header NAME` names the request header in which the proxy gives the visitor's address. The address is kept in memory for an hour and is never written to the log.
+- The log gives the counts once a minute and when the checker stops: checks started, answered and not, and how often a visitor was turned away.
+- The repository holds what it takes to host the page: a [Dockerfile](https://github.com/balaji87-z/mad-act/blob/main/Dockerfile) that builds the checker with git into a container that runs as a user of its own, with limits set for strangers and a small machine, and [render.yaml](https://github.com/balaji87-z/mad-act/blob/main/render.yaml), which hosts that container on Render's free plan. The checker is not online yet, and no container is published: [the README](https://github.com/balaji87-z/mad-act#hosting-the-checker) says how to build and host it.
+
+Fixed, after the test on a real attack: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. Of the ten findings of the first run, five were right, three were false alarms, one overstated what had happened and one exposure was missed. The full account is in [real-test/README.md](https://github.com/balaji87-z/mad-act/blob/main/real-test/README.md).
 
 - pnpm from version 10 does not run the install script of a package the project has not allowed. A build that installed a poisoned version that way is still CONFIRMED, and its job is now listed with "install scripts: not run".
 - A `package.json` that asks for a version its lockfile does not hold is noticed, in a project whose builds install with `npm install`, `bun install` or `pnpm install --no-frozen-lockfile`. Those commands choose a version afresh where `npm ci` stops.
@@ -35,6 +34,10 @@ Fixes for what the test on a real attack showed: the scan was run on 90 public p
 - The first and the last build of a finding are in the order of the times printed for them.
 - The keyv incident records when the attack ended.
 - A build that could not be checked is counted once, not once for each of its jobs.
+
+How far it has been tested: besides the planted organisation of 0.1.0, the scan has now been run on projects that a real attack reached, as described above. The checker was tried on public projects of several sizes, on this computer and in a container held to the size of a small free host, where a check takes one to five minutes. It has not been hosted, and the tool has not yet been run by an organisation on its own projects during an attack.
+
+To install it, download the file for your system below and unpack it. `checksums.txt` lists the SHA-256 of each download. On a Mac, download with `curl`, or run `xattr -d com.apple.quarantine mad-act` once after a download with a browser.
 
 ## 0.1.0 (2026-11-28)
 
