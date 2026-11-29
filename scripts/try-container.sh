@@ -92,6 +92,12 @@ case $page in
 *) fail "the first page does not give the limit for one visitor" ;;
 esac
 
+# The address the checker prints is one that opens: the container listens
+# on every address it has, and none of them is :: or 0.0.0.0.
+at=$(docker logs "$name" 2>&1 | sed -n 's/^The checker is at \(http:[^ ]*\) .*/\1/p')
+[ "$at" = "http://127.0.0.1:$listen/" ] || fail "the checker says it is at \"$at\", which is no address to open"
+docker exec "$name" wget -q -O /dev/null "$at" || fail "the address the checker prints, $at, does not open inside the container"
+
 [ "$(docker exec "$name" id -u)" = 10001 ] || fail "the checker runs as $(docker exec "$name" id -un)"
 docker exec "$name" git --version >/dev/null || fail "git does not run in the container"
 # The first process has to be one that clears away what git leaves behind.

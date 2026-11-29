@@ -1,5 +1,12 @@
 # Changes
 
+## Unreleased
+
+Fixed in `mad-act serve`:
+
+- Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.
+- A page that breaks off is answered with "The page could not be written", and the log says what broke without the address the request came from. Before, the line came from the web server underneath, which names that address, against what the first page promises.
+
 ## 0.2.0 (2026-11-29)
 
 The second release. It adds three commands for what comes after a scan has found something: how to replace the secrets that were in reach, a page that shows how far the response has got, and a web page on which anyone can check a public project. It also fixes the mistakes that the first run on a real attack showed.

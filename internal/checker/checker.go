@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -223,7 +224,7 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		fmt.Fprint(w, "User-agent: *\nDisallow: /check\n")
 	})
-	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+	return s.guarded(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		h := w.Header()
 		// The pages hold names that come out of other people's projects.
 		// They are escaped, and the browser is told as well that nothing
@@ -234,6 +235,26 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Cache-Control", "no-store")
 		req.Body = http.MaxBytesReader(w, req.Body, 4096)
 		mux.ServeHTTP(w, req)
+	}))
+}
+
+// guarded serves the pages of next, and when one of them breaks off it
+// says so in the log itself. Left to the web server, the log would get the
+// address the request came from, which the first page says it never holds.
+func (s *Server) guarded(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		defer func() {
+			broke := recover()
+			if broke == nil {
+				return
+			}
+			if broke == http.ErrAbortHandler {
+				panic(broke)
+			}
+			s.Log("a page broke off: %v\n%s", broke, debug.Stack())
+			http.Error(w, "The page could not be written.", http.StatusInternalServerError)
+		}()
+		next.ServeHTTP(w, req)
 	})
 }
 

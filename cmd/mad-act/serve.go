@@ -77,6 +77,28 @@ Options:
 var headerName = regexp.MustCompile(`^[A-Za-z0-9-]*$`)
 
 func runServe(args []string, stdout, stderr io.Writer) int {
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	return serve(stop, args, stdout, stderr)
+}
+
+// startLine is the first line the checker prints: where its page is. A
+// checker that listens on every address of this computer has none of its
+// own to print, so the one that reaches it from this computer is given.
+func startLine(listening net.Addr, incidents int) string {
+	host, port, err := net.SplitHostPort(listening.String())
+	if err != nil {
+		return fmt.Sprintf("The checker is at http://%s/ and knows %d incidents. Stop it with Ctrl-C.", listening, incidents)
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsUnspecified() {
+		return fmt.Sprintf("The checker is at http://%s/ on this computer, and at port %s of every address this computer has. It knows %d incidents. Stop it with Ctrl-C.",
+			net.JoinHostPort("127.0.0.1", port), port, incidents)
+	}
+	return fmt.Sprintf("The checker is at http://%s/ and knows %d incidents. Stop it with Ctrl-C.", net.JoinHostPort(host, port), incidents)
+}
+
+// serve runs the checker until stop ends.
+func serve(stop context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("serve", stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, serveUsage) }
 	var incidentPaths paths
@@ -152,7 +174,7 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 	web := &http.Server{Handler: server.Handler(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 15 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 
-	fmt.Fprintf(stdout, "The checker is at http://%s/ and knows %d incidents. Stop it with Ctrl-C.\n", listener.Addr(), len(incidents))
+	fmt.Fprintln(stdout, startLine(listener.Addr(), len(incidents)))
 	if token == "" {
 		fmt.Fprintln(stderr, "mad-act: no token in MAD_ACT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN: GitHub allows 60 requests an hour, which is one or two checks, and build logs are not read")
 	}
@@ -172,8 +194,6 @@ func runServe(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 
-	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	failed := make(chan error, 1)
 	go func() { failed <- web.Serve(listener) }()
 	select {

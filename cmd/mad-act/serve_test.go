@@ -1,14 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/xml"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -271,5 +276,92 @@ func TestServeArguments(t *testing.T) {
 	}
 	if _, stderr := mustRun(t, 0, "serve", "--help"); !strings.Contains(stderr, "mad-act serve runs the public checker") {
 		t.Errorf("help: %s", stderr)
+	}
+}
+
+// The first line names an address that opens the page. A checker that
+// listens on every address of its computer has none of its own, and names
+// the one that reaches it from that computer.
+func TestStartLineNamesAnAddressToOpen(t *testing.T) {
+	for _, c := range []struct {
+		listening net.Addr
+		want      string
+	}{
+		{&net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 8321}, "The checker is at http://127.0.0.1:8321/ and knows 11 incidents. Stop it with Ctrl-C."},
+		{&net.TCPAddr{IP: net.IPv6loopback, Port: 8321}, "The checker is at http://[::1]:8321/ and knows 11 incidents. Stop it with Ctrl-C."},
+		{&net.TCPAddr{IP: net.IPv4(192, 0, 2, 5), Port: 80}, "The checker is at http://192.0.2.5:80/ and knows 11 incidents. Stop it with Ctrl-C."},
+		{&net.TCPAddr{IP: net.IPv6unspecified, Port: 10000}, "The checker is at http://127.0.0.1:10000/ on this computer, and at port 10000 of every address this computer has. It knows 11 incidents. Stop it with Ctrl-C."},
+		{&net.TCPAddr{IP: net.IPv4zero, Port: 8321}, "The checker is at http://127.0.0.1:8321/ on this computer, and at port 8321 of every address this computer has. It knows 11 incidents. Stop it with Ctrl-C."},
+	} {
+		if got := startLine(c.listening, 11); got != c.want {
+			t.Errorf("listening on %s:\n got %s\nwant %s", c.listening, got, c.want)
+		}
+	}
+}
+
+// lockedBuffer is written by the checker while the test reads it.
+type lockedBuffer struct {
+	mu   sync.Mutex
+	text bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.text.String()
+}
+
+// Started as the command starts it, the checker prints an address that
+// answers with its first page, and ends by itself when it is stopped.
+func TestServeStartsAnswersAndStops(t *testing.T) {
+	stop, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var out, errs lockedBuffer
+	ended := make(chan int, 1)
+	go func() {
+		ended <- serve(stop, []string{"--addr", "127.0.0.1:0", "--cache", t.TempDir(), "--per-visitor", "5"}, &out, &errs)
+	}()
+
+	printed := regexp.MustCompile(`(?m)^The checker is at (http://\S+/) and knows \d+ incidents\. Stop it with Ctrl-C\.$`)
+	at := ""
+	for end := time.Now().Add(10 * time.Second); at == ""; time.Sleep(10 * time.Millisecond) {
+		if m := printed.FindStringSubmatch(out.String()); m != nil {
+			at = m[1]
+			break
+		}
+		select {
+		case status := <-ended:
+			t.Fatalf("the checker ended with status %d before it printed its address\nstdout: %s\nstderr: %s", status, out.String(), errs.String())
+		default:
+		}
+		if time.Now().After(end) {
+			t.Fatalf("the checker did not print its address\nstdout: %s\nstderr: %s", out.String(), errs.String())
+		}
+	}
+
+	resp, err := http.Get(at)
+	if err != nil {
+		t.Fatalf("the address the checker printed, %s, does not open: %v", at, err)
+	}
+	page, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(page), "One visitor may start 5 checks an hour.") {
+		t.Errorf("%s: status %d\n%s", at, resp.StatusCode, page)
+	}
+
+	cancel()
+	select {
+	case status := <-ended:
+		if status != 0 {
+			t.Errorf("stopped, the checker ended with status %d\nstderr: %s", status, errs.String())
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("the checker did not end when it was stopped")
 	}
 }

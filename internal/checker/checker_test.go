@@ -1,8 +1,10 @@
 package checker
 
 import (
+	"bytes"
 	"fmt"
 	"io"
+	stdlog "log"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -447,4 +449,71 @@ func TestVisitorsAreForgottenAfterAnHour(t *testing.T) {
 	now = now.Add(time.Hour)
 	mu.Unlock()
 	until(t, "the visitor to be forgotten", func() bool { return remembered() == 0 })
+}
+
+// A page that breaks off is answered, and the log says so without the
+// address the request came from. The web server would write that address
+// if the page were left to it.
+func TestAPageThatBreaksOffLeavesNoAddressInTheLog(t *testing.T) {
+	var log logged
+	server := &Server{Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: time.Minute, Log: log.add}
+	server.init()
+	defer server.Close()
+	web := httptest.NewUnstartedServer(server.guarded(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("a planted mistake")
+	})))
+	// What the web server writes to the log by itself.
+	var own bytes.Buffer
+	web.Config.ErrorLog = stdlog.New(&own, "", 0)
+	web.Start()
+
+	resp, err := http.Get(web.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusInternalServerError || !strings.Contains(string(body), "The page could not be written.") {
+		t.Errorf("status %d, page %q", resp.StatusCode, body)
+	}
+	// Closing waits for the request to end, so nothing is written after it.
+	web.Close()
+
+	if own.Len() != 0 {
+		t.Errorf("the web server wrote to the log itself:\n%s", own.String())
+	}
+	text := log.text()
+	if !strings.Contains(text, "a page broke off: a planted mistake") {
+		t.Errorf("the log does not say that a page broke off:\n%s", text)
+	}
+	if strings.Contains(text+own.String(), "127.0.0.1") {
+		t.Errorf("the log holds the address of the visitor:\n%s\n%s", text, own.String())
+	}
+}
+
+// The pages the server hands out are guarded in that way.
+func TestThePagesAreGuarded(t *testing.T) {
+	var log logged
+	server := &Server{Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: time.Minute, Log: log.add}
+	handler := server.Handler()
+	defer server.Close()
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(&brokenWriter{ResponseWriter: recorder}, httptest.NewRequest("GET", "/", nil))
+	if text := log.text(); !strings.Contains(text, "a page broke off: the writer is broken") {
+		t.Errorf("a page that broke off went past the guard:\n%s", text)
+	}
+}
+
+// brokenWriter breaks off the first time a page is written to it.
+type brokenWriter struct {
+	http.ResponseWriter
+	broke bool
+}
+
+func (w *brokenWriter) Write(page []byte) (int, error) {
+	if !w.broke {
+		w.broke = true
+		panic("the writer is broken")
+	}
+	return w.ResponseWriter.Write(page)
 }
