@@ -45,6 +45,17 @@ const (
 	// logLimit is the most logs read for one project, so that one very
 	// busy project cannot use up the hour's requests.
 	logLimit = 400
+
+	// goneEnough is how many logs GitHub must say it no longer holds,
+	// with none read, before the rest are taken to be gone as well.
+	goneEnough = 8
+
+	// jobsAtOnce is how many builds have their jobs read at the same time.
+	jobsAtOnce = 8
+
+	// commitsAsked is the most commits whose builds are asked for one by
+	// one. Past that, reading every build of the period is cheaper.
+	commitsAsked = 200
 )
 
 type Options struct {
@@ -314,6 +325,8 @@ type repoScan struct {
 
 	runs   map[[2]int64][]github.Run
 	before map[int64]int
+	// ofCommit are the builds of single commits.
+	ofCommit map[string][]github.Run
 	// noneBefore is a moment before which GitHub holds no build of the
 	// repository.
 	noneBefore time.Time
@@ -330,7 +343,8 @@ type repoScan struct {
 	recorded   int
 	behind     bool
 
-	// mu guards the logs and their counts, which are read several at once.
+	// mu guards the jobs, the logs and their counts, which are read
+	// several at once.
 	mu                                           sync.Mutex
 	logsRead, logsGone, logsSkipped, logsStarted int
 	recordsProblem                               string
@@ -340,6 +354,7 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	r.missing = map[string]bool{}
 	r.runs = map[[2]int64][]github.Run{}
 	r.before = map[int64]int{}
+	r.ofCommit = map[string][]github.Run{}
 	r.jobs = map[int64][]github.Job{}
 	r.logs = map[int64]*check.Log{}
 	r.builds = map[int64]bool{}
@@ -396,7 +411,7 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	records := make([]*check.Records, len(r.incidents))
 	for _, i := range order {
 		inc := r.incidents[i]
-		if records[i], err = r.records(ctx, inc, r.opts.Check.FromFiles(inc, p, past)); err != nil {
+		if records[i], err = r.records(ctx, inc, r.opts.Check.FromFiles(inc, p, past), past); err != nil {
 			return nil, err
 		}
 	}
@@ -420,11 +435,11 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	return results, nil
 }
 
-// records reads the builds that matter for one incident. fromFiles is the
-// verdict the files give, which decides how far the reading goes: a project
-// whose files name or allow the poisoned version has every build since the
-// attack began read, any other only the builds during the attack.
-func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFiles check.Verdict) (*check.Records, error) {
+// records reads the builds that matter for one incident: the builds made
+// during the attack, and, for a project whose files name or allow the
+// poisoned version, the later builds of the commits whose lockfile names
+// it. fromFiles is the verdict the files give.
+func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFiles check.Verdict, past []project.PastLockfile) (*check.Records, error) {
 	span := inc.Span()
 	if span.Start == nil {
 		return &check.Records{Problem: "the incident does not say when the attack began"}, nil
@@ -458,9 +473,16 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 	}
 
 	from := start.Add(-queued)
-	runs, err := r.runsBetween(ctx, from, to)
+	runs, err := r.runsBetween(ctx, from, during)
 	if err != nil {
 		return r.unreadable(err)
+	}
+	if to.After(during) {
+		later, err := r.runsAfter(ctx, inc, past, during, to)
+		if err != nil {
+			return r.unreadable(err)
+		}
+		runs = append(runs, later...)
 	}
 	runs = r.withRecord(runs, from, to)
 	rec := &check.Records{}
@@ -484,6 +506,24 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 			}
 			rec.Complete = n > 0
 		}
+	}
+
+	// The jobs of a build are one request each, so several are read at
+	// once, before the builds are gone through in order.
+	var ask []int64
+	for _, run := range runs {
+		if r.fromRecord[run.ID] != nil {
+			continue
+		}
+		if run.Created.After(during) {
+			if files := r.at(ctx, run.Commit); files == nil || r.opts.Check.FromFiles(inc, files, nil) < check.Possible {
+				continue
+			}
+		}
+		ask = append(ask, run.ID)
+	}
+	if err := r.readJobs(ctx, ask); err != nil {
+		return r.unreadable(err)
 	}
 
 	var wanted []logOf
@@ -533,7 +573,10 @@ func (r *repoScan) records(ctx context.Context, inc *incident.Incident, fromFile
 	errs := make([]error, len(wanted))
 	var wg sync.WaitGroup
 	limit := make(chan struct{}, logsAtOnce)
-	for i, w := range wanted {
+	// The newest first: GitHub deletes logs by age, so once the newest are
+	// gone the older ones need not be asked for.
+	for i := len(wanted) - 1; i >= 0; i-- {
+		w := wanted[i]
 		wg.Add(1)
 		limit <- struct{}{}
 		go func() {
@@ -583,6 +626,88 @@ func (r *repoScan) runsBetween(ctx context.Context, from, to time.Time) ([]githu
 	return runs, nil
 }
 
+// runsAfter returns the builds made after the attack, up to a moment, that
+// can still matter: the ones of a commit whose lockfile names a poisoned
+// version, which a cache or a mirror can hand out long after the public
+// store removed it. They are asked for commit by commit. Where that would
+// be more requests than reading every build since, every build is read.
+func (r *repoScan) runsAfter(ctx context.Context, inc *incident.Incident, past []project.PastLockfile, after, to time.Time) ([]github.Run, error) {
+	var named []project.PastLockfile
+	for _, pl := range past {
+		for _, e := range pl.Entries {
+			if inc.IsBad(e.Name, e.Version) {
+				named = append(named, pl)
+				break
+			}
+		}
+	}
+	commits, ok, err := r.commits.Holding(named, commitsAsked)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return r.runsBetween(ctx, after.Add(time.Second), to)
+	}
+	var runs []github.Run
+	seen := map[int64]bool{}
+	for _, commit := range commits {
+		of, err := r.runsOf(ctx, commit)
+		if err != nil {
+			return nil, err
+		}
+		for _, run := range of {
+			if run.Created.After(after) && !run.Created.After(to) && !seen[run.ID] {
+				seen[run.ID] = true
+				runs = append(runs, run)
+			}
+		}
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
+	return runs, nil
+}
+
+func (r *repoScan) runsOf(ctx context.Context, commit string) ([]github.Run, error) {
+	if runs, ok := r.ofCommit[commit]; ok {
+		return runs, nil
+	}
+	runs, err := r.opts.Client.RunsOf(ctx, r.repo.FullName, commit)
+	if err != nil {
+		return nil, err
+	}
+	r.ofCommit[commit] = runs
+	return runs, nil
+}
+
+// readJobs reads the jobs of the builds that are not read yet, several at
+// once.
+func (r *repoScan) readJobs(ctx context.Context, builds []int64) error {
+	var wg sync.WaitGroup
+	limit := make(chan struct{}, jobsAtOnce)
+	errs := make([]error, len(builds))
+	for i, id := range builds {
+		r.mu.Lock()
+		_, done := r.jobs[id]
+		r.mu.Unlock()
+		if done {
+			continue
+		}
+		wg.Add(1)
+		limit <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-limit }()
+			_, errs[i] = r.jobsOf(ctx, id)
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *repoScan) runsBefore(ctx context.Context, t time.Time) (int, error) {
 	if n, ok := r.before[t.Unix()]; ok {
 		return n, nil
@@ -596,14 +721,19 @@ func (r *repoScan) runsBefore(ctx context.Context, t time.Time) (int, error) {
 }
 
 func (r *repoScan) jobsOf(ctx context.Context, run int64) ([]github.Job, error) {
-	if jobs, ok := r.jobs[run]; ok {
+	r.mu.Lock()
+	jobs, ok := r.jobs[run]
+	r.mu.Unlock()
+	if ok {
 		return jobs, nil
 	}
 	jobs, err := r.opts.Client.Jobs(ctx, r.repo.FullName, run)
 	if err != nil {
 		return nil, err
 	}
+	r.mu.Lock()
 	r.jobs[run] = jobs
+	r.mu.Unlock()
 	return jobs, nil
 }
 

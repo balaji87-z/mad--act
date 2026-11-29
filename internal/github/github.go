@@ -234,12 +234,36 @@ func (c *Client) sameHost(address string) error {
 // page reads one page of a list into v and returns the address of the next
 // page, or "".
 func (c *Client) page(ctx context.Context, what, address string, v any) (next string, err error) {
-	resp, err := c.get(ctx, what, address)
-	if err != nil {
-		return "", err
+	wait := c.RetryWait
+	if wait == 0 {
+		wait = 2 * time.Second
 	}
-	defer resp.Body.Close()
-	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+	var resp *http.Response
+	var body []byte
+	// A connection that drops while the answer is being read is asked for
+	// again, like one that drops before it.
+	for try := 1; ; try++ {
+		resp, err = c.get(ctx, what, address)
+		if err != nil {
+			return "", err
+		}
+		body, err = io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err == nil {
+			break
+		}
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if try == attempts {
+			return "", &Dropped{What: what, Err: err}
+		}
+		if err := sleep(ctx, wait); err != nil {
+			return "", err
+		}
+		wait *= 2
+	}
+	if err := json.Unmarshal(body, v); err != nil {
 		return "", fmt.Errorf("%s: reading GitHub's answer: %w", what, err)
 	}
 	for _, link := range strings.Split(resp.Header.Get("Link"), ",") {
@@ -392,6 +416,26 @@ func (c *Client) runs(ctx context.Context, repo string, from, to time.Time) ([]R
 	return runs, nil
 }
 
+// RunsOf lists the builds of one commit of a repository.
+func (c *Client) RunsOf(ctx context.Context, repo, commit string) ([]Run, error) {
+	query := url.Values{"per_page": {"100"}, "head_sha": {commit}}
+	address := "/repos/" + repo + "/actions/runs?" + query.Encode()
+	var runs []Run
+	for address != "" {
+		var list struct {
+			Runs []Run `json:"workflow_runs"`
+		}
+		next, err := c.page(ctx, "listing the builds of "+repo, address, &list)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, list.Runs...)
+		address = next
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
+	return runs, nil
+}
+
 // RunsBefore counts the builds of a repository that GitHub still holds from
 // before a moment.
 func (c *Client) RunsBefore(ctx context.Context, repo string, before time.Time) (int, error) {
@@ -423,9 +467,34 @@ type Step struct {
 	Number     int    `json:"number"`
 }
 
-// Jobs lists the jobs of a build, on every try of it.
+// Dropped is returned when the connection was cut while GitHub's answer
+// was being read, every time it was asked for.
+type Dropped struct {
+	What string
+	Err  error
+}
+
+func (e *Dropped) Error() string {
+	return fmt.Sprintf("%s: reading GitHub's answer: %v", e.What, e.Err)
+}
+func (e *Dropped) Unwrap() error { return e.Err }
+
+// Jobs lists the jobs of a build, on every try of it. A build with hundreds
+// of jobs can take GitHub so long to answer that the connection is cut, so
+// a list that keeps being cut is asked for again in smaller pages.
 func (c *Client) Jobs(ctx context.Context, repo string, run int64) ([]Job, error) {
-	address := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?filter=all&per_page=100", repo, run)
+	var dropped *Dropped
+	for _, size := range []int{100, 25} {
+		jobs, err := c.jobs(ctx, repo, run, size)
+		if !errors.As(err, &dropped) {
+			return jobs, err
+		}
+	}
+	return nil, dropped
+}
+
+func (c *Client) jobs(ctx context.Context, repo string, run int64, size int) ([]Job, error) {
+	address := fmt.Sprintf("/repos/%s/actions/runs/%d/jobs?filter=all&per_page=%d", repo, run, size)
 	var jobs []Job
 	for address != "" {
 		var list struct {

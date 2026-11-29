@@ -120,7 +120,7 @@ tools-image: going by the files alone this would be POSSIBLE: .github/workflows/
 
 ## How this report was made
 
-- mad-act 1.2.3 read the files of 14 projects on GitHub, on every branch and pull request and in every earlier commit, and their build records: 9 builds read, 12 build logs searched, in 74 requests to GitHub. Every one of them was a read.
+- mad-act 1.2.3 read the files of 14 projects on GitHub, on every branch and pull request and in every earlier commit, and their build records: 8 builds read, 12 build logs searched, in 77 requests to GitHub. Every one of them was a read.
 - What the poisoned code is, and when it could be downloaded, comes from the incident file `2026-fast-cache`, whose sources are: https://example.com/advisory
 - Whether a secret was replaced is read from the date GitHub records for its last change. The tool never sees the value of a secret.
 
@@ -193,6 +193,6 @@ Note: GitHub's build records go back past the start of the attack and show no bu
 
 ## How this report was made
 
-- mad-act 1.2.3 read the files of 14 projects on GitHub, on every branch and pull request and in every earlier commit, and their build records: 9 builds read, 12 build logs searched, in 74 requests to GitHub. Every one of them was a read.
+- mad-act 1.2.3 read the files of 14 projects on GitHub, on every branch and pull request and in every earlier commit, and their build records: 8 builds read, 12 build logs searched, in 77 requests to GitHub. Every one of them was a read.
 - What the poisoned code is, and when it could be downloaded, comes from the incident file `2026-release-step`, whose sources are: https://example.com/advisory-2
 - Whether a secret was replaced is read from the date GitHub records for its last change. The tool never sees the value of a secret.

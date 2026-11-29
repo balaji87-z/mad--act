@@ -2,10 +2,12 @@ package project
 
 import (
 	"bufio"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -180,4 +182,113 @@ func inSkippedFolder(rel string) bool {
 		}
 	}
 	return false
+}
+
+// Holding lists the commits, on any branch or pull request, that hold one
+// of the given lockfiles exactly as it was written: the commit that wrote
+// it and every commit after it until the file changed again. ok is false
+// when that is more than limit commits, or more than the search will go
+// through.
+func (c *Commits) Holding(past []PastLockfile, limit int) (commits []string, ok bool, err error) {
+	if len(past) == 0 {
+		return nil, true, nil
+	}
+	// The content each lockfile had, by path.
+	var asks []place
+	for _, pl := range past {
+		asks = append(asks, place{pl.Commit, pl.Path})
+	}
+	blobs, err := c.blobsAt(asks)
+	if err != nil {
+		return nil, false, err
+	}
+	bad := map[string]map[string]bool{}
+	seeds := map[string]bool{}
+	for i, a := range asks {
+		if blobs[i] == "" {
+			continue
+		}
+		if bad[a.path] == nil {
+			bad[a.path] = map[string]bool{}
+		}
+		bad[a.path][blobs[i]] = true
+		seeds[a.commit] = true
+	}
+	if len(seeds) > holdingSeeds {
+		return nil, false, nil
+	}
+
+	// A commit holds the content only if it comes after one that wrote it.
+	after := map[string]bool{}
+	for seed := range seeds {
+		after[seed] = true
+		out, err := exec.Command("git", "-C", c.root, "rev-list", "--ancestry-path", "--all", "^"+seed).Output()
+		if err != nil {
+			return nil, false, fmt.Errorf("listing the commits after %s: %w", seed, gitError(err))
+		}
+		for _, commit := range strings.Fields(string(out)) {
+			after[commit] = true
+		}
+		if len(after) > holdingSearch {
+			return nil, false, nil
+		}
+	}
+	asks = asks[:0]
+	for commit := range after {
+		for path := range bad {
+			asks = append(asks, place{commit, path})
+		}
+	}
+	sort.Slice(asks, func(i, j int) bool {
+		if asks[i].commit != asks[j].commit {
+			return asks[i].commit < asks[j].commit
+		}
+		return asks[i].path < asks[j].path
+	})
+	blobs, err = c.blobsAt(asks)
+	if err != nil {
+		return nil, false, err
+	}
+	for i, a := range asks {
+		if bad[a.path][blobs[i]] && (len(commits) == 0 || commits[len(commits)-1] != a.commit) {
+			commits = append(commits, a.commit)
+		}
+	}
+	return commits, len(commits) <= limit, nil
+}
+
+// place is a path in the tree of a commit.
+type place struct{ commit, path string }
+
+const (
+	// holdingSeeds and holdingSearch bound the work of Holding.
+	holdingSeeds  = 60
+	holdingSearch = 50000
+)
+
+// blobsAt returns the ID of the content at each path of each commit, or ""
+// where the commit has no such file.
+func (c *Commits) blobsAt(asks []place) ([]string, error) {
+	cmd := exec.Command("git", "-C", c.root, "cat-file", "--batch-check")
+	var in bytes.Buffer
+	for _, a := range asks {
+		fmt.Fprintf(&in, "%s:%s\n", a.commit, a.path)
+	}
+	cmd.Stdin = &in
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("reading git history: %w", gitError(err))
+	}
+	lines := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+	if len(lines) != len(asks) {
+		return nil, fmt.Errorf("reading git history: asked about %d files and got %d answers", len(asks), len(lines))
+	}
+	blobs := make([]string, len(asks))
+	for i, line := range lines {
+		// "<id> blob <size>", or "<name> missing".
+		if fields := strings.Fields(line); len(fields) == 3 && fields[1] == "blob" {
+			blobs[i] = fields[0]
+		}
+	}
+	return blobs, nil
 }

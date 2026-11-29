@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
@@ -110,5 +111,59 @@ func TestCommitIsReadWithoutCheckingOut(t *testing.T) {
 	}
 	if _, err := commits.At("--help"); !errors.Is(err, ErrNoCommit) {
 		t.Errorf("a name that is not a commit: %v", err)
+	}
+}
+
+// Holding lists the commit that wrote a lockfile and every commit after it
+// that still has it, on any branch, and stops where the file changes.
+func TestHoldingListsTheCommitsThatStillHaveALockfile(t *testing.T) {
+	repo := testrepo.New(t, filepath.Join(t.TempDir(), "shop"))
+	lock := func(version string) string { return testrepo.NPMLock(map[string]string{"fast-cache": version}) }
+	commit := func(when, message string) string {
+		repo.Commit(when, message)
+		return commitID(t, repo, "HEAD")
+	}
+	repo.Write("package-lock.json", lock("5.2.0"))
+	commit("2026-01-10T10:00:00Z", "Start")
+	repo.Write("package-lock.json", lock("6.0.0"))
+	wrote := commit("2026-01-12T10:00:00Z", "Update fast-cache")
+	repo.Write("README.md", "A shop.\n")
+	kept := commit("2026-01-12T11:00:00Z", "Describe the project")
+
+	// A branch made while the poisoned version was in the lockfile.
+	repo.Git("", "checkout", "-q", "-b", "feature")
+	repo.Write("feature.txt", "new\n")
+	branch := commit("2026-01-12T12:00:00Z", "Add a feature")
+	repo.Git("", "checkout", "-q", "-")
+
+	repo.Write("package-lock.json", lock("5.2.0"))
+	commit("2026-01-12T15:00:00Z", "Go back to fast-cache 5.2.0")
+	repo.Write("README.md", "A shop, again.\n")
+	commit("2026-01-13T10:00:00Z", "Describe it better")
+
+	p, err := Load(repo.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past, err := p.LockfileHistory(func([]byte) bool { return true },
+		func(e lockfile.Entry) bool { return e.Name == "fast-cache" && e.Version == "6.0.0" })
+	if err != nil || len(past) != 1 {
+		t.Fatalf("past = %+v, err = %v", past, err)
+	}
+	commits := NewCommits(repo.Root, "shop")
+	got, ok, err := commits.Holding(past, 10)
+	if err != nil || !ok {
+		t.Fatalf("ok = %v, err = %v", ok, err)
+	}
+	want := []string{wrote, kept, branch}
+	sort.Strings(want)
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Holding = %v, want %v", got, want)
+	}
+	if _, ok, _ := commits.Holding(past, 2); ok {
+		t.Error("three commits were said to be no more than two")
+	}
+	if got, ok, err := commits.Holding(nil, 10); len(got) != 0 || !ok || err != nil {
+		t.Errorf("no lockfiles: %v, %v, %v", got, ok, err)
 	}
 }

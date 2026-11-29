@@ -155,6 +155,15 @@ func (r *repoScan) log(ctx context.Context, job int64, limited bool) (*check.Log
 		r.mu.Unlock()
 		return nil, nil
 	}
+	// GitHub deletes logs by age and the newest are asked for first, so
+	// when it holds none of those the older ones are gone too.
+	if !ok && r.logsGone >= goneEnough && r.logsRead == 0 {
+		log = &check.Log{Gone: true}
+		r.logsGone++
+		r.logs[job] = log
+		r.mu.Unlock()
+		return log, nil
+	}
 	if !ok {
 		r.logsStarted++
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -297,5 +298,67 @@ func TestNextPageOnAnotherServerIsRefused(t *testing.T) {
 	_, err := c.RepoSecrets(context.Background(), "acme/app")
 	if err == nil || !strings.Contains(err.Error(), "evil.example") {
 		t.Errorf("err = %v", err)
+	}
+}
+
+// cut answers with the start of a body and then drops the connection.
+func cut(w http.ResponseWriter) {
+	w.Header().Set("Content-Length", "1000")
+	w.WriteHeader(http.StatusOK)
+	fmt.Fprint(w, `{"jobs":[`)
+}
+
+// A connection that drops while the answer is being read is asked for
+// again, and a list of jobs that keeps dropping is asked for in smaller
+// pages.
+func TestAnswerThatIsCutOffIsAskedForAgain(t *testing.T) {
+	asked := 0
+	c, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if asked++; asked == 1 {
+			cut(w)
+			return
+		}
+		fmt.Fprint(w, `{"jobs":[{"id":7,"name":"build"}]}`)
+	})
+	jobs, err := c.Jobs(context.Background(), "acme/shop", 1)
+	if err != nil || len(jobs) != 1 || jobs[0].ID != 7 || asked != 2 {
+		t.Errorf("jobs = %+v, err = %v, asked %d times", jobs, err, asked)
+	}
+
+	var sizes []string
+	c, _ = serve(t, func(w http.ResponseWriter, r *http.Request) {
+		size := r.URL.Query().Get("per_page")
+		sizes = append(sizes, size)
+		if size == "100" {
+			cut(w)
+			return
+		}
+		fmt.Fprint(w, `{"jobs":[{"id":7,"name":"build"}]}`)
+	})
+	jobs, err = c.Jobs(context.Background(), "acme/huge", 1)
+	if err != nil || len(jobs) != 1 {
+		t.Errorf("jobs = %+v, err = %v", jobs, err)
+	}
+	if want := []string{"100", "100", "100", "25"}; !reflect.DeepEqual(sizes, want) {
+		t.Errorf("page sizes asked for = %v, want %v", sizes, want)
+	}
+
+	c, _ = serve(t, func(w http.ResponseWriter, r *http.Request) { cut(w) })
+	var dropped *Dropped
+	if _, err := c.Jobs(context.Background(), "acme/down", 1); !errors.As(err, &dropped) {
+		t.Errorf("err = %v, want a dropped connection", err)
+	}
+}
+
+func TestRunsOfAsksForOneCommit(t *testing.T) {
+	c, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("head_sha"); got != "abc123" {
+			t.Errorf("head_sha = %q", got)
+		}
+		fmt.Fprint(w, `{"workflow_runs":[{"id":2,"created_at":"2026-01-13T10:00:00Z"},{"id":1,"created_at":"2026-01-12T10:00:00Z"}]}`)
+	})
+	runs, err := c.RunsOf(context.Background(), "acme/shop", "abc123")
+	if err != nil || len(runs) != 2 || runs[0].ID != 1 {
+		t.Errorf("runs = %+v, err = %v", runs, err)
 	}
 }

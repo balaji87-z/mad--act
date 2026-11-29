@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,6 +37,8 @@ type fakeGitHub struct {
 	mu       sync.Mutex
 	repos    []*fakeRepo
 	requests []string
+	// listings are the questions asked about the builds of a repository.
+	listings []string
 	// refuse answers every request whose path contains it with 403.
 	refuse string
 	// limited answers every request with a used-up request limit.
@@ -415,6 +418,7 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 		}
 		http.Error(w, `{"message":"Not Found"}`, http.StatusNotFound)
 	case rest == "actions/runs":
+		g.listings = append(g.listings, req.URL.RawQuery)
 		created := req.URL.Query().Get("created")
 		var from, to time.Time
 		if before, ok := strings.CutPrefix(created, "<"); ok {
@@ -425,10 +429,14 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 			from, _ = time.Parse(time.RFC3339, a)
 			to, _ = time.Parse(time.RFC3339, b)
 		}
+		of := req.URL.Query().Get("head_sha")
+		if of != "" {
+			to = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+		}
 		runs := []map[string]any{}
 		for _, run := range r.runs {
 			at, _ := time.Parse(time.RFC3339, run.created)
-			if at.Before(from) || at.After(to) {
+			if at.Before(from) || at.After(to) || (of != "" && r.commits[run.commit] != of) {
 				continue
 			}
 			runs = append(runs, map[string]any{
@@ -533,12 +541,13 @@ func (g *fakeGitHub) verdicts(t *testing.T, wantStatus int, args ...string) (map
 type scanJSON struct {
 	Projects int `json:"projects_checked"`
 	Scan     struct {
-		Builds  int      `json:"builds_read"`
-		Logs    int      `json:"logs_searched"`
-		Forks   []string `json:"forks_left_out"`
-		Empty   []string `json:"empty_projects"`
-		LogsOff bool     `json:"logs_not_asked_for"`
-		Failed  []struct {
+		Builds   int      `json:"builds_read"`
+		Logs     int      `json:"logs_searched"`
+		Forks    []string `json:"forks_left_out"`
+		Empty    []string `json:"empty_projects"`
+		LogsOff  bool     `json:"logs_not_asked_for"`
+		LogsGone int      `json:"logs_no_longer_held"`
+		Failed   []struct {
 			Project string `json:"project"`
 		} `json:"could_not_be_read"`
 	} `json:"scan"`
@@ -616,7 +625,7 @@ func TestScanJSON(t *testing.T) {
 		}
 	}
 
-	if got.Projects != 14 || got.Scan.Builds != 9 || len(got.Scan.Forks) != 1 || got.Scan.Forks[0] != "acme/forked-lib" ||
+	if got.Projects != 14 || got.Scan.Builds != 8 || len(got.Scan.Forks) != 1 || got.Scan.Forks[0] != "acme/forked-lib" ||
 		len(got.Scan.Empty) != 1 || got.Scan.Empty[0] != "acme/empty" {
 		t.Errorf("summary = %+v", got.Scan)
 	}
@@ -751,6 +760,84 @@ func TestScanAgain(t *testing.T) {
 		if s.Name == "API_KEY" && (len(s.Stored) != 1 || s.Stored[0].State != "not replaced") {
 			t.Errorf("API_KEY = %+v", s.Stored)
 		}
+	}
+}
+
+// A commit whose lockfile names the poisoned version can be built long
+// after the attack, from a cache or a mirror. Those builds are asked for by
+// commit: the scan does not list every build made since.
+func TestScanAsksForLaterBuildsByCommit(t *testing.T) {
+	g := newFakeGitHub(t)
+	r := g.repo("checkout-api")
+	ci := ".github/workflows/ci.yml"
+	// A build of the poisoned commit a week later, and builds of the fixed
+	// commit before and after it, which have nothing to say.
+	r.runs = append(r.runs,
+		fakeRun{id: 1004, number: 43, path: ci, commit: "fixed", created: "2026-01-16T09:00:00Z", jobs: []fakeJob{ok("test", "Run npm ci=success")}},
+		fakeRun{id: 1005, number: 44, path: ci, commit: "project", created: "2026-01-19T09:00:00Z", jobs: []fakeJob{ok("test", "Run npm ci=success")}},
+		fakeRun{id: 1006, number: 45, path: ci, commit: "fixed", created: "2026-01-21T09:00:00Z", jobs: []fakeJob{ok("test", "Run npm ci=success")}})
+
+	_, got := g.verdicts(t, 1, "acme/checkout-api")
+	found := got.result(t, "2026-fast-cache", "checkout-api")
+	if found.Verdict != "CONFIRMED" || !strings.Contains(found.Findings[0].Text, "2 builds installed fast-cache 6.0.0") ||
+		!strings.Contains(found.Findings[0].Text, "the last build 44 of ci.yml on 2026-01-19 at 09:00 UTC") {
+		t.Errorf("checkout-api: %s, findings = %+v", found.Verdict, found.Findings)
+	}
+
+	byCommit := 0
+	for _, query := range g.listings {
+		values, _ := url.ParseQuery(query)
+		if values.Get("head_sha") != "" {
+			if values.Get("head_sha") != r.commits["project"] {
+				t.Errorf("asked for the builds of %s, which does not name the poisoned version", values.Get("head_sha"))
+			}
+			byCommit++
+			continue
+		}
+		// The attack ended on 12 January at 13:00. The other incident of
+		// the test is in February.
+		if from, to, ok := strings.Cut(values.Get("created"), ".."); ok && strings.HasPrefix(from, "2026-01-") && to > "2026-01-12T13:00:00Z" {
+			t.Errorf("listed the builds from %s to %s, after the attack", from, to)
+		}
+	}
+	if byCommit == 0 {
+		t.Error("the builds of the commit that names the poisoned version were not asked for")
+	}
+}
+
+// GitHub deletes logs by age. Once it has said that it no longer holds the
+// newest ones, the older ones are not asked for.
+func TestScanStopsAskingForLogsThatAreGone(t *testing.T) {
+	g := newFakeGitHub(t)
+	r := g.repo("near-miss")
+	for i := 0; i < 40; i++ {
+		build := ok("build", "Run npm ci=success")
+		build.logGone = true
+		r.runs = append(r.runs, fakeRun{id: int64(5000 + i), number: 100 + i, path: ".github/workflows/ci.yml", commit: "project",
+			created: fmt.Sprintf("2026-01-12T10:%02d:00Z", i), jobs: []fakeJob{build}})
+	}
+	for i := range r.runs {
+		for j := range r.runs[i].jobs {
+			r.runs[i].jobs[j].logGone = true
+		}
+	}
+
+	verdicts, got := g.verdicts(t, 0, "acme/near-miss")
+	if verdicts["2026-fast-cache"]["near-miss"] != "CLEAR" {
+		t.Errorf("near-miss is %s", verdicts["2026-fast-cache"]["near-miss"])
+	}
+	asked := 0
+	for _, path := range g.requests {
+		if strings.HasSuffix(path, "/logs") {
+			asked++
+		}
+	}
+	// Eight are asked for at once, so a few more than eight go out.
+	if asked < 8 || asked > 16 {
+		t.Errorf("asked for %d logs of builds whose logs are all gone", asked)
+	}
+	if got.Scan.LogsGone < 40 {
+		t.Errorf("the report counts %d logs as gone, of at least 40", got.Scan.LogsGone)
 	}
 }
 
