@@ -1,5 +1,12 @@
 # Start times are the publish times recorded by the npm registry for each
-# version. When npm removed the versions is not recorded, so no end is given.
+# version. npm does not publish when it removed them. GitHub published its
+# advisory for each of the eleven versions between 10:40 and 11:53 UTC that
+# day (the first and the last are in the references), and the build records
+# of public projects show installs of these versions succeeding until 11:03
+# UTC and failing from 11:43 UTC. The end given here, 12:30 UTC, is half an
+# hour after the last advisory. A lockfile that names one of the versions
+# counts whenever it was installed from, so a copy handed out later by a
+# cache or a mirror is still found.
 id: 2026-08-keyv-cacheable
 title: keyv and cacheable packages poisoned (Shai-Hulud worm, August 2026)
 summary: >-
@@ -15,57 +22,57 @@ packages:
   - ecosystem: npm
     name: keyv
     versions: ["6.0.0"]
-    window: {start: 2026-08-04T09:35:00Z}
+    window: {start: 2026-08-04T09:35:00Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: "@cacheable/net"
     versions: ["2.1.1"]
-    window: {start: 2026-08-04T10:09:44Z}
+    window: {start: 2026-08-04T10:09:44Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: "@cacheable/node-cache"
     versions: ["3.1.2"]
-    window: {start: 2026-08-04T10:10:34Z}
+    window: {start: 2026-08-04T10:10:34Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: cacheable
     versions: ["2.5.1"]
-    window: {start: 2026-08-04T10:10:44Z}
+    window: {start: 2026-08-04T10:10:44Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: flat-cache
     versions: ["6.1.24"]
-    window: {start: 2026-08-04T10:10:55Z}
+    window: {start: 2026-08-04T10:10:55Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: cacheable-request
     versions: ["13.0.20"]
-    window: {start: 2026-08-04T10:11:24Z}
+    window: {start: 2026-08-04T10:11:24Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: "@cacheable/memory"
     versions: ["2.2.1"]
-    window: {start: 2026-08-04T10:11:29Z}
+    window: {start: 2026-08-04T10:11:29Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: file-entry-cache
     versions: ["11.1.6"]
-    window: {start: 2026-08-04T10:13:02Z}
+    window: {start: 2026-08-04T10:13:02Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: "@cacheable/utils"
     versions: ["2.5.1"]
-    window: {start: 2026-08-04T10:14:21Z}
+    window: {start: 2026-08-04T10:14:21Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: cache-manager
     versions: ["7.2.10"]
-    window: {start: 2026-08-04T10:14:41Z}
+    window: {start: 2026-08-04T10:14:41Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
   - ecosystem: npm
     name: ecto
     versions: ["5.0.1"]
-    window: {start: 2026-08-04T10:28:01Z}
+    window: {start: 2026-08-04T10:28:01Z, end: 2026-08-04T12:30:00Z}
     starts_from: install-script
 traces:
   files: ["setup.mjs", "Math_Symbol.js", "math_init.js"]
@@ -73,6 +80,8 @@ traces:
   strings: ["Bun/1.3.13", "bun-dl-", "Shai-Hulud: Here We Go Again"]
 references:
   - https://osv.dev/vulnerability/MAL-2026-11524
+  - https://github.com/advisories/GHSA-mxgw-gq2g-4fq9
+  - https://github.com/advisories/GHSA-qp89-2g43-jg8j
   - https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026
   - https://socket.dev/blog/popular-npm-packages-in-the-keyv-and-cacheable-namespaces-compromised-in-active-supply-chain
   - https://www.aikido.dev/blog/keyv-and-friends-compromised-in-npm-supply-chain-attack

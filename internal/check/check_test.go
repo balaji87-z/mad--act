@@ -428,3 +428,38 @@ func write(t *testing.T, root, name, content string) {
 		t.Fatal(err)
 	}
 }
+
+// A tool that looks for poisoned packages keeps lockfiles that name them,
+// to test itself with. Nothing is installed from those.
+func TestLockfilesKeptAsTestFilesAreSetAside(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	bad := `{"lockfileVersion": 3, "packages": {"": {"name": "x"}, "node_modules/fast-cache": {"version": "6.0.0"}}}`
+	root := t.TempDir()
+	write(t, root, "package.json", `{"name": "scanner"}`)
+	write(t, root, "tests/fixtures/infected/package.json", `{"name": "infected"}`)
+	write(t, root, "tests/fixtures/infected/package-lock.json", bad)
+	write(t, root, "test-cases/no-lockfile/package.json", `{"name": "y", "dependencies": {"fast-cache": "6.0.0"}}`)
+	write(t, root, "testdata/clean/package.json", `{"name": "z", "dependencies": {"left-pad": "^1.0.0"}}`)
+	write(t, root, ".github/workflows/ci.yml", "jobs:\n  test:\n    steps:\n      - run: npm ci\n")
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Project(inc, p, nil)
+	if r.Verdict != Clear || len(r.Findings) != 0 {
+		t.Errorf("verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	if !hasNote(r, `2 files in folders of test files name or ask for a poisoned version; no build installs from them, so they are not counted: "test-cases/no-lockfile/package.json", "tests/fixtures/infected/package-lock.json"`) {
+		t.Errorf("notes = %q", r.Notes)
+	}
+
+	// A build that installs from the folder makes it the project's own.
+	write(t, root, ".github/workflows/e2e.yml", "jobs:\n  e2e:\n    steps:\n      - run: npm ci\n        working-directory: tests/fixtures/infected\n")
+	if p, err = project.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	r = Project(inc, p, nil)
+	if r.Verdict != Listed || !hasFinding(r, Listed, "tests/fixtures/infected/package-lock.json names fast-cache 6.0.0") {
+		t.Errorf("installed by a build: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+}

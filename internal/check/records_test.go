@@ -728,3 +728,20 @@ func TestPackageJSONOutOfStepWithItsLockfile(t *testing.T) {
 		t.Errorf("an earlier commit: verdict %s, findings %+v, advice %q", r.Verdict, r.Findings, r.Advice)
 	}
 }
+
+// The first and the last build of a finding are the first and the last by
+// the times the finding prints, which are the times their jobs started.
+func TestFirstAndLastBuildAreInTheOrderOfTheirTimes(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	p := planted(t, "checkout-api")
+	// A build that was made first and whose job waited for a machine.
+	waited := build(p, "ci.yml", "2026-01-12T10:00:00Z", job("test", "Run npm ci=success"))
+	waited.Number = 8
+	waited.Jobs[0].Started = at("2026-01-12T10:20:00Z")
+	prompt := build(p, "ci.yml", "2026-01-12T10:05:00Z", job("test", "Run npm ci=success"))
+	prompt.Number = 9
+	r := ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{waited, prompt}})
+	if !hasFinding(r, Confirmed, "The first was build 9 of ci.yml on 2026-01-12 at 10:05 UTC, the last build 8 of ci.yml on 2026-01-12 at 10:20 UTC") {
+		t.Errorf("findings = %+v", r.Findings)
+	}
+}

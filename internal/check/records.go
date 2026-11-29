@@ -648,10 +648,11 @@ func (c *checker) findingsFor(exposures []exposure) {
 			order = append(order, key)
 		}
 		g.runs[e.run] = true
-		if e.run.Started.Before(g.first.run.Started) {
+		// By the time that is printed for each, so that the first never
+		// reads as later than the last.
+		if when := e.job.when(e.run); when.Before(g.first.job.when(g.first.run)) {
 			g.first = e
-		}
-		if e.run.Started.After(g.last.run.Started) {
+		} else if when.After(g.last.job.when(g.last.run)) {
 			g.last = e
 		}
 	}

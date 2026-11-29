@@ -218,6 +218,48 @@ func (c *checker) files(past []project.PastLockfile) {
 		c.buildSteps()
 	}
 	c.unreadableFiles()
+	switch n := len(c.aside); {
+	case n == 1:
+		c.note("%s is in a folder of test files and names or asks for a poisoned version; no build installs from it, so it is not counted", c.aside[0])
+	case n > 1:
+		sort.Strings(c.aside)
+		c.note("%d files in folders of test files name or ask for a poisoned version; no build installs from them, so they are not counted: %s",
+			n, quoteList(c.aside, 3))
+	}
+}
+
+// testFolders are the folder names that hold a project's test files.
+var testFolders = map[string]bool{
+	"test": true, "tests": true, "__tests__": true, "testdata": true, "test-data": true, "test_data": true,
+	"fixture": true, "fixtures": true, "__fixtures__": true, "test-cases": true, "test_cases": true,
+	"testcases": true, "__mocks__": true,
+}
+
+// testFile reports whether a lockfile or a package.json is test material
+// and not the project's own: it is under a folder of test files, and no
+// build command installs from its folder. Tools that look for poisoned
+// packages keep lockfiles that name them, to test themselves with.
+func (c *checker) testFile(file string) bool {
+	dir := path.Dir(file)
+	under := false
+	for _, folder := range strings.Split(dir, "/") {
+		if testFolders[strings.ToLower(folder)] {
+			under = true
+		}
+	}
+	if !under {
+		return false
+	}
+	for _, wf := range c.p.Workflows {
+		for _, job := range wf.Jobs {
+			for _, in := range job.Installs {
+				if !in.Outside && in.Dir != "" && workflow.SameName(in.Dir, dir) {
+					return false
+				}
+			}
+		}
+	}
+	return true
 }
 
 func (c *checker) verdict() Verdict {
@@ -251,6 +293,9 @@ type checker struct {
 
 	rules   []ruleHit
 	fetches []fetchHit
+	// aside are the files in folders of test files that name or ask for a
+	// poisoned version and that no build installs from.
+	aside []string
 	// loose are the build commands that do not keep to a lockfile which
 	// package.json has moved on from, where that let a poisoned version in.
 	loose []string
@@ -300,6 +345,15 @@ func (c *checker) note(format string, args ...any) {
 // lockfiles looks for the poisoned versions in the lockfiles as they are now.
 func (c *checker) lockfiles() {
 	for _, lf := range c.p.Lockfiles {
+		if c.testFile(lf.Path) {
+			for _, e := range lf.Entries {
+				if c.inc.IsBad(e.Name, e.Version) {
+					c.aside = appendNew(c.aside, lf.Path)
+					break
+				}
+			}
+			continue
+		}
 		type key struct{ name, version string }
 		places := map[key][]string{}
 		var order []key
@@ -348,6 +402,10 @@ func (c *checker) history(past []project.PastLockfile) {
 		for _, e := range old.Entries {
 			k := key{old.Path, e.Name, e.Version}
 			if !c.inc.IsBad(e.Name, e.Version) {
+				continue
+			}
+			if c.testFile(old.Path) {
+				c.aside = appendNew(c.aside, old.Path)
 				continue
 			}
 			if current[k] {
@@ -403,6 +461,16 @@ func (c *checker) history(past []project.PastLockfile) {
 func (c *checker) rulesWithoutLockfile() {
 	for _, mf := range c.p.Manifests {
 		if _, locked := c.p.LockfileFor(mf.Path); locked {
+			continue
+		}
+		if c.testFile(mf.Path) {
+			for _, name := range c.inc.PackageNames() {
+				for _, rule := range mf.Manifest.RulesFor(name) {
+					if answer, _ := c.accepts(name, rule.Spec); c.inc.AllVersions(name) || answer != manifest.No {
+						c.aside = appendNew(c.aside, mf.Path)
+					}
+				}
+			}
 			continue
 		}
 		direct := false
@@ -571,7 +639,7 @@ func (c *checker) outOfStep() {
 	}
 	for _, mf := range c.p.Manifests {
 		lf, drifts := c.p.OutOfStep(mf)
-		if len(drifts) == 0 {
+		if len(drifts) == 0 || c.testFile(mf.Path) {
 			continue
 		}
 		command := c.looseInstall(lf)
