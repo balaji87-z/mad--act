@@ -350,9 +350,11 @@ func TestAServiceThatFailsIsNotAGap(t *testing.T) {
 	}
 
 	// A package the registry does not know is different: the file is
-	// written, without a window, and says so.
-	f.broken = nil
-	d, inc, _ := mustStart(t, f, Asked{Records: []string{"MAL-0000-1"}})
+	// written, without a window, and says so. It is asked of a registry
+	// of its own: the first one may still be answering a request that was
+	// given up when the other failed, and must not be changed under it.
+	known := &fake{records: f.records, packages: f.packages}
+	d, inc, _ := mustStart(t, known, Asked{Records: []string{"MAL-0000-1"}})
 	if w := inc.PackageWindow("tiny-helper"); w.Start != nil || !noted(d, "does not know the package tiny-helper") {
 		t.Errorf("window %v, notes %q", w, d.Notes)
 	}
