@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first step, the replacement guides, was built on 2026-11-29 (see "Stage 3 in steps"). Stages 4 and 5 are not started. There are eight commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first two steps, the replacement guides and the dashboard, were built on 2026-11-29 (see "Stage 3 in steps"). Stages 4 and 5 are not started. There are nine commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, and `mad-act dashboard` writes one page that shows how far the response has got (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -467,7 +467,7 @@ Not built yet in step C: lists in JSON; the tree for the minute of each build; a
 | Step | What is built | State |
 |---|---|---|
 | A | Replacement guides (9): for each kind of secret, how to cancel the old value, make a new one, store it and look for use of the old one. `mad-act guide`, and the same guides in the tasks and, with `--guides`, in the reports. | Built on 2026-11-29 |
-| B | The dashboard: one page that shows the open incidents, the affected projects and how far the replacing has got. | Not started |
+| B | The dashboard, `mad-act dashboard`: one page that shows the open incidents, the affected projects and how far the replacing has got. | Built on 2026-11-29 |
 | C | The public checker (12) as a page anyone can run: enter a public GitHub project, see whether a known attack reached it. | Not started |
 | D | Hosting the checker, and the launch. | Not started; whether it is hosted is an open decision |
 
@@ -478,7 +478,7 @@ How the guides work:
 3. A guide is three texts, cancel, new and look, and where there is one a better way that stores no long-lived secret at all (GitHub's OpenID Connect, npm's trusted publishing). The fourth step, storing the new value in GitHub, is the same for every secret, so it is written once.
 4. In a task the storing step is exact: the tool knows the project, and from the scan whether the secret is the project's, an environment's or the organisation's.
 
-Choices made:
+Choices made for the guides:
 
 - **Cancel comes first.** The usual advice for a routine change is to make the new value, switch over, then cancel the old one, so that nothing stops. These guides are for a value that someone else may hold. Until it is cancelled it works for them too, and a build that stops in the meantime costs less.
 - **The guide always agrees with the kind.** The same name cannot be listed as a payment key and get the steps for a chat webhook, because the guide is looked up inside the kind the list shows.
@@ -489,6 +489,23 @@ Choices made:
 - **A secret that needs no replacing gets no guide**: one held only by jobs that install with install scripts off, when the malware starts from an install script.
 
 Not built in step A: automatic replacement; guides chosen by anything other than the name (the workflow step that uses a secret often names the service); and a check that the sources still exist.
+
+How the dashboard works:
+
+1. `mad-act dashboard` scans as `mad-act scan` does. It keeps nothing between runs of its own: the page is made from that one scan.
+2. An incident is **open** while one of the items of a project's checklist is: a secret in reach that GitHub does not show as changed since the attack, or a file that still names the poisoned code. An incident that reached a project and has nothing open is listed apart, and one that reached nothing is only counted.
+3. The four numbers at the top count the open incidents, the projects reached, the secrets replaced and the open items. A secret of one project is counted once, however many incidents put it in reach, and as replaced only when it was changed after the last of them.
+4. Each project opens to show what the task for it would say: what was found, the jobs, the checklist and the advice. Under the projects are the secrets in reach, and the guides of step A for them.
+
+Choices made for the dashboard:
+
+- **A file, not a server.** The tool stays a command that runs and ends. A page that somebody has to keep running, with a login in front of it, is a different product and a new thing to attack. A file can go wherever the team already keeps things only its own people can read.
+- **No script, and nothing from the network.** The page says so to the browser too, with a content security policy that allows styles and nothing else. Parts open and close with the browser's own `<details>`. So the page cannot leak who opened it, and it reads the same from disk, in mail and on a server.
+- **Everything from the projects is escaped.** The names of files, packages, jobs and secrets are chosen by whoever can write to a project, and an attacker may be one of them. The page is made with Go's `html/template`, which escapes each value for the place it lands in and drops a link that is not a web address. A test plants markup in each of them.
+- **Open means open for the tool.** The page cannot know that an old value was cancelled, so "nothing open" is worded as "nothing left that the tool can check", the same limit the task and the report state.
+- **It scans again each time.** The scan does not save its results, only the record of builds, so a page cannot be made from an earlier run.
+
+Not built in step B: history (the page shows today, not how the numbers moved); a page for several organisations; filters and search; and making the page from a saved scan without scanning again.
 
 ### The test on a real attack
 

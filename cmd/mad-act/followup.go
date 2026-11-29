@@ -213,6 +213,60 @@ func isGone(err error) bool {
 	return errors.As(err, &e) && e.Status == 410
 }
 
+const dashboardUsage = `mad-act dashboard writes one page that shows where the response stands.
+
+Usage:
+  mad-act dashboard [options] owner ...
+  mad-act dashboard [options] owner/project ...
+
+It scans as "mad-act scan" does and writes a page of HTML: the incidents
+with something still open, the projects each one reached with what was
+found and what is done, the secrets in reach with whether GitHub shows
+each as replaced, and how to replace them.
+
+The page is one file that holds everything it needs. It loads nothing from
+the network and runs no script, so it can be opened from disk, mailed, or
+put on a web server as it is. It is a picture of one scan: run the command
+again, on a schedule if you like, to bring it up to date.
+
+The page names the projects and the secrets that were in reach, though
+never the value of a secret. Publish it only where the people who may read
+it may know that.
+
+Options:
+  --out file        write the page to a file instead of printing it
+  and every option of "mad-act scan" except --all, --guides and --json
+
+Exit status: 0 when no project is CONFIRMED, LISTED or POSSIBLE, 1 when one
+is, 2 when the scan could not run or a project could not be read.
+`
+
+func runDashboard(args []string, stdout, stderr io.Writer) int {
+	var out *string
+	done, status := scanFor("dashboard", dashboardUsage, args, stderr, func(fs *flag.FlagSet) {
+		out = fs.String("out", "", "")
+	})
+	if done == nil {
+		return status
+	}
+	defer done.done()
+
+	page, err := report.Dashboard(done.run, done.now, versionString())
+	if err != nil {
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return 2
+	}
+	if *out == "" {
+		fmt.Fprint(stdout, page)
+	} else if err := os.WriteFile(*out, []byte(page), 0o644); err != nil {
+		fmt.Fprintln(stderr, "mad-act:", err)
+		return 2
+	} else {
+		fmt.Fprintf(stdout, "dashboard written to %s\n", *out)
+	}
+	return done.status(stderr)
+}
+
 func runReport(args []string, stdout, stderr io.Writer) int {
 	var out *string
 	var all *bool

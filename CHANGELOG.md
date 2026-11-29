@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+New, the second step of stage 3: the dashboard.
+
+- `mad-act dashboard owner ...` scans and writes one page of HTML that shows where the response stands: the open incidents, the projects each one reached with what was found and what is done, the secrets in reach with whether each is replaced, and how to replace them. The page is one file that loads nothing from the network and runs no script. `--out file` writes it to a file.
+
 New, the first step of stage 3: replacement guides.
 
 - `mad-act guide NAME ...` says how to replace a secret, going by its name, in four steps: cancel the old value where it was issued, make a new one, store it in GitHub, and look for use of the old one. There are 23 guides, among them AWS, Google Cloud, Azure, Cloudflare, npm, PyPI, Docker Hub, GitHub, Stripe, Slack and HashiCorp Vault, and a general one for each other kind of secret. A guide for one provider names that provider's own page as its source.

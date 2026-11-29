@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident, and it says how to replace each kind of secret that was in reach. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -25,9 +25,9 @@ On GitHub it also reads the build records:
 - the date each stored secret was last changed, to show which have been replaced since, and how long that took
 - and it can keep its own record of builds, which outlives the 90 days GitHub keeps them
 
-After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, and a report on the incident for managers and auditors.
+After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, a report on the incident for managers and auditors, and a dashboard: one page that shows the open incidents, the projects reached and how many secrets are replaced.
 
-It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks` and `report`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report` and `dashboard`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
 
 ## Try it
 
@@ -328,6 +328,36 @@ With `--open`, each task is opened as an issue in its own project. **This is the
 
 `mad-act report` scans, and writes one report in Markdown for each incident that reached a project, for the people who were not part of the response: a summary, the time to safe, a timeline (the attack, each build that ran it, each secret replaced), every project that was reached with what was found and what is done, the open items, the projects that could not be settled, what the report does not cover, and how it was made. [testdata/expected-incident-report.md](testdata/expected-incident-report.md) is the report on the made-up incident of the tests, and [planted/results/incident-report.md](planted/results/incident-report.md) the one on the planted attack that was played out on GitHub.
 
+### The dashboard
+
+```
+./mad-act dashboard --out dashboard.html your-org
+```
+
+`mad-act dashboard` scans, and writes one page of HTML that shows where the response stands. This is the top of the page for the planted organisation of the tests, with the first project opened:
+
+![The dashboard for the planted organisation: four numbers at the top, then the first open incident with its progress bar and the projects it reached](docs/dashboard.png)
+
+What is on it:
+
+- **Four numbers at the top**: the open incidents, the projects that were reached, the secrets replaced out of the ones in reach, and the items still open.
+- **Each open incident**: what was poisoned and when, the time to safe, a bar for the secrets replaced, and every project it reached. A project opens to show what was found, with links to the builds, the jobs that ran the poisoned code, its checklist, and what would keep the next attack out.
+- **The secrets in reach of each incident**, most powerful first, each marked replaced, not replaced, not stored now or needs no replacing, and under them the guide for replacing each kind.
+- **The incidents with nothing left that the tool can check**, the projects that could not be settled, the incidents that reached nothing, and what the page does not cover.
+
+An incident is open while a secret in reach is not replaced or a file still names the poisoned code. Those are the things the tool can see. Whether an old value was cancelled where it was issued it cannot see, and the page says so.
+
+The page is one file. It loads nothing from the network and runs no script, so it can be opened from disk, mailed, or put on a web server as it is. It is a picture of one scan and does not change by itself. To keep it up to date, run the command on a schedule:
+
+```
+# every hour
+0 * * * *  cd /srv/mad-act && ./mad-act dashboard --state state --out /var/www/internal/mad-act.html your-org
+```
+
+**The page names your projects and the secrets that were in reach**, though never the value of a secret. Put it only where the people who can read it may know that.
+
+The whole page for the planted organisation is [testdata/expected-dashboard.html](testdata/expected-dashboard.html).
+
 ## Verdicts
 
 | Verdict | Meaning |
@@ -525,7 +555,7 @@ go test ./...
 
 To publish a release, add a section for the new version to [CHANGELOG.md](CHANGELOG.md) and push a tag for it, such as `v0.2.0`. The [release workflow](.github/workflows/release.yml) then runs the tests, builds the downloads with `scripts/build-release.sh` and publishes them with that section as the text of the release.
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml` and `testdata/expected-incident-report.md` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml`, `testdata/expected-incident-report.md` and `testdata/expected-dashboard.html` before committing.
 
 ## Licence
 

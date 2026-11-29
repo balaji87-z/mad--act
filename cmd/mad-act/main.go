@@ -59,6 +59,11 @@ Usage:
                                          each incident for managers and
                                          auditors (see "mad-act report
                                          --help")
+  mad-act dashboard [options] owner ...  the same scan, and one page of HTML
+                                         that shows the open incidents, the
+                                         projects reached and how far the
+                                         replacing of secrets has got (see
+                                         "mad-act dashboard --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -134,6 +139,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runTasks(args[1:], stdout, stderr)
 	case "report":
 		return runReport(args[1:], stdout, stderr)
+	case "dashboard":
+		return runDashboard(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "new":
