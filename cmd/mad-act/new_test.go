@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -41,6 +42,13 @@ func fakeRecord(t *testing.T) (osvURL, registryURL string, asked *[]string) {
 	}
 
 	asked = new([]string)
+	// The command asks for several things at once.
+	var mu sync.Mutex
+	note := func(what string) {
+		mu.Lock()
+		defer mu.Unlock()
+		*asked = append(*asked, what)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /osv/v1/query", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -50,7 +58,7 @@ func fakeRecord(t *testing.T) (osvURL, registryURL string, asked *[]string) {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		*asked = append(*asked, "osv "+body.Package.Ecosystem+" "+body.Package.Name)
+		note("osv " + body.Package.Ecosystem + " " + body.Package.Name)
 		var found []map[string]any
 		for _, record := range records {
 			for _, affected := range record["affected"].([]any) {
@@ -64,7 +72,7 @@ func fakeRecord(t *testing.T) (osvURL, registryURL string, asked *[]string) {
 		json.NewEncoder(w).Encode(map[string]any{"vulns": found})
 	})
 	mux.HandleFunc("GET /osv/v1/vulns/{id}", func(w http.ResponseWriter, r *http.Request) {
-		*asked = append(*asked, "osv "+r.PathValue("id"))
+		note("osv " + r.PathValue("id"))
 		record, ok := records[r.PathValue("id")]
 		if !ok {
 			http.Error(w, `{"code":5,"message":"Vulnerability not found"}`, http.StatusNotFound)
@@ -73,7 +81,7 @@ func fakeRecord(t *testing.T) (osvURL, registryURL string, asked *[]string) {
 		json.NewEncoder(w).Encode(record)
 	})
 	mux.HandleFunc("GET /registry/{name}", func(w http.ResponseWriter, r *http.Request) {
-		*asked = append(*asked, "registry "+r.PathValue("name"))
+		note("registry " + r.PathValue("name"))
 		data, err := os.ReadFile(filepath.Join(newData, "registry", r.PathValue("name")+".json"))
 		if err != nil {
 			http.NotFound(w, r)
