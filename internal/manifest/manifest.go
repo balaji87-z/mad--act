@@ -14,6 +14,87 @@ import (
 type Manifest struct {
 	Name  string `json:"name"`
 	Rules []Rule `json:"rules"`
+	// PackageManager is the install program the project pins and its
+	// version, such as "pnpm@10.4.1".
+	PackageManager string `json:"package_manager,omitempty"`
+	// Builds is what the file's "pnpm" block says about install scripts.
+	Builds Builds `json:"builds"`
+}
+
+// Builds is what a pnpm project says about the install scripts of the
+// packages it installs. pnpm from version 10 runs them only for the
+// packages a project allows.
+type Builds struct {
+	// All is set when the project lets every package run its install
+	// scripts, or decides it in a way the tool does not follow.
+	All bool `json:"all,omitempty"`
+	// Allowed are the packages the project names as allowed.
+	Allowed []string `json:"allowed,omitempty"`
+}
+
+// Allows reports whether the settings let the package run its install
+// scripts.
+func (b Builds) Allows(pkg string) bool {
+	if b.All {
+		return true
+	}
+	for _, name := range b.Allowed {
+		if name == pkg {
+			return true
+		}
+	}
+	return false
+}
+
+// Add takes the settings of another file of the same project into account.
+func (b *Builds) Add(other Builds) {
+	b.All = b.All || other.All
+	b.Allowed = append(b.Allowed, other.Allowed...)
+}
+
+// BuildsFrom reads pnpm's settings about install scripts, from the "pnpm"
+// block of package.json or from pnpm-workspace.yaml. A setting that allows
+// some versions of a package counts as allowing the package.
+func BuildsFrom(settings map[string]any) Builds {
+	var b Builds
+	allow := func(matcher string) {
+		if name, _ := splitAlias(strings.TrimSpace(matcher)); name != "" {
+			b.Allowed = append(b.Allowed, name)
+		}
+	}
+	if list, ok := settings["onlyBuiltDependencies"].([]any); ok {
+		for _, item := range list {
+			if matcher, ok := item.(string); ok {
+				allow(matcher)
+			}
+		}
+	}
+	if byPackage, ok := settings["allowBuilds"].(map[string]any); ok {
+		for matcher, allowed := range byPackage {
+			if allowed == true {
+				allow(matcher)
+			}
+		}
+	}
+	// What "permissions" grants a package is not read: naming it is taken
+	// as allowing it.
+	if byPackage, ok := settings["permissions"].(map[string]any); ok {
+		for matcher := range byPackage {
+			allow(matcher)
+		}
+	}
+	if settings["dangerouslyAllowAllBuilds"] == true {
+		b.All = true
+	}
+	// A list kept in another file is not read. And where a project only
+	// names the packages that must not run scripts, every other may.
+	for _, key := range []string{"onlyBuiltDependenciesFile", "neverBuiltDependencies"} {
+		if _, set := settings[key]; set {
+			b.All = true
+		}
+	}
+	sort.Strings(b.Allowed)
+	return b
 }
 
 // Rule is one line of a dependency list in package.json.
@@ -36,6 +117,11 @@ func Parse(data []byte) (*Manifest, error) {
 	}
 	m := &Manifest{}
 	_ = json.Unmarshal(raw["name"], &m.Name)
+	_ = json.Unmarshal(raw["packageManager"], &m.PackageManager)
+	var pnpm map[string]any
+	if json.Unmarshal(raw["pnpm"], &pnpm) == nil {
+		m.Builds = BuildsFrom(pnpm)
+	}
 
 	for _, group := range groups {
 		var deps map[string]any

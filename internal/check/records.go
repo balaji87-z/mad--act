@@ -188,6 +188,9 @@ type exposure struct {
 	pkg, version string
 	// scripts is set when install scripts decide whether the code ran.
 	scripts bool
+	// heldBy names the install program that left the package's install
+	// script unrun, when it did.
+	heldBy string
 
 	run   *Run
 	job   *RunJob
@@ -382,26 +385,43 @@ func (c *checker) expose(sub *checker, run *Run, job *RunJob, path string, wj *w
 	type version struct{ name, version string }
 	got := map[version]answer{}
 	unsure := map[version]bool{}
+	// held names the install program that leaves the version's install
+	// script unrun, and ran is set once a lockfile the job may have
+	// installed from is one where nothing does.
+	held := map[version]string{}
+	ran := map[version]bool{}
 	var order []version
 	for _, t := range sub.taken {
 		v := version{t.name, t.version}
 		if _, seen := got[v]; !seen {
 			order = append(order, v)
 		}
-		if a, folder := installed(run.Files, job, wj, t.path); a > got[v] {
+		a, folder := installed(run.Files, job, wj, t.path)
+		if a > got[v] {
 			got[v], unsure[v] = a, folder
+		}
+		if a != no {
+			if by, ok := run.Files.HoldsScripts(t.path, t.name); ok {
+				held[v] = by
+			} else {
+				ran[v] = true
+			}
 		}
 	}
 	for _, v := range order {
+		by := held[v]
+		if ran[v] {
+			by = ""
+		}
 		switch {
 		case got[v] == yes:
-			add(exposure{verdict: Confirmed, pkg: v.name, version: v.version, scripts: true, why: "installed it",
+			add(exposure{verdict: Confirmed, pkg: v.name, version: v.version, scripts: true, heldBy: by, why: "installed it",
 				after: fmt.Sprintf(" installed %s %s", v.name, v.version)})
 		case got[v] == maybe && unsure[v]:
-			add(exposure{verdict: Possible, pkg: v.name, version: v.version, scripts: true, why: "may have installed it",
+			add(exposure{verdict: Possible, pkg: v.name, version: v.version, scripts: true, heldBy: by, why: "may have installed it",
 				after: fmt.Sprintf(" installed packages while a lockfile named %s %s; the workflow does not say which folder the install ran in, so which lockfile it used is not known", v.name, v.version)})
 		case got[v] == maybe:
-			add(exposure{verdict: Possible, pkg: v.name, version: v.version, scripts: true, why: "may have installed it",
+			add(exposure{verdict: Possible, pkg: v.name, version: v.version, scripts: true, heldBy: by, why: "may have installed it",
 				after: fmt.Sprintf(" started to install %s %s and the record does not show the install finishing", v.name, v.version)})
 		}
 	}
@@ -664,6 +684,7 @@ func (c *checker) jobsThatRan() {
 		latest time.Time
 		// scriptsOn is set once a build of the job had install scripts on.
 		scripts, scriptsOn bool
+		heldBy             string
 	}
 	entries := map[[2]string]*entry{}
 	var order [][2]string
@@ -689,7 +710,11 @@ func (c *checker) jobsThatRan() {
 		en.job.AllSecrets = en.job.AllSecrets || e.wj.AllSecrets
 		if e.scripts {
 			en.scripts = true
-			if !e.wj.ScriptsOff() && len(e.files.ScriptsOffConfig) == 0 {
+			switch {
+			case e.wj.ScriptsOff() || len(e.files.ScriptsOffConfig) > 0:
+			case e.heldBy != "":
+				en.heldBy = e.heldBy
+			default:
 				en.scriptsOn = true
 			}
 		}
@@ -711,6 +736,9 @@ func (c *checker) jobsThatRan() {
 		if en.scripts {
 			off := !en.scriptsOn
 			job.ScriptsOff = &off
+			if off {
+				job.ScriptsHeldBy = en.heldBy
+			}
 		}
 		if !en.wj.Token.Stated || en.wj.Token.All == "write-all" {
 			c.looseToken = appendNew(c.looseToken, job.Workflow)

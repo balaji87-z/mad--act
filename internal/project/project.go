@@ -12,7 +12,10 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/balaji87-z/mad-act/internal/lockfile"
 	"github.com/balaji87-z/mad-act/internal/manifest"
@@ -33,6 +36,10 @@ type Project struct {
 	// ScriptsOffConfig lists the settings files that switch install scripts
 	// off for the project.
 	ScriptsOffConfig []string
+	// Builds is what pnpm's settings files (pnpm-workspace.yaml, .npmrc)
+	// say about install scripts, by the folder they are in. What a
+	// package.json says is in its Manifest.
+	Builds map[string]manifest.Builds
 	// Problems lists files that exist but could not be read.
 	Problems []Problem
 }
@@ -180,7 +187,7 @@ func kindOf(name string) fileKind {
 		return manifestFile
 	case lockfile.IsUnread(name):
 		return unreadLockfile
-	case name == ".npmrc" || name == ".yarnrc.yml":
+	case name == ".npmrc" || name == ".yarnrc.yml" || name == "pnpm-workspace.yaml":
 		return settingsFile
 	}
 	if _, ok := lockfile.KindOf(name); ok {
@@ -225,6 +232,14 @@ func (p *Project) add(rel string, read func() ([]byte, error), parse func(data [
 	case settingsFile:
 		if switchesScriptsOff(name, data) {
 			p.ScriptsOffConfig = append(p.ScriptsOffConfig, rel)
+		}
+		if builds, ok := buildSettings(name, data); ok {
+			if p.Builds == nil {
+				p.Builds = map[string]manifest.Builds{}
+			}
+			b := p.Builds[path.Dir(rel)]
+			b.Add(builds)
+			p.Builds[path.Dir(rel)] = b
 		}
 	case lockfileFile:
 		if parse == nil {
@@ -372,8 +387,9 @@ func (p *Project) Provides(command string) bool {
 }
 
 // switchesScriptsOff reports whether a settings file stops install scripts
-// from running: "ignore-scripts=true" in .npmrc (read by npm and pnpm) or
-// "enableScripts: false" in .yarnrc.yml.
+// from running: "ignore-scripts=true" in .npmrc (read by npm and pnpm),
+// "enableScripts: false" in .yarnrc.yml, or "ignoreScripts: true" in
+// pnpm-workspace.yaml.
 func switchesScriptsOff(name string, data []byte) bool {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
@@ -383,9 +399,13 @@ func switchesScriptsOff(name string, data []byte) bool {
 		}
 		separator := "="
 		want := [2]string{"ignore-scripts", "true"}
-		if name == ".yarnrc.yml" {
+		switch name {
+		case ".yarnrc.yml":
 			separator = ":"
 			want = [2]string{"enableScripts", "false"}
+		case "pnpm-workspace.yaml":
+			separator = ":"
+			want = [2]string{"ignoreScripts", "true"}
 		}
 		key, value, ok := strings.Cut(line, separator)
 		if ok && strings.TrimSpace(key) == want[0] && strings.Trim(strings.TrimSpace(value), `"'`) == want[1] {
@@ -393,4 +413,75 @@ func switchesScriptsOff(name string, data []byte) bool {
 		}
 	}
 	return false
+}
+
+// buildSettings reads what a settings file says about which packages pnpm
+// lets run their install scripts. A file that cannot be read, or says
+// nothing about it, reports false.
+func buildSettings(name string, data []byte) (manifest.Builds, bool) {
+	switch name {
+	case "pnpm-workspace.yaml":
+		var settings map[string]any
+		if err := yaml.Unmarshal(data, &settings); err != nil {
+			// What it allows is not known, so nothing is taken as held.
+			return manifest.Builds{All: true}, true
+		}
+		return manifest.BuildsFrom(settings), true
+	case ".npmrc":
+		// The same settings can be written here in another spelling. They
+		// are rare in this file, so any of them is taken as allowing all.
+		scanner := bufio.NewScanner(bytes.NewReader(data))
+		for scanner.Scan() {
+			key, _, _ := strings.Cut(strings.TrimSpace(scanner.Text()), "=")
+			key = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(key), "_", "-"))
+			if strings.Contains(key, "allow-all-builds") || strings.Contains(key, "built-dependencies") || strings.Contains(key, "allow-builds") {
+				return manifest.Builds{All: true}, true
+			}
+		}
+	}
+	return manifest.Builds{}, false
+}
+
+// HoldsScripts reports whether the install program would have left the
+// install script of a package unrun when installing from the lockfile at
+// the path, and names the program. pnpm from version 10 runs the install
+// scripts only of the packages a project allows. The version is taken from
+// "packageManager" in the package.json beside the lockfile; where that does
+// not name pnpm 10 or later, the answer is no.
+func (p *Project) HoldsScripts(lockfilePath, pkg string) (by string, held bool) {
+	kind, _ := lockfile.KindOf(lockfilePath)
+	if kind != lockfile.PNPM {
+		return "", false
+	}
+	dir := path.Dir(lockfilePath)
+	var mf *manifest.Manifest
+	for _, m := range p.Manifests {
+		if path.Dir(m.Path) == dir {
+			mf = m.Manifest
+		}
+	}
+	if mf == nil {
+		return "", false
+	}
+	major, ok := pnpmMajor(mf.PackageManager)
+	if !ok || major < 10 {
+		return "", false
+	}
+	builds := mf.Builds
+	builds.Add(p.Builds[dir])
+	if builds.Allows(pkg) {
+		return "", false
+	}
+	return "pnpm " + strconv.Itoa(major), true
+}
+
+// pnpmMajor reads the major version out of "pnpm@10.4.1+sha512...".
+func pnpmMajor(packageManager string) (int, bool) {
+	version, ok := strings.CutPrefix(strings.TrimSpace(packageManager), "pnpm@")
+	if !ok {
+		return 0, false
+	}
+	first, _, _ := strings.Cut(version, ".")
+	major, err := strconv.Atoi(first)
+	return major, err == nil
 }

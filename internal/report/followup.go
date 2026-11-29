@@ -121,7 +121,7 @@ func task(in Incident, r check.Result, now time.Time) Task {
 			line := fmt.Sprintf("- `%s`, job `%s` (%s): secrets in reach: %s; built-in token: %s",
 				strings.TrimPrefix(job.Workflow, ".github/workflows/"), job.Job, job.Why, describeSecrets(job), job.Token)
 			if job.ScriptsOff != nil {
-				line += "; install scripts: " + describeScripts(inc, *job.ScriptsOff)
+				line += "; install scripts: " + describeScripts(inc, job)
 			}
 			say("%s", line)
 		}

@@ -79,11 +79,15 @@ type Job struct {
 	Job      string `json:"job"`
 	Why      string `json:"why"`
 	// ScriptsOff is nil when install scripts do not matter for this finding.
-	ScriptsOff *bool    `json:"install_scripts_off,omitempty"`
-	Secrets    []string `json:"secrets"`
-	AllSecrets bool     `json:"all_secrets,omitempty"`
-	Token      string   `json:"built_in_token"`
-	CloudKeys  bool     `json:"can_request_cloud_keys,omitempty"`
+	ScriptsOff *bool `json:"install_scripts_off,omitempty"`
+	// ScriptsHeldBy names the install program ("pnpm 10") when the scripts
+	// are off because that program does not run the install script of a
+	// package the project has not allowed, and not by a setting.
+	ScriptsHeldBy string   `json:"install_scripts_held_by,omitempty"`
+	Secrets       []string `json:"secrets"`
+	AllSecrets    bool     `json:"all_secrets,omitempty"`
+	Token         string   `json:"built_in_token"`
+	CloudKeys     bool     `json:"can_request_cloud_keys,omitempty"`
 	// Environment is the deployment environment the job names, whose
 	// secrets it is handed as well.
 	Environment string `json:"environment,omitempty"`
@@ -649,6 +653,10 @@ func (c *checker) jobs() {
 			}
 			if installs && scriptsMatter {
 				off := job.ScriptsOff() || len(c.p.ScriptsOffConfig) > 0
+				if !off {
+					out.ScriptsHeldBy = c.heldBy()
+					off = out.ScriptsHeldBy != ""
+				}
 				out.ScriptsOff = &off
 			}
 			if !job.Token.Stated || job.Token.All == "write-all" {
@@ -663,6 +671,25 @@ func (c *checker) jobs() {
 	if c.pastOnly && len(c.result.Jobs) > 0 {
 		c.note("the build jobs are read from the workflow files as they are now, which may differ from the ones at that commit")
 	}
+}
+
+// heldBy names the install program that would have left the install script
+// of every poisoned package the files name unrun, or "" when one of them
+// could have run: a lockfile that program does not govern, or a route that
+// follows no lockfile.
+func (c *checker) heldBy() string {
+	if len(c.taken) == 0 || len(c.rules) > 0 || len(c.fetches) > 0 {
+		return ""
+	}
+	by := ""
+	for _, t := range c.taken {
+		program, held := c.p.HoldsScripts(t.path, t.name)
+		if !held {
+			return ""
+		}
+		by = program
+	}
+	return by
 }
 
 // reaches reports whether a job would have fetched the poisoned package:

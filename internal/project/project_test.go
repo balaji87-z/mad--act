@@ -187,3 +187,66 @@ func TestFind(t *testing.T) {
 		t.Error("a folder that does not exist must be an error")
 	}
 }
+
+func TestPnpmHoldsInstallScripts(t *testing.T) {
+	tests := []struct {
+		name               string
+		manifest, settings string
+		npmrc              string
+		lockfile           string
+		want               string
+	}{
+		{name: "pnpm 10 and nothing allowed", manifest: `{"packageManager": "pnpm@10.34.5"}`, want: "pnpm 10"},
+		{name: "a later pnpm, with a checksum", manifest: `{"packageManager": "pnpm@12.11.0+sha512.abc"}`, want: "pnpm 12"},
+		{name: "other packages allowed", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "onlyBuiltDependencies:\n  - esbuild\n  - nx\n", want: "pnpm 10"},
+		{name: "allowed in the workspace file", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "onlyBuiltDependencies:\n  - keyv\n"},
+		{name: "one version allowed", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "allowBuilds:\n  esbuild: true\n  keyv@6.0.0 || 6.0.1: true\n"},
+		{name: "named and refused", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "allowBuilds:\n  keyv: false\n", want: "pnpm 10"},
+		{name: "allowed in package.json", manifest: `{"packageManager": "pnpm@10.1.0", "pnpm": {"onlyBuiltDependencies": ["keyv"]}}`},
+		{name: "every package allowed", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "dangerouslyAllowAllBuilds: true\n"},
+		{name: "every package allowed in .npmrc", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			npmrc: "dangerously-allow-all-builds=true\n"},
+		{name: "only a list of refused packages", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "neverBuiltDependencies:\n  - core-js\n"},
+		{name: "a list kept in another file", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "onlyBuiltDependenciesFile: allowed.json\n"},
+		{name: "a settings file that cannot be read", manifest: `{"packageManager": "pnpm@10.34.5"}`,
+			settings: "allowBuilds: [unclosed\n"},
+		{name: "pnpm 9 runs them", manifest: `{"packageManager": "pnpm@9.15.0"}`},
+		{name: "no version stated", manifest: `{"name": "x"}`},
+		{name: "another install program", manifest: `{"packageManager": "pnpm@10.34.5"}`, lockfile: "package-lock.json"},
+	}
+	for _, tt := range tests {
+		root := t.TempDir()
+		write(t, root, "package.json", tt.manifest)
+		if tt.settings != "" {
+			write(t, root, "pnpm-workspace.yaml", tt.settings)
+		}
+		if tt.npmrc != "" {
+			write(t, root, ".npmrc", tt.npmrc)
+		}
+		lock := tt.lockfile
+		if lock == "" {
+			lock = "pnpm-lock.yaml"
+			write(t, root, lock, "lockfileVersion: '9.0'\n")
+		} else {
+			write(t, root, lock, `{"lockfileVersion": 3, "packages": {}}`)
+		}
+		p, err := Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(p.Problems) > 0 {
+			t.Errorf("%s: problems %v", tt.name, p.Problems)
+		}
+		by, held := p.HoldsScripts(lock, "keyv")
+		if by != tt.want || held != (tt.want != "") {
+			t.Errorf("%s: HoldsScripts = %q, %v; want %q", tt.name, by, held, tt.want)
+		}
+	}
+}

@@ -543,3 +543,79 @@ func TestListSettlesWhatPackagesBringIn(t *testing.T) {
 		t.Errorf("records with a gap: %s", r.Verdict)
 	}
 }
+
+// pnpm from version 10 runs the install scripts only of the packages a
+// project allows, so a build can install a poisoned version without
+// running the script its malware starts from.
+func TestPnpmThatDoesNotRunInstallScripts(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	make := func(allowed string) *project.Project {
+		root := t.TempDir()
+		write(t, root, "package.json", `{"name": "site", "packageManager": "pnpm@10.34.5", "dependencies": {"web-kit": "^2.0.0"}}`)
+		write(t, root, "pnpm-workspace.yaml", "onlyBuiltDependencies:\n  - "+allowed+"\n")
+		write(t, root, "pnpm-lock.yaml", `lockfileVersion: '9.0'
+
+importers:
+  .:
+    dependencies:
+      web-kit:
+        specifier: ^2.0.0
+        version: 2.3.0
+
+packages:
+  fast-cache@6.0.0:
+    resolution: {integrity: sha512-made-up}
+  web-kit@2.3.0:
+    resolution: {integrity: sha512-made-up}
+
+snapshots:
+  fast-cache@6.0.0: {}
+  web-kit@2.3.0:
+    dependencies:
+      fast-cache: 6.0.0
+`)
+		write(t, root, ".github/workflows/ci.yml", `
+jobs:
+  build:
+    steps:
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+`)
+		p, err := project.Load(root)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	records := func(p *project.Project) *Records {
+		return &Records{Complete: true, Runs: []Run{build(p, "ci.yml", duringFastCache, job("build", "Install dependencies=success"))}}
+	}
+
+	// The project allows two other packages, so the script was not run.
+	// The version was still installed, which is what CONFIRMED says.
+	p := make("esbuild")
+	for _, r := range []Result{Project(inc, p, nil), ProjectWithRecords(inc, p, nil, records(p))} {
+		if len(r.Jobs) != 1 || r.Jobs[0].ScriptsOff == nil || !*r.Jobs[0].ScriptsOff || r.Jobs[0].ScriptsHeldBy != "pnpm 10" {
+			t.Fatalf("verdict %s, jobs = %+v", r.Verdict, r.Jobs)
+		}
+		if adviceMentions(r, "Switch install scripts off") {
+			t.Errorf("advice to switch off what pnpm already holds: %v", r.Advice)
+		}
+	}
+	if r := ProjectWithRecords(inc, p, nil, records(p)); r.Verdict != Confirmed {
+		t.Errorf("verdict %s, want CONFIRMED", r.Verdict)
+	}
+
+	// The project allows the poisoned package itself, so the script ran.
+	p = make("fast-cache")
+	for _, r := range []Result{Project(inc, p, nil), ProjectWithRecords(inc, p, nil, records(p))} {
+		if len(r.Jobs) != 1 || r.Jobs[0].ScriptsOff == nil || *r.Jobs[0].ScriptsOff || r.Jobs[0].ScriptsHeldBy != "" {
+			t.Fatalf("verdict %s, jobs = %+v", r.Verdict, r.Jobs)
+		}
+		if !adviceMentions(r, "Switch install scripts off") {
+			t.Errorf("no advice to switch install scripts off: %v", r.Advice)
+		}
+	}
+}

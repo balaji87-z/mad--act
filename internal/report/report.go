@@ -663,7 +663,7 @@ func (p *printer) project(inc *incident.Incident, r check.Result, fresh bool) {
 				strings.TrimPrefix(job.Workflow, ".github/workflows/"), job.Job, job.Why))
 			indent := column + "    "
 			if job.ScriptsOff != nil {
-				p.wrapped(indent+"install scripts: ", indent+"  ", describeScripts(inc, *job.ScriptsOff))
+				p.wrapped(indent+"install scripts: ", indent+"  ", describeScripts(inc, job))
 			}
 			p.wrapped(indent+"secrets in reach: ", indent+"  ", describeSecrets(job))
 			p.wrapped(indent+"built-in token: ", indent+"  ", job.Token)
@@ -865,10 +865,18 @@ func shorten(items []string, show int) string {
 	return strings.Join(items, ", ")
 }
 
-func describeScripts(inc *incident.Incident, off bool) string {
+func describeScripts(inc *incident.Incident, job check.Job) string {
+	held := ""
+	if job.ScriptsHeldBy != "" {
+		held = fmt.Sprintf("not run: %s runs the install scripts only of the packages a project allows, and this one is not allowed", job.ScriptsHeldBy)
+	}
 	switch {
-	case !off:
+	case !*job.ScriptsOff:
 		return "not switched off"
+	case held != "" && inc.RunsOnInstallOnly():
+		return held + ". So this job downloaded the poisoned version without running its install script"
+	case held != "":
+		return held + ". That does not help if the malware is in the package's own code"
 	case inc.RunsOnInstallOnly():
 		return "switched off, so this job downloaded the poisoned version without running its install script"
 	default:
