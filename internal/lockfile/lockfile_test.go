@@ -223,7 +223,8 @@ func TestKindOf(t *testing.T) {
 		"apps/site/yarn.lock":        Yarn,
 		"pnpm-lock.yaml":             PNPM,
 		"package.json":               "",
-		"bun.lock":                   "",
+		"bun.lock":                   Bun,
+		"bun.lockb":                  "",
 		"docs/package-lock.json.bak": "",
 	}
 	for name, want := range tests {
@@ -231,7 +232,7 @@ func TestKindOf(t *testing.T) {
 			t.Errorf("KindOf(%q) = %q, want %q", name, got, want)
 		}
 	}
-	if !IsUnread("web/bun.lock") || IsUnread("yarn.lock") {
+	if !IsUnread("web/bun.lockb") || IsUnread("yarn.lock") || IsUnread("bun.lock") {
 		t.Error("IsUnread should be true for Bun lockfiles only")
 	}
 }
@@ -281,5 +282,53 @@ func TestCommands(t *testing.T) {
 	// pnpm lockfiles do not record command names.
 	if got := Commands("pnpm-lock.yaml", []byte("lockfileVersion: '9.0'\n")); len(got) != 0 {
 		t.Errorf("pnpm commands = %v, want none", got)
+	}
+}
+
+func TestParseBun(t *testing.T) {
+	const lock = `{
+  "lockfileVersion": 1,
+  // Bun writes commas after the last item, and allows comments.
+  "workspaces": {
+    "": { "name": "app", "dependencies": { "keyv": "^6.0.0", }, },
+    "packages/ui": { "name": "ui", "version": "1.0.0", },
+  },
+  "trustedDependencies": ["esbuild"],
+  "packages": {
+    "@cacheable/utils": ["@cacheable/utils@2.5.1", "", {}, "sha512-a,]"],
+
+    "keyv": ["keyv@6.0.0", "", { "dependencies": { "@cacheable/utils": "^2.5.1" } }, "sha512-b"],
+
+    "tsc-tool": ["typescript@5.9.2", "", { "bin": { "tsc": "bin/tsc", "tsserver": "bin/tsserver" } }, "sha512-c"],
+
+    "ui": ["ui@workspace:packages/ui"],
+
+    "left-pad": ["left-pad@github:stevemao/left-pad#2fca615", {}, "stevemao-left-pad-2fca615"],
+
+    "got/keyv": ["keyv@4.5.4", "", {}, "sha512-d"],
+  }
+}
+`
+	entries, err := Parse("bun.lock", []byte(lock))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Entry{
+		{Name: "@cacheable/utils", Version: "2.5.1", Where: "@cacheable/utils"},
+		{Name: "keyv", Version: "4.5.4", Where: "got/keyv"},
+		{Name: "keyv", Version: "6.0.0", Where: "keyv"},
+		{Name: "typescript", Version: "5.9.2", Where: "tsc-tool"},
+	}
+	if !reflect.DeepEqual(entries, want) {
+		t.Errorf("entries = %+v\nwant %+v", entries, want)
+	}
+	if got := Commands("bun.lock", []byte(lock)); !reflect.DeepEqual(got, []string{"tsc", "tsserver"}) {
+		t.Errorf("commands = %v", got)
+	}
+	if _, err := Parse("bun.lock", []byte("not a lockfile")); err == nil {
+		t.Error("a file that is not a lockfile was read without complaint")
+	}
+	if entries, err := Parse("bun.lock", []byte(`{"lockfileVersion": 1, "workspaces": {"": {"name": "empty"}}}`)); err != nil || len(entries) != 0 {
+		t.Errorf("a lockfile without packages: %v, %v", entries, err)
 	}
 }

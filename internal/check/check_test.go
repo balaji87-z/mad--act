@@ -203,14 +203,56 @@ func TestUnreadableLockfileIsNotClear(t *testing.T) {
 func TestBunLockfileIsReportedAsUnread(t *testing.T) {
 	root := t.TempDir()
 	write(t, root, "package.json", `{"name": "bun-app", "dependencies": {"web-kit": "^2.0.0"}}`)
-	write(t, root, "bun.lock", `{}`)
+	write(t, root, "bun.lockb", "binary")
 	p, err := project.Load(root)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r := Project(loadIncident(t, "2026-fast-cache.yaml"), p, nil)
-	if r.Verdict != Unknown || !strings.Contains(r.Findings[0].Text, "Bun lockfile") {
+	if r.Verdict != Unknown || !strings.Contains(r.Findings[0].Text, "the binary lockfile of older versions of Bun") {
 		t.Errorf("verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+}
+
+// Bun's text lockfile is read like the others.
+func TestBunTextLockfile(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	lock := func(version string) string {
+		return `{
+  "lockfileVersion": 1,
+  "workspaces": {
+    "": { "name": "bun-app", "dependencies": { "web-kit": "^2.0.0", }, },
+  },
+  "packages": {
+    "fast-cache": ["fast-cache@` + version + `", "", {}, "sha512-made-up"],
+
+    "web-kit": ["web-kit@2.3.0", "", { "dependencies": { "fast-cache": "^` + version + `" } }, "sha512-made-up"],
+  }
+}
+`
+	}
+	root := t.TempDir()
+	write(t, root, "package.json", `{"name": "bun-app", "dependencies": {"web-kit": "^2.0.0"}}`)
+	write(t, root, "bun.lock", lock("6.0.0"))
+	write(t, root, ".github/workflows/ci.yml", "jobs:\n  build:\n    steps:\n      - run: bun install --frozen-lockfile\n")
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Project(inc, p, nil)
+	if r.Verdict != Listed || !hasFinding(r, Listed, "bun.lock names fast-cache 6.0.0 (at fast-cache)") || len(r.Jobs) != 1 {
+		t.Errorf("verdict %s, findings %+v, jobs %+v", r.Verdict, r.Findings, r.Jobs)
+	}
+	if !adviceMentions(r, "minimumReleaseAge in bunfig.toml") || !adviceMentions(r, "ignoreScripts = true under [install] in bunfig.toml") {
+		t.Errorf("advice = %q", r.Advice)
+	}
+
+	write(t, root, "bun.lock", lock("5.2.0"))
+	if p, err = project.Load(root); err != nil {
+		t.Fatal(err)
+	}
+	if r := Project(inc, p, nil); r.Verdict != Clear {
+		t.Errorf("a clean lockfile: verdict %s, findings %+v", r.Verdict, r.Findings)
 	}
 }
 

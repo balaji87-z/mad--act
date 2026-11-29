@@ -262,7 +262,16 @@ func parseInstall(command string) (Install, bool) {
 
 	case "bun":
 		switch sub {
+		case "ci":
+			return install, true
 		case "install", "i":
+			// Bun keeps to the lockfile only when told to.
+			install.Loose = true
+			for _, a := range args {
+				if a == "--frozen-lockfile" || a == "--frozen-lockfile=true" || a == "--production" || a == "-p" {
+					install.Loose = false
+				}
+			}
 			return install, true
 		case "add":
 			return named(install, rest, global), true

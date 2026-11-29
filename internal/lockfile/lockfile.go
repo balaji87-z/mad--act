@@ -1,4 +1,4 @@
-// Package lockfile reads the three lockfile formats used by projects that
+// Package lockfile reads the four lockfile formats used by projects that
 // install npm packages, and lists the exact package versions each one names.
 package lockfile
 
@@ -25,14 +25,16 @@ const (
 	NPM  Kind = "npm"
 	Yarn Kind = "yarn"
 	PNPM Kind = "pnpm"
+	Bun  Kind = "bun"
 )
 
 // Names are the lockfile names Parse understands.
-var Names = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml"}
+var Names = []string{"package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", "bun.lock"}
 
-// Unread are lockfiles written by install programs the tool does not read
-// yet. A project that only has one of these is treated as having no lockfile.
-var Unread = []string{"bun.lock", "bun.lockb"}
+// Unread are lockfiles the tool does not read: the binary lockfile that Bun
+// wrote before it changed to text. A project that only has one of these is
+// treated as having no lockfile.
+var Unread = []string{"bun.lockb"}
 
 func KindOf(filename string) (Kind, bool) {
 	switch path.Base(filepath.ToSlash(filename)) {
@@ -42,6 +44,8 @@ func KindOf(filename string) (Kind, bool) {
 		return Yarn, true
 	case "pnpm-lock.yaml":
 		return PNPM, true
+	case "bun.lock":
+		return Bun, true
 	}
 	return "", false
 }
@@ -72,6 +76,8 @@ func Parse(filename string, data []byte) ([]Entry, error) {
 		entries, err = parseYarn(data)
 	case PNPM:
 		entries, err = parsePNPM(data)
+	case Bun:
+		entries, err = parseBun(data)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", filename, err)

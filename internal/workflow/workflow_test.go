@@ -227,7 +227,9 @@ func TestFindInstalls(t *testing.T) {
 		{"pnpm add -g flat-cache", []Install{{Manager: "pnpm", Command: "pnpm add -g flat-cache", Outside: true, Global: true, Packages: []PackageSpec{{Name: "flat-cache"}}}}},
 		{"CI=true npm ci 2>&1 | tee install.log", []Install{{Manager: "npm", Command: "CI=true npm ci 2>&1"}}},
 		{"npm ci \\\n  --ignore-scripts", []Install{{Manager: "npm", Command: "npm ci --ignore-scripts", ScriptsOff: true}}},
-		{"bun install", []Install{{Manager: "bun", Command: "bun install"}}},
+		{"bun install", []Install{{Manager: "bun", Command: "bun install", Loose: true}}},
+		{"bun install --frozen-lockfile", []Install{{Manager: "bun", Command: "bun install --frozen-lockfile"}}},
+		{"bun ci", []Install{{Manager: "bun", Command: "bun ci"}}},
 
 		// Not installs.
 		{"npm test", nil},

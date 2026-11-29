@@ -13,8 +13,8 @@ import (
 // the installed copy when one provides that command, and only downloads a
 // package named "tsc" when none does.
 //
-// Only package-lock.json (versions 2 and 3) and the Yarn 2+ yarn.lock record
-// this. For other lockfiles the result is empty.
+// Only package-lock.json (versions 2 and 3), the Yarn 2+ yarn.lock and
+// bun.lock record this. For other lockfiles the result is empty.
 func Commands(filename string, data []byte) []string {
 	kind, ok := KindOf(filename)
 	if !ok {
@@ -22,6 +22,8 @@ func Commands(filename string, data []byte) []string {
 	}
 	seen := map[string]bool{}
 	switch kind {
+	case Bun:
+		return bunCommands(data)
 	case NPM:
 		var lock struct {
 			Packages map[string]struct {

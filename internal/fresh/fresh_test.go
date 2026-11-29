@@ -140,7 +140,7 @@ func TestLabelsWithoutHistory(t *testing.T) {
 	write(t, root, "tools/package.json", `{"name": "tools", "dependencies": {"web-kit": "^2.0.0"}}`)
 	// A package.json with nothing to say which versions it installs.
 	write(t, root, "scripts/package.json", `{"name": "scripts", "dependencies": {"web-kit": "^2.0.0"}}`)
-	write(t, root, "scripts/bun.lock", `{}`)
+	write(t, root, "scripts/bun.lockb", "binary")
 	write(t, root, ".github/workflows/ci.yml", `
 jobs:
   build:

@@ -512,7 +512,7 @@ func (c *checker) rulesWithoutLockfile() {
 		}
 		text := fmt.Sprintf("%s has no lockfile, so the versions of packages that its packages bring in are not recorded", mf.Path)
 		if unread, ok := c.p.UnreadLockfileFor(mf.Path); ok {
-			text = fmt.Sprintf("%s is governed by %s, a Bun lockfile, which the tool cannot read yet", mf.Path, unread)
+			text = fmt.Sprintf("%s is governed by %s, the binary lockfile of older versions of Bun, which the tool cannot read", mf.Path, unread)
 		} else {
 			if c.opts.Trees != nil {
 				why, settled := c.broughtIn(mf.Path, mf.Manifest)
@@ -1096,6 +1096,8 @@ func waitSetting(kind lockfile.Kind) string {
 		return "minimumReleaseAge in pnpm's settings"
 	case lockfile.Yarn:
 		return "npmMinimalAgeGate in .yarnrc.yml (Yarn 4)"
+	case lockfile.Bun:
+		return "minimumReleaseAge in bunfig.toml"
 	}
 	return "min-release-age in .npmrc"
 }
@@ -1103,21 +1105,34 @@ func waitSetting(kind lockfile.Kind) string {
 // scriptsSetting names the setting for the install programs the project
 // uses.
 func (c *checker) scriptsSetting() string {
-	yarn, other := false, len(c.p.Lockfiles) == 0
+	yarn, bun, other := false, false, len(c.p.Lockfiles) == 0
 	for _, lf := range c.p.Lockfiles {
-		if lf.Kind == lockfile.Yarn {
+		switch lf.Kind {
+		case lockfile.Yarn:
 			yarn = true
-		} else {
+		case lockfile.Bun:
+			bun = true
+		default:
 			other = true
 		}
 	}
-	switch {
-	case yarn && other:
-		return "ignore-scripts=true in .npmrc, and enableScripts: false in .yarnrc.yml for Yarn"
-	case yarn:
-		return "enableScripts: false in .yarnrc.yml"
+	var settings []string
+	if other {
+		settings = append(settings, "ignore-scripts=true in .npmrc")
 	}
-	return "ignore-scripts=true in .npmrc"
+	for _, s := range []struct {
+		used          bool
+		setting, name string
+	}{{yarn, "enableScripts: false in .yarnrc.yml", "Yarn"}, {bun, "ignoreScripts = true under [install] in bunfig.toml", "Bun"}} {
+		switch {
+		case !s.used:
+		case yarn && bun || other:
+			settings = append(settings, s.setting+" for "+s.name)
+		default:
+			settings = append(settings, s.setting)
+		}
+	}
+	return strings.Join(settings, ", and ")
 }
 
 // roughly puts a length of time in words.

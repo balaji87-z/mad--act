@@ -29,8 +29,8 @@ type Project struct {
 
 	Manifests []ManifestFile
 	Lockfiles []Lockfile
-	// UnreadLockfiles are lockfiles of install programs the tool cannot
-	// read yet (Bun).
+	// UnreadLockfiles are lockfiles the tool cannot read (the binary
+	// lockfile of older versions of Bun).
 	UnreadLockfiles []string
 	Workflows       []*workflow.File
 	// ScriptsOffConfig lists the settings files that switch install scripts
@@ -187,7 +187,7 @@ func kindOf(name string) fileKind {
 		return manifestFile
 	case lockfile.IsUnread(name):
 		return unreadLockfile
-	case name == ".npmrc" || name == ".yarnrc.yml" || name == "pnpm-workspace.yaml":
+	case name == ".npmrc" || name == ".yarnrc.yml" || name == "pnpm-workspace.yaml" || name == "bunfig.toml":
 		return settingsFile
 	}
 	if _, ok := lockfile.KindOf(name); ok {
@@ -388,8 +388,8 @@ func (p *Project) Provides(command string) bool {
 
 // switchesScriptsOff reports whether a settings file stops install scripts
 // from running: "ignore-scripts=true" in .npmrc (read by npm and pnpm),
-// "enableScripts: false" in .yarnrc.yml, or "ignoreScripts: true" in
-// pnpm-workspace.yaml.
+// "enableScripts: false" in .yarnrc.yml, "ignoreScripts: true" in
+// pnpm-workspace.yaml, or "ignoreScripts = true" in bunfig.toml.
 func switchesScriptsOff(name string, data []byte) bool {
 	scanner := bufio.NewScanner(bytes.NewReader(data))
 	for scanner.Scan() {
@@ -405,6 +405,8 @@ func switchesScriptsOff(name string, data []byte) bool {
 			want = [2]string{"enableScripts", "false"}
 		case "pnpm-workspace.yaml":
 			separator = ":"
+			want = [2]string{"ignoreScripts", "true"}
+		case "bunfig.toml":
 			want = [2]string{"ignoreScripts", "true"}
 		}
 		key, value, ok := strings.Cut(line, separator)

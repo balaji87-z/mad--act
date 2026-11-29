@@ -29,7 +29,7 @@ func TestLoadReadsTheProjectsOwnFilesOnly(t *testing.T) {
 	write(t, root, "tools/gen/package.json", `{"name": "gen", "dependencies": {"web-kit": "^2.0.0"}}`)
 	write(t, root, "tools/gen/yarn.lock", "web-kit@^2.0.0:\n  version \"2.3.0\"\n")
 	write(t, root, "scripts/package.json", `{"name": "scripts", "dependencies": {"web-kit": "^2.0.0"}}`)
-	write(t, root, "scripts/bun.lock", `{}`)
+	write(t, root, "scripts/bun.lockb", "binary")
 	write(t, root, ".github/workflows/ci.yml", "jobs:\n  build:\n    steps:\n      - run: npm ci\n")
 	write(t, root, ".github/workflows/notes.txt", "not a workflow")
 	// Installed packages and hidden tool folders are not the project's files.
@@ -58,7 +58,7 @@ func TestLoadReadsTheProjectsOwnFilesOnly(t *testing.T) {
 	if want := []string{"package-lock.json", "tools/gen/yarn.lock"}; !reflect.DeepEqual(lockfiles, want) {
 		t.Errorf("lockfiles = %v, want %v", lockfiles, want)
 	}
-	if want := []string{"scripts/bun.lock"}; !reflect.DeepEqual(p.UnreadLockfiles, want) {
+	if want := []string{"scripts/bun.lockb"}; !reflect.DeepEqual(p.UnreadLockfiles, want) {
 		t.Errorf("unread lockfiles = %v, want %v", p.UnreadLockfiles, want)
 	}
 	if len(p.Workflows) != 1 || p.Workflows[0].Path != ".github/workflows/ci.yml" {
@@ -81,7 +81,7 @@ func TestLoadReadsTheProjectsOwnFilesOnly(t *testing.T) {
 			t.Errorf("LockfileFor(%q) = %q, want %q", manifest, got, want)
 		}
 	}
-	if got, ok := p.UnreadLockfileFor("scripts/package.json"); !ok || got != "scripts/bun.lock" {
+	if got, ok := p.UnreadLockfileFor("scripts/package.json"); !ok || got != "scripts/bun.lockb" {
 		t.Errorf("UnreadLockfileFor = %q, %v", got, ok)
 	}
 
