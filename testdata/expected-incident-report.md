@@ -94,6 +94,8 @@ Note: GitHub holds no build of this project from before the attack began. It del
 - mobile-backend: Replace `PUSH_KEY` (can change code): GitHub has no secret of this name for the project now
 - For every replaced secret: whether its old value was cancelled where it was issued, and whether it was used since the attack began. The tool cannot see either.
 
+How to replace each kind of secret is written in the task of each project (`mad-act tasks`), and `mad-act guide NAME` prints it for one secret.
+
 ## Projects that could not be settled
 
 The files of these projects do not record enough to say either way.
@@ -177,6 +179,8 @@ Note: GitHub's build records go back past the start of the attack and show no bu
 - release-tools: Replace `SIGNING_KEY` (signs releases): NOT REPLACED, last changed 2025-08-08
 - infra-scripts: Move off the poisoned code: `.github/workflows/release.yml` pins acme/release-step to the bad commit 1111111
 - For every replaced secret: whether its old value was cancelled where it was issued, and whether it was used since the attack began. The tool cannot see either.
+
+How to replace each kind of secret is written in the task of each project (`mad-act tasks`), and `mad-act guide NAME` prints it for one secret.
 
 ## Projects that are clear
 

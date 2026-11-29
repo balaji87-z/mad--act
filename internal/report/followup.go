@@ -140,6 +140,7 @@ func task(in Incident, r check.Result, now time.Time) Task {
 		}
 	}
 	say("- [ ] Where a secret was replaced, check that its old value was cancelled where it was issued, and look there for any use of it since the attack began. The tool cannot see either.")
+	taskGuides(say, in, r.Project, t.Repo)
 	if len(r.Advice) > 0 {
 		say("")
 		say("## To keep the next one out")
@@ -356,6 +357,10 @@ func Final(run Run, in Incident, now time.Time, tool string) string {
 	}
 	if len(affected) > 0 {
 		say("- For every replaced secret: whether its old value was cancelled where it was issued, and whether it was used since the attack began. The tool cannot see either.")
+	}
+	if len(guidesFor([][]Secret{in.Secrets}, "")) > 0 {
+		say("")
+		say("How to replace each kind of secret is written in the task of each project (`mad-act tasks`), and `mad-act guide NAME` prints it for one secret.")
 	}
 
 	if len(unknown) > 0 {

@@ -43,6 +43,7 @@ func runFeed(args []string, stdout, stderr io.Writer) int {
 	newOnly := fs.Bool("new", false, "")
 	noHistory := fs.Bool("no-history", false, "")
 	all := fs.Bool("all", false, "")
+	guides := fs.Bool("guides", false, "")
 	asJSON := fs.Bool("json", false, "")
 	osvURL := fs.String("osv-url", "", "")
 	registryURL := fs.String("registry-url", "", "")
@@ -107,7 +108,7 @@ func runFeed(args []string, stdout, stderr io.Writer) int {
 	f.Summary.Excluded = excluded
 	run.Feed = &f.Summary
 
-	if err := output(stdout, run, report.Options{All: *all, NewOnly: *newOnly}, *asJSON); err != nil {
+	if err := output(stdout, run, report.Options{All: *all, NewOnly: *newOnly, Guides: *guides}, *asJSON); err != nil {
 		return fail(err)
 	}
 	if err := f.Save(results); err != nil {

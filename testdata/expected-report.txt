@@ -116,6 +116,9 @@ To do: if a build ran the poisoned code, replace 7 secrets, most powerful first.
    6. STRIPE_API_KEY     payments                      checkout-api
    7. SLACK_WEBHOOK      chat or notification          admin-portal
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+  How to replace each one: "mad-act guide AWS_DEPLOY_KEY NPM_TOKEN PUSH_KEY REGISTRY_PASSWORD
+  DATABASE_URL STRIPE_API_KEY SLACK_WEBHOOK" prints the steps, and --guides adds them to this
+  report.
 Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
   (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
 
@@ -157,6 +160,8 @@ To do: if a build ran the poisoned code, replace 3 secrets, most powerful first.
    2. RELEASE_TOKEN        publishes packages or images  release-tools (possible)
    3. SIGNING_KEY          signs releases                release-tools (possible)
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+  How to replace each one: "mad-act guide INFRA_RELEASE_TOKEN RELEASE_TOKEN SIGNING_KEY" prints
+  the steps, and --guides adds them to this report.
 
 CLEAR     12 projects
 

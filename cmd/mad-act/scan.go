@@ -85,6 +85,8 @@ Options:
   --as-of moment    scan as if it were this day (2026-01-14) or moment
                     (2026-01-14T10:00:00Z): builds made after it are not read
   --all             also list clear projects and incidents
+  --guides          add, at the end, the steps for replacing each kind of
+                    secret the report lists (see "mad-act guide --help")
   --json            print the results as JSON
 
 Exit status: 0 when no project is CONFIRMED, LISTED or POSSIBLE, 1 when one
@@ -101,16 +103,17 @@ var target = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9._-]+)?$`)
 var scanRetryWait time.Duration
 
 func runScan(args []string, stdout, stderr io.Writer) int {
-	var all, asJSON *bool
+	var all, guides, asJSON *bool
 	done, status := scanFor("scan", scanUsage, args, stderr, func(fs *flag.FlagSet) {
 		all = fs.Bool("all", false, "")
+		guides = fs.Bool("guides", false, "")
 		asJSON = fs.Bool("json", false, "")
 	})
 	if done == nil {
 		return status
 	}
 	defer done.done()
-	if err := output(stdout, done.run, report.Options{All: *all}, *asJSON); err != nil {
+	if err := output(stdout, done.run, report.Options{All: *all, Guides: *guides}, *asJSON); err != nil {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
 	}

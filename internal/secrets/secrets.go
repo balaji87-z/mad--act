@@ -53,11 +53,7 @@ var rules = []rule{
 
 // Classify guesses what a secret is for from its name.
 func Classify(name string) Kind {
-	upper := strings.ToUpper(name)
-	parts := strings.FieldsFunc(upper, func(r rune) bool {
-		return !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9')
-	})
-	normal := strings.Join(parts, "_")
+	normal, parts := split(name)
 	for _, rule := range rules {
 		for _, word := range rule.words {
 			if matches(normal, parts, word) {
@@ -66,6 +62,15 @@ func Classify(name string) Kind {
 		}
 	}
 	return Unrecognised
+}
+
+// split breaks a name into its parts, in capitals, and joins them again
+// with underscores.
+func split(name string) (normal string, parts []string) {
+	parts = strings.FieldsFunc(strings.ToUpper(name), func(r rune) bool {
+		return !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9')
+	})
+	return strings.Join(parts, "_"), parts
 }
 
 // matches reports whether the name holds the word as one of its parts. A

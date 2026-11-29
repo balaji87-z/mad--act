@@ -21,10 +21,11 @@ Usage:
   mad-act tasks [options] owner/project ...
 
 It scans as "mad-act scan" does, and for every project that is CONFIRMED,
-LISTED or POSSIBLE it writes a task: what was found, and a checklist of
-the secrets to replace and the files to repair. A secret that GitHub shows
-as changed since the attack is ticked, and so is a file that no longer
-names the poisoned code.
+LISTED or POSSIBLE it writes a task: what was found, a checklist of the
+secrets to replace and the files to repair, and the steps for replacing
+each of those secrets (see "mad-act guide --help"). A secret that GitHub
+shows as changed since the attack is ticked, and so is a file that no
+longer names the poisoned code.
 
 Without --open the tasks are only printed. With --open each one is opened
 as an issue in its own project, which is the one thing this tool ever
@@ -37,7 +38,7 @@ Options:
                     an earlier run up to date; the token needs to be allowed
                     to write issues
   --json            print the tasks as JSON
-  and every option of "mad-act scan" except --all
+  and every option of "mad-act scan" except --all and --guides
 
 Exit status: 0 when there is no task, 1 when there is one, 2 when the scan
 could not run or a task could not be opened.
@@ -59,7 +60,7 @@ Options:
   --out file        write the report to a file instead of printing it
   --all             also write a report for the incidents that reached no
                     project
-  and every option of "mad-act scan" except --json
+  and every option of "mad-act scan" except --guides and --json
 
 Exit status: 0 when no project is CONFIRMED, LISTED or POSSIBLE, 1 when one
 is, 2 when the scan could not run or a project could not be read.

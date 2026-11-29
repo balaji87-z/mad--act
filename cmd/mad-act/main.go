@@ -63,6 +63,9 @@ Usage:
                                          label every version in use as
                                          poisoned, too fresh or fine (see
                                          "mad-act versions --help")
+  mad-act guide [name ...]               how to replace a secret, going by
+                                         its name (see "mad-act guide
+                                         --help")
   mad-act incidents [options]            list the incidents the tool knows
   mad-act new [options] package@version ...
                                          start an incident file from the
@@ -86,6 +89,8 @@ Options for check and feed:
                     (with --rebuild-tree) ask a mirror instead of
                     registry.npmjs.org
   --all             also list clear projects and incidents
+  --guides          add, at the end, the steps for replacing each kind of
+                    secret the report lists (see "mad-act guide --help")
   --json            print the results as JSON
 
 Options for feed only:
@@ -133,6 +138,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runVersions(args[1:], stdout, stderr)
 	case "new":
 		return runNew(args[1:], stdout, stderr)
+	case "guide":
+		return runGuide(args[1:], stdout, stderr)
 	case "incidents":
 		return runIncidents(args[1:], stdout, stderr)
 	case "validate":
@@ -210,6 +217,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	rebuild := fs.Bool("rebuild-tree", false, "")
 	registryURL := fs.String("registry-url", "", "")
 	all := fs.Bool("all", false, "")
+	guides := fs.Bool("guides", false, "")
 	asJSON := fs.Bool("json", false, "")
 	folders, err := parse(fs, args)
 	if err != nil {
@@ -237,7 +245,7 @@ func runCheck(args []string, stdout, stderr io.Writer) int {
 	for _, inc := range incidents {
 		run.Incidents = append(run.Incidents, report.NewIncident(inc, results[inc.ID], nil))
 	}
-	if err := output(stdout, run, report.Options{All: *all}, *asJSON); err != nil {
+	if err := output(stdout, run, report.Options{All: *all, Guides: *guides}, *asJSON); err != nil {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
 	}

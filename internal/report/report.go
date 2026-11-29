@@ -185,6 +185,8 @@ type Secret struct {
 	// secret as changed since the attack. It is empty unless the projects
 	// were read from GitHub.
 	Stores []Store `json:"stored,omitempty"`
+	// Guide says how to replace it. A shielded secret has none.
+	Guide *secrets.Guide `json:"how_to_replace,omitempty"`
 }
 
 // Store is what GitHub records about a secret of one project.
@@ -216,6 +218,10 @@ type Options struct {
 	// NewOnly leaves out everything the previous run of the feed already
 	// reported.
 	NewOnly bool
+	// Guides adds, at the end, the steps for replacing each kind of secret
+	// the report lists. Without it the report names the command that
+	// prints them.
+	Guides bool
 }
 
 // NewIncident sorts the results of one incident and works out which secrets
@@ -296,6 +302,13 @@ func rank(inc *incident.Incident, results []check.Result) []Secret {
 	out := make([]Secret, len(list))
 	for i, s := range list {
 		out[i] = *s
+		if !s.Shielded {
+			guide := secrets.GuideFor(s.Name)
+			if s.Name == everySecret {
+				guide = secrets.EverySecret
+			}
+			out[i].Guide = &guide
+		}
 	}
 	return out
 }
@@ -415,6 +428,9 @@ func Text(w io.Writer, run Run, opts Options) {
 		p.incident(in, opts)
 	}
 	p.unknown(run)
+	if opts.Guides {
+		p.guides(run)
+	}
 
 	p.line("")
 	p.line("What this check did not cover")
@@ -601,7 +617,7 @@ func (p *printer) incident(in Incident, opts Options) {
 			p.line("")
 		}
 	}
-	p.secrets(in.Secrets, check.Worst(in.Results) == check.Confirmed)
+	p.secrets(in.Secrets, check.Worst(in.Results) == check.Confirmed, opts.Guides)
 	if in.TimeToSafe != nil {
 		p.wrapped("", "  ", in.TimeToSafe.Describe())
 		p.line("")
@@ -702,8 +718,9 @@ func describeStore(st Store) string {
 }
 
 // secrets prints the secrets to replace for one incident. confirmed is set
-// when a build record shows the poisoned code ran in some project.
-func (p *printer) secrets(list []Secret, confirmed bool) {
+// when a build record shows the poisoned code ran in some project, and
+// guides when the steps for replacing them are printed at the end.
+func (p *printer) secrets(list []Secret, confirmed, guides bool) {
 	var exposed, shielded []Secret
 	nameWidth, kindWidth := 0, 0
 	for _, s := range list {
@@ -764,6 +781,7 @@ func (p *printer) secrets(list []Secret, confirmed bool) {
 		if len(exposed) > 1 {
 			p.wrapped("  ", "  ", "The order is a guess from each name; the tool cannot see what a secret gives access to.")
 		}
+		p.wrapped("  ", "  ", howTo(exposed, guides))
 	}
 	if len(shielded) > 0 {
 		items := make([]string, len(shielded))

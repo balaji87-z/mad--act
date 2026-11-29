@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident, and it says how to replace each kind of secret that was in reach. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -13,7 +13,7 @@ Give it a folder of projects, or the name of a GitHub organisation, and it compa
 - reads GitHub Actions workflow files, to list the secrets each build job was given and what its built-in token could do
 - notes whether install scripts were switched off, and which build commands fetch packages outside the lockfile
 - looks for hijacked build steps, by commit ID and by label
-- lists the secrets to replace, the ones that matter most first
+- lists the secrets to replace, the ones that matter most first, and says how to replace each kind
 - says, for each project that was exposed, what would keep the next attack out
 - labels every version in use as poisoned, too fresh or fine, and shows how soon after release each project updates
 
@@ -27,7 +27,7 @@ On GitHub it also reads the build records:
 
 After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, and a report on the incident for managers and auditors.
 
-It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act scan` (and `tasks` and `report`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks` and `report`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
 
 ## Try it
 
@@ -101,6 +101,9 @@ To do: if a build ran the poisoned code, replace 7 secrets, most powerful first.
    6. STRIPE_API_KEY     payments                      checkout-api
    7. SLACK_WEBHOOK      chat or notification          admin-portal
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+  How to replace each one: "mad-act guide AWS_DEPLOY_KEY NPM_TOKEN PUSH_KEY REGISTRY_PASSWORD
+  DATABASE_URL STRIPE_API_KEY SLACK_WEBHOOK" prints the steps, and --guides adds them to this
+  report.
 ```
 
 The full report is in [testdata/expected-report.txt](testdata/expected-report.txt).
@@ -228,6 +231,51 @@ The first scan with `--state` reads every build GitHub still holds, one request 
 
 ## After the incident
 
+### How to replace a secret
+
+"Replace `NPM_TOKEN`" is four steps, and the order matters: cancel the old value where it was issued, make a new one, store the new one in GitHub, and look for use of the old one. Cancel first: whoever copied the old value can use it until then.
+
+```
+./mad-act guide NPM_TOKEN
+```
+
+```
+Cancel the old value where it was issued, make a new one, store the new one in GitHub under the
+same name, and look for use of the old one. Cancel first: whoever copied the old value can use
+it until then, and a build that stops in the meantime costs less. What each secret is for is a
+guess from its name.
+
+NPM_TOKEN: npm access token
+  1. Cancel: On npmjs.com click your picture, Access Tokens, and delete the token ("npm token
+     list", then "npm token revoke ID").
+  2. New: Generate New Token, on the same page: a granular token that can publish only the
+     packages this project publishes, with an expiry date.
+  3. Store: The new value goes into GitHub under the same name: the project's Settings, Secrets
+     and variables, Actions, or "gh secret set NPM_TOKEN --repo OWNER/PROJECT", which asks for
+     the value. A secret of an environment is in that environment's settings (add "--env
+     ENVIRONMENT"). An organisation secret is in the organisation's settings: change it there,
+     because the command would also set afresh which projects may use it.
+  4. Look: The versions of every package the token could publish ("npm view PACKAGE time"). A
+     version you did not publish means the attack is spreading under your name: report it to npm
+     and warn the people who use the package.
+  Better: With trusted publishing a GitHub workflow publishes without any stored token.
+  Source: https://docs.npmjs.com/revoking-access-tokens
+```
+
+The tool sees the name of a secret and never its value, so which guide a secret gets is a guess from its name, like the order of the list. There are 23 guides. Eleven are for one provider: AWS, Google Cloud, Azure, Cloudflare, HashiCorp Vault, npm, PyPI, Docker Hub, GitHub, Stripe and Slack. Ten are general, one for each kind of secret the list knows, such as a database password, a signing key or an SSH key. Two are for a name the tool cannot read and for a job that is handed every secret. `mad-act guide` without a name lists them.
+
+The same guides are in three more places:
+
+- `--guides` adds them to the end of the report of `check`, `feed` or `scan`, once for each kind of secret and not once for each secret.
+- Every task of `mad-act tasks` holds the guides for that project's secrets, with the exact command that stores each new value (`gh secret set NPM_TOKEN --repo your-org/checkout-api`).
+- `--json` gives each secret its guide under `how_to_replace`.
+
+What the guides are not:
+
+- **The tool replaces nothing.** It has no access to the services that issued the secrets, and is not meant to.
+- **They are a start, not the provider's manual.** A guide for one provider names that provider's own page as its source. The pages were read on 2026-11-29; menus move.
+- **For an organisation secret the guide sends you to the settings page**, not to `gh secret set --org`. That command also sets which projects may use the secret, to the private ones unless told otherwise, so it can take a secret away from projects that have it now.
+
 ### Time to safe
 
 Under the list of secrets, the scan says how long the response took: from the attack being made public to the last secret in reach being replaced, or how long it has been so far.
@@ -259,6 +307,15 @@ The clock starts at `reported` in the incident file, which is when the attack wa
 - [ ] Replace `STRIPE_API_KEY` (payments): NOT REPLACED, last changed 2025-06-01 (organisation secret)
 - [x] Move off the poisoned code: no file names it now (`package-lock.json` named fast-cache 6.0.0, first in commit 1771a43)
 - [ ] Where a secret was replaced, check that its old value was cancelled where it was issued, and look there for any use of it since the attack began. The tool cannot see either.
+
+## How to replace the secrets
+
+**`NPM_TOKEN`: npm access token**
+
+1. Cancel: On npmjs.com click your picture, Access Tokens, and delete the token (`npm token list`, then `npm token revoke ID`).
+2. New: Generate New Token, on the same page: a granular token that can publish only the packages this project publishes, with an expiry date.
+3. Store: `gh secret set NPM_TOKEN --repo acme/checkout-api` asks for the new value and stores it; so does the secret's page under Settings, Secrets and variables, Actions.
+4. Look: The versions of every package the token could publish (`npm view PACKAGE time`). A version you did not publish means the attack is spreading under your name: report it to npm and warn the people who use the package.
 ```
 
 With `--open`, each task is opened as an issue in its own project. **This is the only thing the tool ever writes to GitHub**, and only with `--open`. The token then needs read and write access to Issues as well. A later run finds the issue again by a hidden first line, and brings its text and ticks up to date. It opens no second issue for the same incident, changes nothing when nothing changed, and never closes one.

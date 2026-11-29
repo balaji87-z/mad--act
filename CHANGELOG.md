@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+New, the first step of stage 3: replacement guides.
+
+- `mad-act guide NAME ...` says how to replace a secret, going by its name, in four steps: cancel the old value where it was issued, make a new one, store it in GitHub, and look for use of the old one. There are 23 guides, among them AWS, Google Cloud, Azure, Cloudflare, npm, PyPI, Docker Hub, GitHub, Stripe, Slack and HashiCorp Vault, and a general one for each other kind of secret. A guide for one provider names that provider's own page as its source.
+- Every task of `mad-act tasks` holds the guides for the secrets of its project, with the command that stores each new value. Issues opened by an earlier version are brought up to date by the next `tasks --open`.
+- `--guides` adds the guides to the end of the report of `check`, `feed` and `scan`. Without it the report names the `mad-act guide` command to run.
+- In `--json`, each secret to replace has its guide under `how_to_replace`.
+
 Fixes for what the test on a real attack showed: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. The full account is in [real-test/README.md](real-test/README.md), and a shorter one in [IDEA.md](IDEA.md) under "The test on a real attack".
 
 - pnpm from version 10 does not run the install script of a package the project has not allowed. A build that installed a poisoned version that way is still CONFIRMED, and its job is now listed with "install scripts: not run".

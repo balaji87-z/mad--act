@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1 and 2 are built; stages 3 to 5 are not started. There are seven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first step, the replacement guides, was built on 2026-11-29 (see "Stage 3 in steps"). Stages 4 and 5 are not started. There are eight commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -189,7 +189,7 @@ Not checked: developer laptops, build systems other than GitHub.
 **Speed up the fix**
 
 8. **Rank secrets by power.** A production cloud key comes before a chat webhook.
-9. **Replacement guides.** Step-by-step instructions per secret type, and automatic replacement where the provider allows it.
+9. **Replacement guides.** Step-by-step instructions per secret type, and automatic replacement where the provider allows it. The instructions were built on 2026-11-29 as `mad-act guide`; automatic replacement is not built.
 10. **Automatic follow-up.** Open a task for each project owner with a checklist, and produce a final incident report for management and auditors. Built on 2026-11-28 as `mad-act tasks` and `mad-act report`; the task is opened in the project, and nobody is assigned.
 11. **Explain why each project was exposed** and how to avoid it next time: add a lockfile, switch install scripts off, wait a few days before taking new versions, give each job fewer secrets.
 
@@ -461,6 +461,34 @@ Choices made for step C, and why:
 - **The clock for time to safe starts when the attack was made public.** Before that nobody could have acted. Where the incident file does not say, it starts when the attack ended, and the report says which.
 
 Not built yet in step C: lists in JSON; the tree for the minute of each build; assigning a task to a person; closing a task; and a record of what earlier scans reported, so that the report could say when the tool first flagged a project.
+
+### Stage 3 in steps
+
+| Step | What is built | State |
+|---|---|---|
+| A | Replacement guides (9): for each kind of secret, how to cancel the old value, make a new one, store it and look for use of the old one. `mad-act guide`, and the same guides in the tasks and, with `--guides`, in the reports. | Built on 2026-11-29 |
+| B | The dashboard: one page that shows the open incidents, the affected projects and how far the replacing has got. | Not started |
+| C | The public checker (12) as a page anyone can run: enter a public GitHub project, see whether a known attack reached it. | Not started |
+| D | Hosting the checker, and the launch. | Not started; whether it is hosted is an open decision |
+
+How the guides work:
+
+1. The name of a secret gives its kind, as it already did for the order of the list: `AWS_DEPLOY_KEY` is a cloud account, `NPM_TOKEN` publishes packages.
+2. Within the kind, a word in the name can pick a narrower guide: AWS, Google Cloud, Azure or Cloudflare among the cloud accounts; npm, PyPI, Docker Hub or GitHub among the ones that publish. A name with no such word gets the general guide of its kind, and a name the tool cannot read gets the most general one, which starts with "find out what it is for".
+3. A guide is three texts, cancel, new and look, and where there is one a better way that stores no long-lived secret at all (GitHub's OpenID Connect, npm's trusted publishing). The fourth step, storing the new value in GitHub, is the same for every secret, so it is written once.
+4. In a task the storing step is exact: the tool knows the project, and from the scan whether the secret is the project's, an environment's or the organisation's.
+
+Choices made:
+
+- **Cancel comes first.** The usual advice for a routine change is to make the new value, switch over, then cancel the old one, so that nothing stops. These guides are for a value that someone else may hold. Until it is cancelled it works for them too, and a build that stops in the meantime costs less.
+- **The guide always agrees with the kind.** The same name cannot be listed as a payment key and get the steps for a chat webhook, because the guide is looked up inside the kind the list shows.
+- **The terminal report does not print the guides unless asked.** Eight kinds of secret add about a hundred lines, and a report that long hides the verdicts. It names the command that prints them, with the names filled in. The task is where the owner of a project does the work, so the task always holds them.
+- **The report on an incident does not hold them.** It is for people who were not part of the response. It points at the tasks.
+- **No command for an organisation secret.** `gh secret set --org` also sets which projects may use the secret, to the private ones unless told otherwise. Run on a secret that is shared with chosen projects, it would take the secret away from them. The guide sends the reader to the organisation's settings page.
+- **Every guide names its source**, the provider's own page, where there is one. The pages were read on 2026-11-29.
+- **A secret that needs no replacing gets no guide**: one held only by jobs that install with install scripts off, when the malware starts from an install script.
+
+Not built in step A: automatic replacement; guides chosen by anything other than the name (the workflow step that uses a secret often names the service); and a check that the sources still exist.
 
 ### The test on a real attack
 

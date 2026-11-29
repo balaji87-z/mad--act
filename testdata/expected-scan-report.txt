@@ -128,6 +128,8 @@ attack.
    6. SLACK_WEBHOOK   chat or notification          admin-portal: NOT REPLACED, last changed
                                                     2024-09-09
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+  How to replace each one: "mad-act guide AWS_DEPLOY_KEY NPM_TOKEN PUSH_KEY DATABASE_URL
+  STRIPE_API_KEY SLACK_WEBHOOK" prints the steps, and --guides adds them to this report.
 Not on the list, because the jobs that hold them install with install scripts off: VAULT_TOKEN
   (locked-down), WAREHOUSE_PASSWORD (data-pipeline).
 
@@ -178,6 +180,8 @@ attack.
    2. SIGNING_KEY    signs releases                release-tools: NOT REPLACED, last changed
                                                    2025-08-08
   The order is a guess from each name; the tool cannot see what a secret gives access to.
+  How to replace each one: "mad-act guide RELEASE_TOKEN SIGNING_KEY" prints the steps, and
+  --guides adds them to this report.
 
 Time to safe: not there yet. 1 of the 2 secrets is not replaced, 17 days after the attack ended
   on 2026-02-03 at 19:30 UTC.
