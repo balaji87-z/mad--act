@@ -31,7 +31,9 @@ COPY --from=build /out/THIRD-PARTY-LICENSES.txt /usr/share/licenses/mad-act/
 COPY LICENSE NOTICE /usr/share/licenses/mad-act/
 USER checker
 WORKDIR /home/checker
-# The host says which port to listen on in PORT; Render does.
+# The host says which port to listen on in PORT; render.yaml does. A host
+# that leaves PORT blank gets 8321 as well: without a port the checker would
+# listen on one chosen at random, where no host looks for it.
 ENV PORT=8321
 EXPOSE 8321
 # The limits are set for strangers and for a small machine: five checks an
@@ -40,5 +42,5 @@ EXPOSE 8321
 # of "mad-act serve", and what it says wins: behind a proxy it must name the
 # header with the visitor's address, or all visitors share the five checks.
 ENTRYPOINT ["/sbin/tini", "--"]
-CMD exec mad-act serve --addr "0.0.0.0:${PORT}" --cache /tmp/mad-act-checker \
+CMD exec mad-act serve --addr "0.0.0.0:${PORT:-8321}" --cache /tmp/mad-act-checker \
 	--per-visitor 5 --checks 1 --max-size 50 --timeout 5m ${MAD_ACT_SERVE_FLAGS}

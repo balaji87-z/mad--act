@@ -9,6 +9,11 @@ services:
     autoDeployTrigger: checksPass
     healthCheckPath: /
     envVars:
+      # Render sends the visitors to this port, and the container listens on
+      # the port it is given here. 10000 is the port Render expects when
+      # nothing is said; saying it leaves nothing to Render finding the port.
+      - key: PORT
+        value: 10000
       # Render asks for the value when the service is made, and keeps it out
       # of this file. Give it a token that may read no private project.
       - key: MAD_ACT_GITHUB_TOKEN
