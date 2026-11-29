@@ -66,7 +66,11 @@ type fakeRepo struct {
 	secrets, orgSecrets [][2]string
 	// broken makes the address GitHub gives for the repository useless.
 	broken bool
-	issues []fakeIssue
+	// private is set for a repository that only the token can see, and
+	// size is what GitHub says it takes on disk, in kilobytes.
+	private bool
+	size    int
+	issues  []fakeIssue
 	// elsewhere are the reports of other systems on a commit, by the name
 	// the test gives the commit: "context=state=time".
 	elsewhere map[string][]string
@@ -305,6 +309,7 @@ func (g *fakeGitHub) describe(r *fakeRepo) map[string]any {
 	return map[string]any{
 		"name": r.name, "full_name": "acme/" + r.name, "fork": r.fork, "default_branch": "main",
 		"clone_url": clone, "html_url": "https://github.example/acme/" + r.name,
+		"private": r.private, "size": r.size,
 	}
 }
 

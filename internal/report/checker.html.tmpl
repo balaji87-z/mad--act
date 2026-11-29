@@ -1,0 +1,149 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="referrer" content="no-referrer" />
+<meta name="robots" content="noindex" />
+<title>{{.}}</title>
+<style>
+/* shared style */
+</style>
+</head>
+<body>
+<main>
+{{end}}
+
+{{define "form"}}<form class="check" method="post" action="/check">
+<input type="text" name="project" value="{{.}}" placeholder="owner/project" aria-label="A public project on GitHub, as owner/project" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" required="required" />
+<button type="submit">Check</button>
+</form>
+{{end}}
+
+{{define "foot"}}<footer class="muted small">
+<p>This page is <a href="https://github.com/balaji87-z/mad-act">mad-act</a> {{.Tool}}, free and open source. It reads only what anyone can read on GitHub, sets no cookie and runs no script.</p>
+</footer>
+</main>
+</body>
+</html>
+{{end}}
+
+{{define "home"}}{{template "head" "Did a poisoned package reach this project?"}}
+<h1>Did a poisoned package reach this project?</h1>
+<p>Enter a public project on GitHub. This page reads its files, its history and its build records, and compares them with {{.Site.Known}} on npm packages and GitHub Actions build steps.</p>
+{{if .Problem}}<p class="problem">{{.Problem}}</p>{{end}}
+{{template "form" .Typed}}
+<p class="muted small">For example <code>expressjs/express</code>, or the address of the project's page on GitHub.</p>
+
+<h2>What the answer means</h2>
+<div class="card"><div class="scroll"><table>
+<tr><td><span class="badge confirmed">CONFIRMED</span></td><td>A build record shows the poisoned code reached a build of the project.</td></tr>
+<tr><td><span class="badge listed">LISTED</span></td><td>The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to a bad commit.</td></tr>
+<tr><td><span class="badge possible">POSSIBLE</span></td><td>The files allowed the poisoned version but do not record which version was installed.</td></tr>
+<tr><td><span class="badge unknown">UNKNOWN</span></td><td>The files do not record enough to say either way, usually because there is no lockfile.</td></tr>
+<tr><td><span class="badge clear">CLEAR</span></td><td>The files rule the poisoned version out.</td></tr>
+</table></div></div>
+
+<h2>What this page reads and keeps</h2>
+<div class="card"><ul>
+<li>Only what anyone can read: the commits of the project on every branch and pull request, its workflow files, and the records and logs of its builds. A project that is not public is answered like one that does not exist.</li>
+<li>Never the secrets of a project, nor their names and dates as GitHub stores them. The names listed in an answer are the ones written in the project's workflow files.</li>
+<li>The name you enter goes to GitHub and nowhere else.</li>
+<li>An answer is kept for {{.Site.Keep}}, in memory, so that asking again does not check again. The copy of the project made for the check is deleted when the check ends.</li>
+<li>{{.Site.Limits}}</li>
+</ul></div>
+
+<h2>The attacks it knows</h2>
+<div class="card">
+<details class="more" style="margin-top:0"><summary>{{.Site.Known}}</summary>
+<ul>{{range .Site.Incidents}}<li><code>{{.ID}}</code> {{.Title}}</li>{{end}}</ul></details>
+<p class="muted small">An attack that nobody has reported is not on this list, and a project can be clear of all of them and still have been attacked.</p>
+</div>
+{{template "foot" .Site}}{{end}}
+
+{{define "wait"}}{{template "head" .Title}}
+<h1>{{.Name}}</h1>
+<div class="card">
+<p><strong>{{.State}}</strong></p>
+<p class="muted">{{.Detail}}</p>
+<p class="muted small">This page loads again by itself every {{.Every}} seconds. <a href="{{.Path}}">Load it now</a>.</p>
+</div>
+<p><a href="/">Check another project</a></p>
+{{template "foot" .Site}}{{end}}
+
+{{define "problem"}}{{template "head" .Title}}
+<h1>{{.Name}}</h1>
+<p class="problem">{{.Problem}}</p>
+{{if .Hint}}<p>{{.Hint}}</p>{{end}}
+{{template "form" .Name}}
+{{template "foot" .Site}}{{end}}
+
+{{define "result"}}{{template "head" .Title}}
+<h1>{{.Name}}</h1>
+<p class="muted">{{if .URL}}<a href="{{.URL}}" rel="noreferrer">{{.URL}}</a>. {{end}}Checked on {{.Now}} against {{.Site.Known}}.</p>
+
+<div class="verdict {{.Class}}"><span class="badge {{.Class}}">{{.Verdict}}</span> <strong>{{.Headline}}</strong>
+<p>{{.Summary}}</p></div>
+<p><a href="/">Check another project</a></p>
+
+{{if .Hits}}<h2>{{.HitsTitle}}</h2>{{end}}
+{{range .Hits}}{{$incident := .}}{{range .Projects}}
+<article class="card" id="{{$incident.ID}}">
+<header>
+<h3>{{$incident.Title}}</h3>
+<code>{{$incident.ID}}</code>
+<span class="badge {{.Class}}">{{.Verdict}}</span>
+</header>
+<dl class="facts">
+{{if $incident.Poisoned}}<dt>Poisoned</dt><dd>{{$incident.Poisoned}}</dd>{{end}}
+<dt>When</dt><dd>{{$incident.Window}}</dd>
+<dt>What it does</dt><dd>{{$incident.Malware}}</dd>
+<dt>Source</dt><dd>{{range $i, $s := $incident.Sources}}{{if $i}}, {{end}}<a href="{{$s}}" rel="noreferrer">{{$s}}</a>{{end}}</dd>
+</dl>
+<h4>What was found</h4>
+<ul>{{range .Findings}}<li>{{.Text}}{{range .Links}} (<a href="{{.URL}}" rel="noreferrer">{{.Label}}</a>){{end}}</li>{{end}}</ul>
+{{if .Jobs}}<h4>{{.JobsHeading}}</h4>
+<ul>{{range .Jobs}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Items}}<h4>For the owners of the project to do</h4>
+<ul class="check">{{range .Items}}<li class="{{if .Done}}done{{else}}todo{{end}}">{{.Text}}</li>{{end}}</ul>{{end}}
+{{if .Advice}}<h4>To keep the next one out</h4>
+<ul>{{range .Advice}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Notes}}<h4>Notes</h4>
+<ul>{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if $incident.Guides}}<details class="more"><summary>How to replace these secrets</summary>
+<p>{{$incident.GuideOrder}}</p>
+<p>{{$incident.GuideStore}}</p>
+{{range $incident.Guides}}<div class="guide">
+<p><strong>{{.Title}}</strong></p>
+{{range .Steps}}<p><span class="muted">{{.Name}}:</span> {{.Text}}</p>{{end}}
+{{if .Source}}<p><span class="muted">Source:</span> <a href="{{.Source}}" rel="noreferrer">{{.Source}}</a></p>{{end}}
+</div>{{end}}
+</details>{{end}}
+</article>
+{{end}}{{end}}
+
+{{if .Unknown}}<h2>Could not be settled</h2>
+<div class="card">
+<p>For {{.UnknownCount}} the files of the project do not record enough to say either way.</p>
+{{range .Unknown}}<p><strong>Why:</strong> {{range $i, $r := .Reasons}}{{if $i}}; {{end}}{{$r}}{{end}}.</p>
+<ul>{{range .Incidents}}<li><code>{{.ID}}</code> {{.Title}}</li>{{end}}</ul>
+{{end}}
+</div>{{end}}
+
+{{if .Clear}}<h2>Clear</h2>
+<div class="card">
+<details class="more" style="margin-top:0"><summary>{{.ClearCount}}: the files rule the poisoned code out</summary>
+<ul>{{range .Clear}}<li><code>{{.ID}}</code> {{.Title}}{{range .Notes}}<div class="muted small">{{.}}</div>{{end}}</li>{{end}}</ul></details>
+</div>{{end}}
+
+<h2>What this check did not cover</h2>
+<div class="card">
+<ul>{{range .Limits}}<li>{{.}}</li>{{end}}</ul>
+<p class="muted small">{{.Made}}</p>
+</div>
+
+<h2>If this is your project</h2>
+<div class="card">
+<p>Run <code>mad-act scan {{.Name}}</code> yourself, with a token of your own that may read the project. It then also tells you which of your stored secrets were in reach and whether each has been replaced since, and <code>mad-act tasks</code> writes the checklist for you.</p>
+</div>
+{{template "foot" .Site}}{{end}}

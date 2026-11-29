@@ -87,6 +87,10 @@ type Options struct {
 	HistoryRequests int
 	// Progress is told what the scan is doing; nil means nobody is.
 	Progress func(format string, args ...any)
+	// PublicOnly keeps the scan to what anyone can read: GitHub is not
+	// asked for the names and dates of the stored secrets, whatever the
+	// token would be allowed to see.
+	PublicOnly bool
 }
 
 // Outcome is the result of a scan.
@@ -431,7 +435,9 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 		result := r.opts.Check.Project(inc, p, past, records[i])
 		result.Path = r.repo.HTMLURL
 		if result.Verdict >= check.Possible && len(result.Jobs) > 0 {
-			if err := r.dates(ctx, &result); err != nil {
+			if r.opts.PublicOnly {
+				result.StoredUnread = "the scan was kept to what anyone can read"
+			} else if err := r.dates(ctx, &result); err != nil {
 				return nil, err
 			}
 		}

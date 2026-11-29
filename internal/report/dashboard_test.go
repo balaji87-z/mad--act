@@ -3,6 +3,7 @@ package report
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/balaji87-z/mad-act/internal/check"
 	"github.com/balaji87-z/mad-act/internal/incident"
@@ -122,5 +123,46 @@ func TestDashboardSortsIncidentsByWhatIsOpen(t *testing.T) {
 		!strings.Contains(out, `<div class="tile ok"><div class="value">0</div><div class="label">open incidents</div>`) ||
 		!strings.Contains(out, `<div class="value">0</div><div class="label">secrets to replace</div>`) {
 		t.Errorf("a scan that found nothing:\n%s", out)
+	}
+}
+
+// The checker shows the same names to strangers, so the same holds there.
+func TestCheckerEscapesWhatTheProjectHolds(t *testing.T) {
+	until := *moment("2026-01-12T10:00:00Z")
+	results := []check.Result{{
+		Project: "api", Path: "https://github.example/acme/api", Verdict: check.Confirmed,
+		Findings: []check.Finding{{Verdict: check.Confirmed, Text: `1 build installed it <img src=x onerror=alert(1)>`, Links: []string{"javascript:alert(1)"}}},
+		Jobs: []check.Job{{Workflow: ".github/workflows/ci.yml", Job: `deploy"><b>`, Why: "installed it",
+			Secrets: []string{"NPM_TOKEN`<i>x</i>`"}, Token: "read only"}},
+		JobsRan: true, AtRiskUntil: &until, StoredUnread: "the scan was kept to what anyone can read",
+		Advice: []string{"Pin <b>it</b>."}, Notes: []string{"a note with </details><script>"},
+	}}
+	inc := dashboardIncident("made-up")
+	inc.Title = "made-up <script>alert(2)</script>"
+	now := *moment("2026-01-20T12:00:00Z")
+	site := NewCheckerSite("test", []*incident.Incident{inc}, 15*time.Minute, "limits <b>")
+	run := Run{Projects: 1, Incidents: []Incident{NewIncident(inc, results, nil)}, Scan: &scan.Summary{Targets: []string{"acme/api"}}}
+	page, worst, err := CheckerResult(site, run, "acme/api<x>", "javascript:alert(3)", now)
+	if err != nil || worst != check.Confirmed {
+		t.Fatalf("%v, %v", worst, err)
+	}
+	home, err := CheckerHome(site, `"><script>alert(4)</script>`, "That <b>is</b> wrong.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{page, home} {
+		for _, bad := range []string{"<script", "<img", "<b>", "<i>", "<x>", `href="javascript:`} {
+			if strings.Contains(text, bad) {
+				t.Errorf("a page holds %q:\n%s", bad, text)
+			}
+		}
+	}
+	for _, good := range []string{"1 build installed it &lt;img src=x onerror=alert(1)&gt;", "made-up &lt;script&gt;alert(2)&lt;/script&gt;", "<h1>acme/api&lt;x&gt;</h1>"} {
+		if !strings.Contains(page, good) {
+			t.Errorf("the page lacks %q:\n%s", good, page)
+		}
+	}
+	if !strings.Contains(home, `value="&#34;&gt;&lt;script&gt;alert(4)&lt;/script&gt;"`) {
+		t.Errorf("the form does not hold what was typed, escaped:\n%s", home)
 	}
 }

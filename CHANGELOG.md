@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+New, the third step of stage 3: the public checker, to run yourself.
+
+- `mad-act serve` runs a web page on this computer on which a public project on GitHub is named and checked against every incident the tool knows. It reads only what anyone can read: a project that is not public is answered like one that does not exist, and the names and dates of stored secrets are never asked for. Each check has limits on time, size and how many run at once, and its copy of the project is deleted when it ends.
+
 New, the second step of stage 3: the dashboard.
 
 - `mad-act dashboard owner ...` scans and writes one page of HTML that shows where the response stands: the open incidents, the projects each one reached with what was found and what is done, the secrets in reach with whether each is replaced, and how to replace them. The page is one file that loads nothing from the network and runs no script. `--out file` writes it to a file.

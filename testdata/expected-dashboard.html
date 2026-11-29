@@ -81,6 +81,17 @@ details.more > summary { cursor: pointer; color: var(--link); }
 .guide p { margin: 3px 0; }
 footer { margin-top: 36px; padding-top: 14px; border-top: 1px solid var(--line); }
 @media print { body { background: #fff; } details.project > div { display: block; } }
+form.check { display: flex; flex-wrap: wrap; gap: 10px; margin: 14px 0 6px; }
+form.check input { flex: 1 1 280px; min-width: 0; font: inherit; padding: 9px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+form.check button { font: inherit; font-weight: 600; padding: 9px 20px; border: 0; border-radius: 8px; background: var(--link); color: var(--card); cursor: pointer; }
+.verdict { border-radius: 10px; padding: 16px 20px; margin: 20px 0 6px; border: 1px solid var(--line); border-left-width: 8px; background: var(--card); }
+.verdict strong { font-size: 18px; }
+.verdict.confirmed { border-color: var(--bad); background: var(--bad-bg); }
+.verdict.listed { border-color: var(--warn); background: var(--warn-bg); }
+.verdict.possible { border-color: var(--maybe); background: var(--maybe-bg); }
+.verdict.unknown { border-color: var(--grey); background: var(--grey-bg); }
+.verdict.clear { border-color: var(--ok); background: var(--ok-bg); }
+.problem { border-radius: 10px; padding: 12px 16px; margin: 16px 0; border: 1px solid var(--bad); background: var(--bad-bg); color: var(--bad); }
 </style>
 </head>
 <body>

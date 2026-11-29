@@ -27,7 +27,17 @@ import (
 //go:embed dashboard.html.tmpl
 var dashboardPage string
 
-var dashboardTemplate = template.Must(template.New("dashboard").Parse(dashboardPage))
+// pageStyle is the style sheet every page the tool writes shares.
+//
+//go:embed page.css
+var pageStyle string
+
+// styled puts the shared style sheet into a page.
+func styled(page string) string {
+	return strings.Replace(page, "/* shared style */\n", pageStyle, 1)
+}
+
+var dashboardTemplate = template.Must(template.New("dashboard").Parse(styled(dashboardPage)))
 
 type dashboard struct {
 	// Whose names what was scanned: "acme", or the projects by name.

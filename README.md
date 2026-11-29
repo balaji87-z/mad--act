@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. It can also run as a web page on your own computer, where anyone names a public project and reads whether a known attack reached it. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -27,7 +27,7 @@ On GitHub it also reads the build records:
 
 After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, a report on the incident for managers and auditors, and a dashboard: one page that shows the open incidents, the projects reached and how many secrets are replaced.
 
-It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report` and `dashboard`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)).
 
 ## Try it
 
@@ -357,6 +357,37 @@ The page is one file. It loads nothing from the network and runs no script, so i
 **The page names your projects and the secrets that were in reach**, though never the value of a secret. Put it only where the people who can read it may know that.
 
 The whole page for the planted organisation is [testdata/expected-dashboard.html](testdata/expected-dashboard.html).
+
+## The public checker
+
+```
+./mad-act serve
+```
+
+```
+The checker is at http://127.0.0.1:8321/ and knows 11 incidents. Stop it with Ctrl-C.
+```
+
+`mad-act serve` puts the tool behind a web page. Open the address in a browser, enter a public project on GitHub as `owner/project` (or paste the address of its page), and the page checks it the way `mad-act scan owner/project` would, against every attack the tool knows. A small project takes under a minute. This is the answer for one of the planted test projects:
+
+![The checker's answer for a planted test project: CONFIRMED, a build of this project ran poisoned code, with the builds, the jobs and what the owners have to do](docs/checker.png)
+
+The answer is one of the five verdicts below, with what was found, links to the builds, the jobs that ran the poisoned code and the secret names their workflow files hand them, what the owners should do, and what would keep the next attack out. Attacks that could not be settled are listed with the reason, which is nearly always a missing lockfile.
+
+It is written to be safe to show to strangers, because the next step is to put it on the internet:
+
+- **Public projects only.** A project that is not public is answered word for word like one that does not exist, even when your token can see it.
+- **Nothing that only an owner may read.** GitHub is never asked for the names or dates of a project's stored secrets. The secret names in an answer are the ones written in the project's public workflow files.
+- **What a visitor types is only ever a name.** It has to look like `owner/project`; anything else is refused before GitHub or git hears of it.
+- **Every check has limits.** Two projects are checked at once and twenty more may wait. A check is stopped after 10 minutes. A project that GitHub gives as larger than 500 MB is not checked. The copy of a project is deleted when its check ends.
+- **An answer is kept for 15 minutes**, in memory, so asking again does not check again. Opening the page of a project never starts a check; only the form does.
+- **The pages run no script and load nothing**, and tell the browser so.
+
+`--addr`, `--max-size`, `--timeout`, `--checks` and `--keep` change the address and the limits; `mad-act serve --help` lists them.
+
+**Give it a token.** Without one, GitHub allows 60 requests an hour, which is one or two checks, and build logs are not read. Any token in `GH_TOKEN` raises the limit to 5,000 requests an hour. The best one to give it is a token that may read no private project at all: the checker has no use for more.
+
+By default the page can only be reached from your own computer. With `--addr 0.0.0.0:8321` other computers can reach it, and every check they ask for is made with your allowance of requests to GitHub.
 
 ## Verdicts
 

@@ -285,6 +285,8 @@ type Repo struct {
 	DefaultBranch string `json:"default_branch"`
 	CloneURL      string `json:"clone_url"`
 	HTMLURL       string `json:"html_url"`
+	// Size is what GitHub says the repository takes on disk, in kilobytes.
+	Size int `json:"size"`
 }
 
 // Repos lists the repositories of an organisation or a user. For a user it
@@ -334,9 +336,17 @@ func (c *Client) Repo(ctx context.Context, fullName string) (Repo, error) {
 	var repo Repo
 	_, err := c.page(ctx, "reading "+fullName, "/repos/"+fullName, &repo)
 	if NotFound(err) {
-		return repo, fmt.Errorf("GitHub has no project called %q, or the token may not see it", fullName)
+		return repo, &NoProject{Name: fullName}
 	}
 	return repo, err
+}
+
+// NoProject is returned for a project GitHub says it does not have, which
+// is also its answer for a project the token may not see.
+type NoProject struct{ Name string }
+
+func (e *NoProject) Error() string {
+	return fmt.Sprintf("GitHub has no project called %q, or the token may not see it", e.Name)
 }
 
 // Run is one build: one run of a workflow.

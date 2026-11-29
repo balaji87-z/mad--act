@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first two steps, the replacement guides and the dashboard, were built on 2026-11-29 (see "Stage 3 in steps"). Stages 4 and 5 are not started. There are nine commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, and `mad-act dashboard` writes one page that shows how far the response has got (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first three steps, the replacement guides, the dashboard and the public checker to run yourself, were built on 2026-11-29 (see "Stage 3 in steps"); hosting the checker and the launch are left. Stages 4 and 5 are not started. There are ten commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -468,7 +468,7 @@ Not built yet in step C: lists in JSON; the tree for the minute of each build; a
 |---|---|---|
 | A | Replacement guides (9): for each kind of secret, how to cancel the old value, make a new one, store it and look for use of the old one. `mad-act guide`, and the same guides in the tasks and, with `--guides`, in the reports. | Built on 2026-11-29 |
 | B | The dashboard, `mad-act dashboard`: one page that shows the open incidents, the affected projects and how far the replacing has got. | Built on 2026-11-29 |
-| C | The public checker (12) as a page anyone can run: enter a public GitHub project, see whether a known attack reached it. | Not started |
+| C | The public checker (12) as a page anyone can run, `mad-act serve`: enter a public GitHub project, see whether a known attack reached it. | Built on 2026-11-29 |
 | D | Hosting the checker, and the launch. | Not started; whether it is hosted is an open decision |
 
 How the guides work:
@@ -506,6 +506,26 @@ Choices made for the dashboard:
 - **It scans again each time.** The scan does not save its results, only the record of builds, so a page cannot be made from an earlier run.
 
 Not built in step B: history (the page shows today, not how the numbers moved); a page for several organisations; filters and search; and making the page from a saved scan without scanning again.
+
+How the checker works:
+
+1. `mad-act serve` listens on this computer and serves three kinds of page: the form, the page of a project while it is being checked, and the answer.
+2. The form takes `owner/project`, or the address of one of the project's pages on GitHub, and nothing else. The name starts a check, unless that project is being checked or was answered in the last 15 minutes.
+3. A check first asks GitHub about the project. If it is not public, or larger than the limit, it stops there. Otherwise it scans that one project as `mad-act scan` does, against every incident, into a folder of its own that is deleted when the check ends.
+4. The page of the project loads again every 3 seconds until the answer is there. The answer is written for a reader who does not own the project.
+
+Choices made for the checker:
+
+- **It never says that a private project exists.** The server may run with a token that can see private projects. A project that is not public gets the same words as one that does not exist, and is not fetched.
+- **It never asks for stored secrets.** With the owner's token, `mad-act scan` reads the names and dates of the secrets GitHub stores, to say which were replaced. Here the scan is told to keep to what anyone can read, so the answer cannot leak that through a token that happens to be allowed. It still lists the secret names in the workflow files, which are public.
+- **The form starts a check; a link does not.** An answer has an address that can be passed on, but opening it only shows an answer that is there. Otherwise every program that follows links would make the server fetch projects.
+- **Limits on everything a stranger can spend.** Requests to GitHub (answers are kept 15 minutes), time (10 minutes a check), disk (500 MB by GitHub's figure, and the copy is deleted), and work at once (2 checks, 20 waiting, then "try again later").
+- **The input is a name, checked against a pattern, before anything else sees it.** It is never part of a command line, a path on disk or an address other than GitHub's.
+- **No script, no cookie, nothing loaded.** The waiting page reloads through a header the server sends. A content security policy allows the page's own style and its own form and nothing else.
+- **The answer says what the public record shows, plainly.** That a build of a named project ran poisoned code is already public for anyone who reads the build records. The page adds no private fact to it, and it says for each verdict what it does not mean.
+- **It binds to this computer unless told otherwise.** Hosting it for others is step D.
+
+Not built in step C: limits for each visitor (one visitor can use up the places); a record of what was asked; answers that outlive a restart; and a cheaper fetch for large projects.
 
 ### The test on a real attack
 
