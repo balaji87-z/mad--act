@@ -160,3 +160,18 @@ line break followed by `id: not-a-field`, which must stay inside its comment.
 | `expected-activity.jsonl` | the record | the 21 events all of the above give, in the order they happened |
 
 The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses in its own documentation), the addresses and the names are made up, and no file holds a real secret. Where a real log would hold one (the session token in the answer to `AssumeRole`, the address and the secret of a webhook, a signature, a new key) the samples hold a text that begins `PLANTED-SECRET`. A test fails if that text reaches the record. One user agent in the GitHub log carries such a text after `Authorization:`, which a real log would not; it is there to show that it is taken out.
+
+## Key use
+
+`keyuse/` holds a made-up record for the tests of `internal/keyuse`, the check that tells whether an exposed key was used from an unfamiliar address or account. No command reads it yet. `activity.jsonl` is a record in the form of `activity/expected-activity.jsonl`: a week of what six keys of acme usually do, from its two build machines (`198.51.100.7` and `198.51.100.8`), and then the hours after an incident that began at 09:35 on 12 January 2026. `expected-findings.json` is what the check says about it.
+
+| Key | Answer | What the record holds |
+|---|---|---|
+| AWS_DEPLOY_KEY | UNFAMILIAR | used by the build as ever at 09:53; from 10:31 used four times from `203.0.113.66`, one of them refused, half a minute after the same address used the trap key; refused once from a third address at 12:20 |
+| RELEASE_BOT_TOKEN | UNFAMILIAR | a clone and a push from `203.0.113.66`; a member added, for which the log gives no address |
+| AZURE_CREDENTIALS | TRIED | two actions from `203.0.113.66`, both refused. The Azure log names no key, so this one is found by its account |
+| DOCS_TOKEN | UNKNOWN | used once after the incident began and never before: nothing to compare with |
+| GCP_DEPLOY_KEY | FAMILIAR | used after the incident began, from the usual build machine only |
+| AWS_BACKUP_KEY | NOT USED | not in the record, and the AWS log covers the time |
+
+The cases that the story does not hold (an address that was only ever refused before, a use at the very moment the incident began, the team's own addresses, an account that differs only in capitals, and so on) are small records written out in `internal/keyuse/keyuse_test.go`.

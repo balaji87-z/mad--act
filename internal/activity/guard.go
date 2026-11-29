@@ -120,6 +120,14 @@ func keyName(s string) string {
 	return ""
 }
 
+// KeyName returns the name of a key when it has one of the forms the
+// record knows, and "" otherwise: the form an event's KeyID has.
+func KeyName(s string) string { return keyName(s) }
+
+// Clean returns a text in the form the record keeps texts in: without
+// anything shaped like a secret, in plain ASCII, of a limited length.
+func Clean(s string) string { return clean(s) }
+
 // hashed returns the name of a token from its SHA-256 as a log gives it.
 func hashed(sum string) string {
 	sum = strings.TrimSpace(sum)

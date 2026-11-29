@@ -1,0 +1,269 @@
+{
+  "since": "2026-01-12T09:35:00Z",
+  "keys": [
+    {
+      "key": {
+        "name": "AWS_DEPLOY_KEY",
+        "source": "aws",
+        "key_id": "AKIAIOSFODNN7EXAMPLE"
+      },
+      "state": "UNFAMILIAR",
+      "before": {
+        "events": 8,
+        "first": "2026-01-05T09:10:10Z",
+        "last": "2026-01-12T09:05:12Z",
+        "addresses": [
+          "198.51.100.7",
+          "198.51.100.8"
+        ],
+        "accounts": [
+          "arn:aws:iam::123456789012:user/ci-deploy"
+        ]
+      },
+      "uses": 7,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "arn:aws:iam::123456789012:user/ci-deploy",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 4,
+          "first": "2026-01-12T10:31:07Z",
+          "last": "2026-01-12T10:36:15Z",
+          "refused": 1,
+          "actions": [
+            "sts:GetCallerIdentity",
+            "iam:ListUsers",
+            "secretsmanager:GetSecretValue",
+            "s3:GetObject"
+          ],
+          "resources": [
+            "account 123456789012",
+            "secret prod/payments-db",
+            "arn:aws:s3:::acme-builds/releases/checkout-api.tgz"
+          ],
+          "user_agents": [
+            "TruffleHog",
+            "aws-sdk-go-v2/1.24.0 os/linux lang/go#1.21.5"
+          ]
+        },
+        {
+          "ip": "192.0.2.44",
+          "account": "arn:aws:iam::123456789012:user/ci-deploy",
+          "new_ip": true,
+          "events": 1,
+          "first": "2026-01-12T12:20:00Z",
+          "last": "2026-01-12T12:20:00Z",
+          "refused": 1,
+          "actions": [
+            "sts:GetCallerIdentity"
+          ],
+          "resources": [
+            "account 123456789012"
+          ],
+          "user_agents": [
+            "Boto3/1.34.0"
+          ]
+        }
+      ],
+      "as_before": 2
+    },
+    {
+      "key": {
+        "name": "RELEASE_BOT_TOKEN",
+        "source": "github",
+        "key_id": "sha256:KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ=",
+        "account": "acme-build-bot"
+      },
+      "state": "UNFAMILIAR",
+      "before": {
+        "events": 3,
+        "first": "2026-01-06T10:00:00Z",
+        "last": "2026-01-12T09:00:00Z",
+        "addresses": [
+          "198.51.100.7",
+          "198.51.100.8"
+        ],
+        "accounts": [
+          "acme-build-bot"
+        ]
+      },
+      "uses": 4,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "acme-build-bot",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 2,
+          "first": "2026-01-12T10:31:40Z",
+          "last": "2026-01-12T10:34:52Z",
+          "actions": [
+            "git.clone",
+            "git.push"
+          ],
+          "resources": [
+            "acme/checkout-api"
+          ],
+          "user_agents": [
+            "git/2.39.2"
+          ]
+        }
+      ],
+      "not_compared": [
+        {
+          "ip": "",
+          "account": "acme-build-bot",
+          "events": 1,
+          "first": "2026-01-12T10:40:00Z",
+          "last": "2026-01-12T10:40:00Z",
+          "actions": [
+            "org.add_member"
+          ],
+          "resources": [
+            "acme, user new-helper-9"
+          ]
+        }
+      ],
+      "as_before": 1
+    },
+    {
+      "key": {
+        "name": "AZURE_CREDENTIALS",
+        "source": "azure",
+        "account": "3f2a1b0c-0000-4000-8000-0000000000aa"
+      },
+      "state": "TRIED",
+      "before": {
+        "events": 2,
+        "first": "2026-01-07T12:00:00Z",
+        "last": "2026-01-11T12:00:00Z",
+        "addresses": [
+          "198.51.100.7"
+        ],
+        "accounts": [
+          "3f2a1b0c-0000-4000-8000-0000000000aa"
+        ]
+      },
+      "uses": 2,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "3f2a1b0c-0000-4000-8000-0000000000aa",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 2,
+          "first": "2026-01-12T10:41:10Z",
+          "last": "2026-01-12T10:42:30Z",
+          "refused": 2,
+          "actions": [
+            "Microsoft.Storage/storageAccounts/listKeys/action",
+            "Microsoft.Authorization/roleAssignments/write"
+          ],
+          "resources": [
+            "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles",
+            "/subscriptions/00000000-0000-4000-8000-000000000001"
+          ]
+        }
+      ],
+      "as_before": 0
+    },
+    {
+      "key": {
+        "name": "DOCS_TOKEN",
+        "source": "github",
+        "key_id": "sha256:f1fc421f9c24e4c55dd2cbc7abdc0459fde29afdc56a1406886d2c3798291d02"
+      },
+      "state": "UNKNOWN",
+      "why": "the record shows no use of this key before the incident began, so there is nothing to compare its later uses with: read logs that start earlier",
+      "before": {
+        "events": 0,
+        "first": "0001-01-01T00:00:00Z",
+        "last": "0001-01-01T00:00:00Z"
+      },
+      "uses": 1,
+      "not_compared": [
+        {
+          "ip": "192.0.2.80",
+          "account": "acme-docs-bot",
+          "events": 1,
+          "first": "2026-01-12T10:45:00Z",
+          "last": "2026-01-12T10:45:00Z",
+          "actions": [
+            "git.clone"
+          ],
+          "resources": [
+            "acme/docs-site"
+          ],
+          "user_agents": [
+            "git/2.39.2"
+          ]
+        }
+      ],
+      "as_before": 0
+    },
+    {
+      "key": {
+        "name": "GCP_DEPLOY_KEY",
+        "source": "gcp",
+        "key_id": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+      },
+      "state": "FAMILIAR",
+      "before": {
+        "events": 2,
+        "first": "2026-01-06T10:05:00Z",
+        "last": "2026-01-10T10:05:00Z",
+        "addresses": [
+          "198.51.100.7"
+        ],
+        "accounts": [
+          "deploy@acme-prod.iam.gserviceaccount.com"
+        ]
+      },
+      "uses": 1,
+      "as_before": 1
+    },
+    {
+      "key": {
+        "name": "AWS_BACKUP_KEY",
+        "source": "aws",
+        "key_id": "AKIAI44QH8DHBEXAMPLE"
+      },
+      "state": "NOT USED",
+      "before": {
+        "events": 0,
+        "first": "0001-01-01T00:00:00Z",
+        "last": "0001-01-01T00:00:00Z"
+      },
+      "uses": 0,
+      "as_before": 0
+    }
+  ],
+  "read": {
+    "aws": {
+      "events": 15,
+      "first": "2026-01-05T09:10:10Z",
+      "last": "2026-01-12T12:20:00Z"
+    },
+    "azure": {
+      "events": 4,
+      "first": "2026-01-07T12:00:00Z",
+      "last": "2026-01-12T10:42:30Z"
+    },
+    "gcp": {
+      "events": 3,
+      "first": "2026-01-06T10:05:00Z",
+      "last": "2026-01-12T09:54:00Z"
+    },
+    "github": {
+      "events": 9,
+      "first": "2026-01-06T10:00:00Z",
+      "last": "2026-01-12T10:45:00Z"
+    },
+    "trap": {
+      "events": 1,
+      "first": "2026-01-12T10:30:55Z",
+      "last": "2026-01-12T10:30:55Z"
+    }
+  }
+}

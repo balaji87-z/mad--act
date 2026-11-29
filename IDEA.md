@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading are not built; the groundwork for both was laid on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), which no command uses yet. Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading have no command yet; two parts under them were built on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), and the comparison that tells from such a record whether an exposed key was used from an unfamiliar address or account after an incident began (see "How the key-use check works"). Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two only the common record of activity is built, and no check yet. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two the common record of activity and the key-use comparison are built, as code with tests; no command runs them yet. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -557,7 +557,8 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 | B | The fire drill, second half: `mad-act drill --rank OWNER` runs the drill for every package the organisation's projects name and puts the packages in order of what each would expose. | Built on 2026-11-29 |
 | C | Trap keys (5): `mad-act trap` makes a made-up key for each project, says how to put it in the builds, runs the listener it points at and tells when a key was used. | Built on 2026-11-29 |
 | D1 | Groundwork for key-use checks (4) and signs it already spread (6): one common record for what audit logs say was done, with readers for logs exported from GitHub, AWS, Google Cloud and Azure. No command yet, and no connection to any service. | Built on 2026-11-29 |
-| D, the rest | The checks themselves, on top of that record: was an exposed key used from an unfamiliar place after the attack (4), and are there signs that the attack spread under the team's name (6). Reading the logs from the services directly. | Not started |
+| D2 | The key-use check (4) as code: given a record and the exposed keys, it compares what each key did after the incident began with what it did before, and flags a key that was used from an address or by an account it was never used from. Refused requests are told from ones that went through. No command yet, and no connection to any service. | Built on 2026-11-29 |
+| D, the rest | A command that runs the key-use check and prints its answer; which secrets of a build are which keys in the logs; the signs that the attack spread under the team's name (6); reading the logs from the services directly. | Not started |
 
 How the drill works:
 
@@ -723,6 +724,70 @@ Limits, known and accepted:
 Tried on the made-up logs only: 22 entries in five files and a listener's record give 21 events, in `testdata/activity/expected-activity.jsonl`. No real log has been read with it.
 
 Not built in step D1: a command; reading a log from GitHub or a cloud directly; choosing which events are suspicious (an unfamiliar address, a time after the attack, an action that spreads it); matching an event to a secret of a build; a report for people; and logs of anything but GitHub, AWS, Google Cloud and Azure, such as the npm registry.
+
+How the key-use check works (step D2):
+
+After an attack the scan says which secrets were in reach. The next question is whether somebody else used them. Step D2 is the code that answers it from a record of activity (step D1). It is in `internal/keyuse`, with a made-up record in `testdata/keyuse` and tests. No command runs it yet and it asks no service for anything.
+
+It is given three things: the record; when the incident began; and the exposed keys, each as the logs name it. A key is named by its ID (the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token), by the account it signs in as, or by both. For each key it then:
+
+1. Finds the key's events: those of its source that carry its ID, and, when an account was given, those of that account that name no key.
+2. Splits them at the time the incident began. What the key did before is what it usually does: the addresses it was used from and the accounts it was used by.
+3. Judges each use at or after that time. A use from an address that is not among the earlier ones, or by an account that is not, is unfamiliar. A use from an earlier address and account is as before.
+4. Gathers the unfamiliar uses by address and account, and for each such place says when it was first and last used, how many actions there were and how many of them were refused, what was done, and to what.
+
+The five answers for a key:
+
+| Answer | What it means |
+|---|---|
+| UNFAMILIAR | After the incident began, something the key did went through, from an address or by an account it was never used from before. |
+| TRIED | The same, and every such action was refused. Whoever tried holds the key; what it opens kept them out, or they asked for more than the key may do. |
+| UNKNOWN | The record cannot say. No log of the key's source covers the time after the incident began; or the key was used and the record shows nothing earlier to compare with; or the log gives no address. |
+| FAMILIAR | The key was used, and only as before. |
+| NOT USED | The logs cover the time and show no use of the key. |
+
+A made-up example, as the code returns it for the key of a cloud account (shortened):
+
+```
+"key":    {"name": "AWS_DEPLOY_KEY", "source": "aws", "key_id": "AKIAIOSFODNN7EXAMPLE"},
+"state":  "UNFAMILIAR",
+"before": {"events": 8, "first": "2026-01-05T09:10:10Z", "last": "2026-01-12T09:05:12Z",
+           "addresses": ["198.51.100.7", "198.51.100.8"]},
+"unfamiliar": [
+  {"ip": "203.0.113.66", "new_ip": true, "used_trap_key": true,
+   "events": 4, "refused": 1, "first": "2026-01-12T10:31:07Z", "last": "2026-01-12T10:36:15Z",
+   "actions": ["sts:GetCallerIdentity", "iam:ListUsers", "secretsmanager:GetSecretValue", "s3:GetObject"]},
+  {"ip": "192.0.2.44", "new_ip": true, "events": 1, "refused": 1, ...}
+],
+"as_before": 2
+```
+
+Choices made:
+
+- **A refused request counts, and is counted apart.** A refused request from an unfamiliar address shows that someone there holds the key, so it flags the key. Each place says how many of its actions were refused, and a key whose unfamiliar actions were all refused is TRIED, not UNFAMILIAR: the person who has to act first wants to know which keys opened something.
+- **A refused request makes nothing familiar.** Only what went through before the incident is what the key usually does. An address that was only ever turned away before the incident is still new when it gets through after it.
+- **Nothing to compare with is UNKNOWN, not an alarm and not all-clear.** When the record shows no earlier use of a key, every later use would be "new". That is what happens when someone exports only the last day of a log, so the answer is UNKNOWN with the advice to read logs that start earlier, and the uses are listed.
+- **"Not used" needs a log that covers the time.** NOT USED is said only when the record holds events of the key's source at or after the time the incident began. Without any, the answer is UNKNOWN: the log was not read, or stops too early.
+- **A use without an address is not counted as usual.** GitHub gives the address of an action only where the organisation has switched that on. A use by the usual account with no address cannot be told from the key's usual use, and the key is UNKNOWN unless something else flags it.
+- **A trap key decides what an address is.** An address that used a trap key is a thief's: nobody else has a reason to use one. From then on nothing from that address is familiar, also when the real key was used from it for weeks, as happens when malware runs on the build machine itself. A use of a real key from that address after it used the trap key is flagged even when it came before the time given for the incident, and marked as early: the theft began before that time.
+- **The team's own addresses can be given.** Addresses the team names as its own are as before, also when the logs show none before the incident. They are for the office and for build machines whose addresses change.
+- **An event that names a key belongs to that key only.** Two keys of one account are told apart by their IDs. The account alone finds a key only in the events that name no key, which is how the Azure log works, and GitHub's for what was done in the browser.
+- **The SHA-256 of a token is one name in two spellings.** GitHub writes it in base64 and the trap-key listener in hexadecimal; they are compared as the same.
+- **A key is looked for by its name, and a key given in place of its name is refused.** The ID, the account and the name the team gives a key are checked the way the record checks its texts, and the message does not repeat what was refused.
+- **The entries of a log that were not read are passed on.** The count for each source comes with every finding, for whatever prints it to say so.
+
+What it cannot tell, by how it works:
+
+- **A thief who was there before the time given.** Whatever a key did before that time is "usual", unless the address used a trap key. The time should be the start of the attack, not the day it was noticed.
+- **A thief who works from the build.** Malware that uses a key inside the build it runs in comes from the build machine's address, as the build does. Only a trap key tells the two apart.
+- **Build machines whose addresses change.** Builds on machines that GitHub hosts come from many addresses. Without the team's own addresses given, their honest uses after the incident read as unfamiliar. GitHub publishes the ranges of its machines, and every other user's builds come from the same ranges, a thief's among them.
+- **Keys made with a stolen key.** A thief who makes a new access key, takes a role or makes a new token then works with a key of another name. The check sees the making, as an action of the exposed key, and does not follow the new key.
+- **Keys that live for one build.** A build that gets its cloud keys for one run (OIDC) uses a different key every time; there is no earlier use to compare with.
+- **A wrong name.** A key whose ID is not in the record at all comes out NOT USED when the log covers the time. Its finding shows that it was not used before either, which is the sign to check the ID.
+
+Tried on the made-up record only: 32 events, six exposed keys, one of each answer and UNFAMILIAR twice, in `testdata/keyuse/expected-findings.json`. No real log has been judged with it.
+
+Not built in step D2: a command and a report for people; working out which secret of a build is which key in a log (the scan knows a secret by its name, such as `AWS_DEPLOY_KEY`; the logs know it by its ID); following keys made with a stolen key; telling a build machine from a thief by anything but the address and the account, such as the program that made the request or the hour; and the signs that the attack spread.
 
 ### The test on a real attack
 
