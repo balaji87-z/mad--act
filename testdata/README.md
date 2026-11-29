@@ -144,3 +144,19 @@ The registry's answer for fast-cache says 6.0.0 was published and is gone.
 The one for fast-cache-cli says 1.4.1 can still be installed, runs a new
 script during the install and pulls in a new package. That script holds a
 line break followed by `id: not-a-field`, which must stay inside its comment.
+
+## Activity
+
+`activity/` holds made-up audit logs for the tests of `internal/activity`, the common record of what was done with an account or a key. No command reads them yet. They tell one made-up story, about the hour after the build of checkout-api at 09:52 on 12 January 2026 was robbed: the keys of that build are tried from an address nobody at acme uses, `203.0.113.66`.
+
+| File | What it stands for | What is in it |
+|---|---|---|
+| `github-audit-log.json` | the audit log of a GitHub organisation, as the API returns it | an ordinary push; then a clone, a new public repository, a push, a new webhook and a new member, all with one token from the thief's address; and one entry without a time |
+| `aws-cloudtrail.json` | a log file of AWS CloudTrail | the build asks who it is; then the thief's tool asks the same with the same key, is refused a list of users, reads a secret, takes a role, makes a second key and fetches a file; and one entry by a service of AWS |
+| `gcp-audit-log.json` | Google Cloud audit logs, as `gcloud logging read --format json` prints them | a new key for a service account, a backup fetched, a change of access that was refused; and one line of another log |
+| `azure-activity-log.json` | the Azure activity log, as `az monitor activity-log list` prints it | the keys of a storage account listed, and a role assignment that failed |
+| `azure-activity-export.jsonl` | the same log as Azure writes it to a storage account, one entry a line | a key of the storage account made anew |
+| `trap-hits.jsonl` | the record of a trap-key listener | one request with the trap key of checkout-api, and one with a password that is no key |
+| `expected-activity.jsonl` | the record | the 21 events all of the above give, in the order they happened |
+
+The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses in its own documentation), the addresses and the names are made up, and no file holds a real secret. Where a real log would hold one (the session token in the answer to `AssumeRole`, the address and the secret of a webhook, a signature, a new key) the samples hold a text that begins `PLANTED-SECRET`. A test fails if that text reaches the record. One user agent in the GitHub log carries such a text after `Authorization:`, which a real log would not; it is there to show that it is taken out.

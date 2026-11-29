@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`; the key-use checks and the signs of spreading are not started. Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading are not built; the groundwork for both was laid on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), which no command uses yet. Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys; the other two are not started. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two only the common record of activity is built, and no check yet. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -556,7 +556,8 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 | A | The fire drill (2), first half: `mad-act drill PACKAGE OWNER` pretends the package is poisoned today and shows which projects, builds and secrets would be exposed. | Built on 2026-11-29 |
 | B | The fire drill, second half: `mad-act drill --rank OWNER` runs the drill for every package the organisation's projects name and puts the packages in order of what each would expose. | Built on 2026-11-29 |
 | C | Trap keys (5): `mad-act trap` makes a made-up key for each project, says how to put it in the builds, runs the listener it points at and tells when a key was used. | Built on 2026-11-29 |
-| D | Key-use checks (4), signs it already spread (6). | Not started |
+| D1 | Groundwork for key-use checks (4) and signs it already spread (6): one common record for what audit logs say was done, with readers for logs exported from GitHub, AWS, Google Cloud and Azure. No command yet, and no connection to any service. | Built on 2026-11-29 |
+| D, the rest | The checks themselves, on top of that record: was an exposed key used from an unfamiliar place after the attack (4), and are there signs that the attack spread under the team's name (6). Reading the logs from the services directly. | Not started |
 
 How the drill works:
 
@@ -662,6 +663,66 @@ What it cannot do, which the check prints under every answer: it tells only when
 Tried on 2026-11-29 on two of the planted projects on GitHub, without a token, with the listener on the same computer: two keys were made in 2 requests and nothing was stored on GitHub; a request with one key was answered with 401, written down, and reported as USED with exit status 1; the other key was reported as NOT ARMED. Not tried: a key stored on GitHub and handed to real builds, and a listener on a server. With a token the check also asks GitHub whether the secret is stored, which has only been run against the stand-in in the tests.
 
 Not built in step C: storing the secret or changing the workflow files for the team (a pull request); looking for a key in build logs and in public code, where malware that prints or publishes what it steals would leave it; a container and a host for the listener, as the checker has; an alert when a key is used, beyond the exit status of a scheduled check; checking on a schedule from a machine that does not hold the keys; keys for projects read from a folder on disk; and a key for each job, which would say which job was robbed.
+
+How the activity record works (step D1):
+
+The checks of step D read audit logs: GitHub's, and those of the clouds whose keys a build holds. Each log says the same six things in its own words, so the first step is one form for all of them. Nothing uses it yet: step D1 adds no command and asks no service for anything. It is the code in `internal/activity`, the made-up logs in `testdata/activity`, and tests.
+
+An event of the record holds:
+
+| Field | What it holds | Example |
+|---|---|---|
+| `at` | When it was done, in UTC. | `2026-01-12T10:31:07Z` |
+| `source` | The log it comes from: `github`, `aws`, `gcp`, `azure`, or `trap` for the record of a trap-key listener. | `aws` |
+| `action` | What was done, in the words of the source, so that it can be looked up there. | `sts:GetCallerIdentity`, `git.push` |
+| `account` | Who did it, as the source names them. Empty when the log does not say. | `arn:aws:iam::123456789012:user/ci-deploy` |
+| `ip` | The address it was done from. Empty when the log gives none, or gives the name of a service in its place. | `203.0.113.66` |
+| `resource` | What it was done to. | `acme/checkout-api`, `secret prod/payments-db` |
+| `id` | The source's own name for the entry: for finding the whole entry there, and for telling a repeated entry from a second one. Left out when there is none. | |
+| `key_id` | The name of the key it was done with, never the key (see below). Left out when the log names none. | `AKIAIOSFODNN7EXAMPLE` |
+| `user_agent` | The program that did it, as it named itself. Left out when there is none. | `TruffleHog` |
+| `refused` | `true` when the source says the action was turned down or failed. A refused action still shows that the key was tried. | |
+
+A record is a text file with one event a line, as JSON, like the record of the trap-key listener. Two lines of a made-up record:
+
+```
+{"at":"2026-01-12T10:30:55Z","source":"trap","action":"trap-key.used","account":"","ip":"203.0.113.66","resource":"acme/checkout-api, secret DEPLOY_WEBHOOK_URL","key_id":"sha256:d2f9fa9d99bb...","user_agent":"TruffleHog"}
+{"at":"2026-01-12T10:31:07Z","source":"aws","action":"sts:GetCallerIdentity","account":"arn:aws:iam::123456789012:user/ci-deploy","ip":"203.0.113.66","resource":"account 123456789012","id":"00000000-0000-4000-8000-000000000002","key_id":"AKIAIOSFODNN7EXAMPLE","user_agent":"TruffleHog"}
+```
+
+Where each field comes from:
+
+| | GitHub audit log | AWS CloudTrail | Google Cloud audit logs | Azure activity log |
+|---|---|---|---|---|
+| `at` | `@timestamp`, else `created_at` | `eventTime` | `timestamp` | `eventTimestamp`, else `time` |
+| `action` | `action` | the service of `eventSource`, a colon, and `eventName` | `methodName`, with the service before it when the method has no dot | `operationName` |
+| `account` | `actor`, else `user` | the ARN, user name or ID in `userIdentity`; for a service of AWS, its name | `principalEmail` | `caller`, else the person or application in the claims |
+| `ip` | `actor_ip` | `sourceIPAddress` | `callerIp` | `clientIpAddress`, `callerIpAddress`, else the claim `ipaddr` |
+| `resource` | `repo`; else the team, the organisation, or the person the action was on | the first of `resources`; else a name in the request (role, secret, bucket, user and so on); else the account | `resourceName`, else the project | `resourceId`, else the scope |
+| `key_id` | `hashed_token`, which is the SHA-256 of the token | `accessKeyId` | `serviceAccountKeyName` | none |
+| `refused` | not in the log | an `errorCode` or `errorMessage` | a `status.code` other than 0 | a status of `Failed` |
+
+Choices made:
+
+- **The entries of a log are not copied.** Real logs hold real secrets. The answer to `AssumeRole` in CloudTrail carries a session token; an entry about a webhook on GitHub carries the webhook's address and its secret; an entry of Azure can carry the body of a request and of its answer. So a reader takes the fields in the table above and nothing else: the answer in a CloudTrail entry, the request and response in a Google entry and the properties in an Azure entry are never read. The sample logs hold a made-up secret in each of those places, and a test fails if one reaches the record, the list of entries that were not read, or a message.
+- **What is taken is cleaned all the same.** A field for names can still hold a secret: a web address with a password or a signature in it, a token in a user agent. Each text is passed through a second guard that removes the user name, password and everything after the path of a web address; chat webhooks; `Authorization` headers; `name=value` where the name says the value is a secret; private keys; tokens that say what they are by how they begin (GitHub, npm, PyPI, GitLab, Docker Hub, Slack, Google, Stripe, signed tokens); and any run of 40 or more letters and digits that changes between capitals, small letters and digits as often as a random key does. `[removed]` is left where something was taken out.
+- **A key is named, never kept.** `key_id` takes three forms and no other: the ID of an AWS access key (`AKIA...`), which AWS prints in its logs and console and which opens nothing without the secret half; the name Google gives a service account key; and `sha256:` with the SHA-256 of a token, which is how GitHub's log names a token and how the trap-key listener names a trap key. Anything else in that place is dropped, because it may be the key itself.
+- **Writing and reading are strict.** The code that writes a record checks every event again and writes nothing when one holds something shaped like a secret, so a mistake in a later reader cannot put one on disk. The code that reads a record refuses a line with a field an event does not have, such as the whole entry of a log pasted in. Neither repeats the text it refuses in its message.
+- **An entry that gave no event is counted.** A reader returns how many entries a log held and, for each that gave no event, its place and why (no time, no action, not an audit entry). A check built on the record must say so, as `trap check` does for a record it could not read: an entry that was not read may be the one that mattered.
+- **The action stays in the source's words.** `git.push` and `s3:PutObject` are what a person types into the search of GitHub or AWS to see the whole entry. The record does not sort actions into kinds of its own; which actions are a sign of theft is a question for the checks.
+- **Trap keys are in the same record.** The requests in a listener's record that carried a trap key become events of the source `trap`, so the use of a trap key can stand beside what the real keys of the same build were used for a minute later.
+- **Logs are read loosely, records strictly.** A log is taken as a list, as an object that holds the list (`Records` in CloudTrail), or as one entry a line; a time may be a text or a number; a field of an unexpected kind is left empty. Both forms of the Azure log are read, the one from its command line and the one it writes to storage.
+
+Limits, known and accepted:
+
+- The second guard knows shapes, not secrets. A secret of no known shape and under 40 characters, in a field that a log uses for names, would get through it. The first guard, taking only fields for names, is the one that carries the weight.
+- It can take a name for a key. A long name with no dots or dashes that mixes capitals, small letters and digits the way a random key does is replaced by `[removed]`. The names that logs really hold (ARNs, Azure resource IDs, paths with hashes in them, user agents) are in a test and come through.
+- Texts are kept as plain ASCII of at most 300 characters. Another character becomes `?`, and a longer text ends in `...`.
+- GitHub gives the address of an action only where the organisation has switched that on, and its log does not say whether an action was refused.
+
+Tried on the made-up logs only: 22 entries in five files and a listener's record give 21 events, in `testdata/activity/expected-activity.jsonl`. No real log has been read with it.
+
+Not built in step D1: a command; reading a log from GitHub or a cloud directly; choosing which events are suspicious (an unfamiliar address, a time after the attack, an action that spreads it); matching an event to a secret of a build; a report for people; and logs of anything but GitHub, AWS, Google Cloud and Azure, such as the npm registry.
 
 ### The test on a real attack
 

@@ -20,6 +20,13 @@ New: `mad-act trap`, trap keys.
 - `mad-act trap check` says for each key whether it is ARMED (stored, and handed to a build job), NOT ARMED or USED, and for a used key lists the requests, the jobs that hold it and the other secrets of those jobs. It exits with 1 when a key was used and with 2 when the listener's record or a project could not be read.
 - Every request to GitHub is a read. `scan` and `drill` are unchanged; they list a trap key like any other secret of its jobs.
 
+Groundwork, with no command yet: one record for what audit logs say was done.
+
+- The checks that are to come (was an exposed key used, are there signs that the attack spread) read the audit logs of GitHub and of the clouds. `internal/activity` holds one form for all of them: when, from which log, what was done, by which account, from which IP address and to what, with the name of the key when the log gives one and whether the action was refused. A record is a text file with one event a line.
+- It reads logs exported to a file from GitHub (audit log), AWS (CloudTrail), Google Cloud (audit logs) and Azure (activity log), and the record of a trap-key listener. It asks no service for anything.
+- It never keeps a secret or an access token. A reader takes only the fields a log uses for names, times and addresses, so what an entry holds besides (a session token in an answer, the address of a webhook) is left behind; what it takes is cleaned of anything shaped like a secret; a key is known by its ID or by the SHA-256 of a token; and the record is not written when an event holds something shaped like a secret.
+- No existing command is changed.
+
 Fixed in `mad-act serve`:
 
 - Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.

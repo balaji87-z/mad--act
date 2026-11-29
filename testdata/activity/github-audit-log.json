@@ -1,0 +1,97 @@
+[
+  {
+    "@timestamp": 1768211411000,
+    "_document_id": "gh-made-up-0001",
+    "action": "git.push",
+    "actor": "dana-dev",
+    "actor_ip": "198.51.100.7",
+    "org": "acme",
+    "repo": "acme/checkout-api",
+    "repository": "acme/checkout-api",
+    "transport_protocol_name": "http",
+    "user_agent": "git/2.43.0",
+    "programmatic_access_type": "OAuth access token"
+  },
+  {
+    "@timestamp": 1768213900000,
+    "_document_id": "gh-made-up-0002",
+    "action": "git.clone",
+    "actor": "acme-build-bot",
+    "actor_ip": "203.0.113.66",
+    "org": "acme",
+    "repo": "acme/checkout-api",
+    "repository": "acme/checkout-api",
+    "transport_protocol_name": "http",
+    "user_agent": "git/2.39.2",
+    "programmatic_access_type": "Personal access token (classic)",
+    "hashed_token": "KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ=",
+    "token_scopes": "repo,workflow"
+  },
+  {
+    "@timestamp": 1768213985000,
+    "_document_id": "gh-made-up-0003",
+    "action": "repo.create",
+    "actor": "acme-build-bot",
+    "actor_ip": "203.0.113.66",
+    "org": "acme",
+    "repo": "acme/tmp-export-7f3a",
+    "visibility": "public",
+    "user_agent": "python-requests/2.31.0",
+    "programmatic_access_type": "Personal access token (classic)",
+    "hashed_token": "KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ="
+  },
+  {
+    "@timestamp": 1768214092000,
+    "_document_id": "gh-made-up-0004",
+    "action": "git.push",
+    "actor": "acme-build-bot",
+    "actor_ip": "203.0.113.66",
+    "org": "acme",
+    "repo": "acme/checkout-api",
+    "repository": "acme/checkout-api",
+    "transport_protocol_name": "http",
+    "user_agent": "git/2.39.2",
+    "programmatic_access_type": "Personal access token (classic)",
+    "hashed_token": "KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ="
+  },
+  {
+    "@timestamp": 1768214162000,
+    "_document_id": "gh-made-up-0005",
+    "action": "hook.create",
+    "actor": "acme-build-bot",
+    "actor_ip": "203.0.113.66",
+    "org": "acme",
+    "repo": "acme/checkout-api",
+    "hook_id": 90001,
+    "events": [
+      "push"
+    ],
+    "config": {
+      "content_type": "json",
+      "url": "https://collect.example.invalid/in?token=PLANTED-SECRET-hook-address-token",
+      "secret": "PLANTED-SECRET-hook-secret"
+    },
+    "user_agent": "curl/8.4.0 Authorization: Bearer PLANTED-SECRET-token-in-a-user-agent",
+    "programmatic_access_type": "Personal access token (classic)",
+    "hashed_token": "KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ="
+  },
+  {
+    "@timestamp": 1768214400000,
+    "_document_id": "gh-made-up-0006",
+    "action": "org.add_member",
+    "actor": "acme-build-bot",
+    "org": "acme",
+    "user": "new-helper-9",
+    "permission": "admin",
+    "programmatic_access_type": "Personal access token (classic)",
+    "hashed_token": "KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ="
+  },
+  {
+    "_document_id": "gh-made-up-0007",
+    "action": "repo.access",
+    "actor": "dana-dev",
+    "org": "acme",
+    "repo": "acme/docs-site",
+    "note": "this entry has no time; PLANTED-SECRET-text-of-an-entry-that-is-not-read"
+  }
+]

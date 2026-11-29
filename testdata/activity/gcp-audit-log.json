@@ -1,0 +1,109 @@
+[
+  {
+    "protoPayload": {
+      "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+      "status": {},
+      "authenticationInfo": {
+        "principalEmail": "deploy@acme-prod.iam.gserviceaccount.com",
+        "serviceAccountKeyName": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+      },
+      "requestMetadata": {
+        "callerIp": "203.0.113.66",
+        "callerSuppliedUserAgent": "google-cloud-sdk gcloud/460.0.0 command/gcloud.iam.service-accounts.keys.create"
+      },
+      "serviceName": "iam.googleapis.com",
+      "methodName": "google.iam.admin.v1.CreateServiceAccountKey",
+      "resourceName": "projects/-/serviceAccounts/112233445566778899000",
+      "request": {
+        "@type": "type.googleapis.com/google.iam.admin.v1.CreateServiceAccountKeyRequest",
+        "name": "projects/-/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com"
+      },
+      "response": {
+        "@type": "type.googleapis.com/google.iam.admin.v1.ServiceAccountKey",
+        "private_key_data": "PLANTED-SECRET-private-key-of-a-new-service-account-key"
+      }
+    },
+    "insertId": "made-up-insert-0001",
+    "resource": {
+      "type": "service_account",
+      "labels": {
+        "project_id": "acme-prod"
+      }
+    },
+    "timestamp": "2026-01-12T10:37:21.412Z",
+    "severity": "NOTICE",
+    "logName": "projects/acme-prod/logs/cloudaudit.googleapis.com%2Factivity",
+    "receiveTimestamp": "2026-01-12T10:37:21.412Z"
+  },
+  {
+    "protoPayload": {
+      "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+      "status": {},
+      "authenticationInfo": {
+        "principalEmail": "deploy@acme-prod.iam.gserviceaccount.com",
+        "serviceAccountKeyName": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+      },
+      "requestMetadata": {
+        "callerIp": "203.0.113.66",
+        "callerSuppliedUserAgent": "google-cloud-sdk gcloud/460.0.0 command/gcloud.iam.service-accounts.keys.create"
+      },
+      "serviceName": "storage.googleapis.com",
+      "methodName": "storage.objects.get",
+      "resourceName": "projects/_/buckets/acme-prod-backups/objects/db/2026-01-11.sql.gz"
+    },
+    "insertId": "made-up-insert-0002",
+    "resource": {
+      "type": "service_account",
+      "labels": {
+        "project_id": "acme-prod"
+      }
+    },
+    "timestamp": "2026-01-12T10:38:02.090Z",
+    "severity": "NOTICE",
+    "logName": "projects/acme-prod/logs/cloudaudit.googleapis.com%2Factivity",
+    "receiveTimestamp": "2026-01-12T10:38:02.090Z"
+  },
+  {
+    "protoPayload": {
+      "@type": "type.googleapis.com/google.cloud.audit.AuditLog",
+      "status": {
+        "code": 7,
+        "message": "PERMISSION_DENIED"
+      },
+      "authenticationInfo": {
+        "principalEmail": "deploy@acme-prod.iam.gserviceaccount.com",
+        "serviceAccountKeyName": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"
+      },
+      "requestMetadata": {
+        "callerIp": "203.0.113.66",
+        "callerSuppliedUserAgent": "google-cloud-sdk gcloud/460.0.0 command/gcloud.iam.service-accounts.keys.create"
+      },
+      "serviceName": "cloudresourcemanager.googleapis.com",
+      "methodName": "SetIamPolicy",
+      "resourceName": "projects/acme-prod"
+    },
+    "insertId": "made-up-insert-0003",
+    "resource": {
+      "type": "service_account",
+      "labels": {
+        "project_id": "acme-prod"
+      }
+    },
+    "timestamp": "2026-01-12T10:38:40.775Z",
+    "severity": "NOTICE",
+    "logName": "projects/acme-prod/logs/cloudaudit.googleapis.com%2Factivity",
+    "receiveTimestamp": "2026-01-12T10:38:40.775Z"
+  },
+  {
+    "textPayload": "a line of a program's own log, not an audit entry: PLANTED-SECRET-text-of-another-log",
+    "insertId": "made-up-insert-0004",
+    "resource": {
+      "type": "gce_instance",
+      "labels": {
+        "project_id": "acme-prod"
+      }
+    },
+    "timestamp": "2026-01-12T10:39:00Z",
+    "logName": "projects/acme-prod/logs/syslog"
+  }
+]

@@ -1,0 +1,100 @@
+[
+  {
+    "authorization": {
+      "action": "Microsoft.Storage/storageAccounts/listKeys/action",
+      "scope": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles"
+    },
+    "caller": "3f2a1b0c-0000-4000-8000-0000000000aa",
+    "channels": "Operation",
+    "claims": {
+      "aud": "https://management.core.windows.net/",
+      "appid": "3f2a1b0c-0000-4000-8000-0000000000aa",
+      "appidacr": "1",
+      "ipaddr": "203.0.113.66",
+      "aio": "PLANTED-SECRET-claim-of-a-sign-in-token",
+      "uti": "made-up"
+    },
+    "correlationId": "00000000-0000-4000-8000-0000000000c1",
+    "eventDataId": "00000000-0000-4000-8000-000000000001",
+    "eventName": {
+      "value": "EndRequest",
+      "localizedValue": "End request"
+    },
+    "category": {
+      "value": "Administrative",
+      "localizedValue": "Administrative"
+    },
+    "eventTimestamp": "2026-01-12T10:41:10.1234567Z",
+    "httpRequest": {
+      "clientRequestId": "made-up",
+      "clientIpAddress": "203.0.113.66",
+      "method": "POST"
+    },
+    "level": "Informational",
+    "operationName": {
+      "value": "Microsoft.Storage/storageAccounts/listKeys/action",
+      "localizedValue": "Microsoft.Storage/storageAccounts/listKeys/action"
+    },
+    "resourceGroupName": "prod",
+    "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles",
+    "status": {
+      "value": "Succeeded",
+      "localizedValue": "Succeeded"
+    },
+    "subscriptionId": "00000000-0000-4000-8000-000000000001",
+    "properties": {
+      "statusCode": "OK",
+      "responseBody": "{\"keys\":[{\"keyName\":\"key1\",\"value\":\"PLANTED-SECRET-storage-account-key\"}]}",
+      "requestbody": ""
+    }
+  },
+  {
+    "authorization": {
+      "action": "Microsoft.Authorization/roleAssignments/write",
+      "scope": "/subscriptions/00000000-0000-4000-8000-000000000001/providers/Microsoft.Authorization/roleAssignments/00000000-0000-4000-8000-0000000000d1"
+    },
+    "caller": "3f2a1b0c-0000-4000-8000-0000000000aa",
+    "channels": "Operation",
+    "claims": {
+      "aud": "https://management.core.windows.net/",
+      "appid": "3f2a1b0c-0000-4000-8000-0000000000aa",
+      "appidacr": "1",
+      "ipaddr": "203.0.113.66",
+      "aio": "PLANTED-SECRET-claim-of-a-sign-in-token",
+      "uti": "made-up"
+    },
+    "correlationId": "00000000-0000-4000-8000-0000000000c1",
+    "eventDataId": "00000000-0000-4000-8000-000000000002",
+    "eventName": {
+      "value": "EndRequest",
+      "localizedValue": "End request"
+    },
+    "category": {
+      "value": "Administrative",
+      "localizedValue": "Administrative"
+    },
+    "eventTimestamp": "2026-01-12T10:42:30.0000000Z",
+    "httpRequest": {
+      "clientRequestId": "made-up",
+      "clientIpAddress": "203.0.113.66",
+      "method": "POST"
+    },
+    "level": "Informational",
+    "operationName": {
+      "value": "Microsoft.Authorization/roleAssignments/write",
+      "localizedValue": "Microsoft.Authorization/roleAssignments/write"
+    },
+    "resourceGroupName": "prod",
+    "resourceId": "/subscriptions/00000000-0000-4000-8000-000000000001/providers/Microsoft.Authorization/roleAssignments/00000000-0000-4000-8000-0000000000d1",
+    "status": {
+      "value": "Failed",
+      "localizedValue": "Failed"
+    },
+    "subscriptionId": "00000000-0000-4000-8000-000000000001",
+    "properties": {
+      "statusCode": "OK",
+      "responseBody": "{\"keys\":[{\"keyName\":\"key1\",\"value\":\"PLANTED-SECRET-storage-account-key\"}]}",
+      "requestbody": ""
+    }
+  }
+]
