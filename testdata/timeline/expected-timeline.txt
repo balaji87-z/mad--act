@@ -1,0 +1,71 @@
+Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.
+  From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on
+  2026-01-12 at 12:20:00 UTC. Checked to 2026-01-12 at 18:00 UTC.
+  A trap key was used 1 time. Nobody but a thief has a reason to use one, so nothing from an
+  address that used one is taken as usual.
+  1 action could not be compared, and is listed too: the log gives no address, and the account
+  did nothing like it before.
+  This is made from what the logs say about each action: when it was done, what, by which
+  account, from which address and to what. Which key an action was done with is not read, and
+  where something was done to a secret or a key, its name is left out.
+
+SUSPICIOUS  github  3 of 5 actions stand out; 1 more could not be compared. Compared with 4
+                    actions before the incident, from 2026-01-06 on.
+SUSPICIOUS  aws     10 of 14 actions stand out, 2 refused. Compared with 11 actions before the
+                    incident, from 2026-01-05 on.
+UNKNOWN     gcp     The logs of this source that were read do not cover the whole time from the
+                    start of the incident to its end: what was done in the rest would not show.
+                    Nothing stands out in the 1 action that was read. Compared with 2 actions
+                    before the incident, from 2026-01-06 on.
+                    No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC. What
+                      was done then would not show.
+SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions before the
+                    incident, from 2026-01-07 on.
+
+2026-01-12, times in UTC
+
+  10:30:55  trap    the trap key of acme/checkout-api was used
+                    from 203.0.113.66
+  10:31:07  aws     sts:GetCallerIdentity on account 123456789012
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:31:30  aws     iam:ListUsers on account 123456789012 (REFUSED)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:31:40  github  git.clone on acme/checkout-api
+                    by acme-build-bot from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:32:12  aws     secretsmanager:GetSecretValue on a secret or key (name left out)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:32:40  aws     kms:Decrypt on a secret or key of arn:aws:kms:eu-west-1:123456789012 (name
+                      left out)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:34:52  github  git.push on acme/checkout-api
+                    by acme-build-bot from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:36:15  aws     s3:GetObject on arn:aws:s3:::acme-builds/releases/checkout-api.tgz,
+                      arn:aws:s3:::acme-builds/releases/billing-api.tgz,
+                      arn:aws:s3:::acme-builds/releases/web-shop.tgz and 2 more (5 times, until
+                      10:36:25)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:40:00  github  org.add_member on acme, user new-helper-9
+                    by acme-build-bot
+                    not compared: no address, and this account did nothing like it before
+  10:41:10  azure   Microsoft.Storage/storageAccounts/listKeys/action on
+                      /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles
+                      (REFUSED)
+                    by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:42:30  azure   Microsoft.Authorization/roleAssignments/write on
+                      /subscriptions/00000000-0000-4000-8000-000000000001 (REFUSED)
+                    by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66
+                    this address used a trap key; new address for this account
+  10:45:00  github  git.clone on acme/docs-site
+                    by acme-docs-bot from 192.0.2.80
+                    new address; new account
+  12:20:00  aws     sts:GetCallerIdentity on account 123456789012 (REFUSED)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 192.0.2.44
+                    new address for this account

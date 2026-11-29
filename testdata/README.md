@@ -177,3 +177,23 @@ The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses
 With logs that do not cover all of that time the last two answers change: in one test the AWS log stops at noon and an entry of the Google log was not read, and both keys come out UNKNOWN. The tests of partial logs and of unread entries (a log that ends early or begins late, a gap between two logs, an unread entry with and without a time) are in the same test file, and one of them reads the made-up logs of `activity/` to show what a log proves by itself.
 
 The cases that the story does not hold (an address that was only ever refused before, a use at the very moment the incident began, the team's own addresses, an account that differs only in capitals, and so on) are small records written out in `internal/keyuse/keyuse_test.go`.
+
+## Timeline
+
+`timeline/` holds a made-up record for the tests of `internal/timeline`, which lists what stands out in a record in the order it happened, and of the code in `internal/report` that prints it. No command reads it yet. `activity.jsonl` is the record of `keyuse/` with ten more events of the cloud account, 42 in all; the incident begins at 09:35 on 12 January 2026 and the time to check ends at 18:00. `expected-timeline.json` is the timeline, and `expected-timeline.txt` is the same as it is printed, when the log of Google Cloud stops at noon and a log of each other source covers all of the time.
+
+| What the record holds | What the timeline says |
+|---|---|
+| the trap key of checkout-api used from `203.0.113.66` at 10:30 | the first line; from then on everything from that address is listed |
+| nine actions on the cloud account from that address, among them a secret read, a key of the key service used, and five files fetched within ten seconds | nine lines; the names of the secret and of the key are left out; printed, the five files are one entry |
+| one more from a third address at 12:20, refused | listed, marked as refused |
+| a clone and a push on GitHub from that address | listed |
+| a member added on GitHub, with no address | listed as "not compared" |
+| a clone on GitHub by an account the log does not show before | listed: new address, new account |
+| two actions on Azure from that address, both refused | listed, marked as refused |
+| what the build did after 09:35 from its own machines, a role taken on under a new session name, and a service of AWS reading a bucket without an address as it did days before | not listed: as before |
+| one action on Google Cloud from the build machine, and a log that stops at noon | not listed; the source is UNKNOWN, with the afternoon named as not covered |
+
+The record says which key each action was done with, by which program and under which entry name, and its resources name a secret, a key and the secret the trap key is stored as. None of that is in either expected file, and two tests fail if it gets there.
+
+The cases that the story does not hold (an address or an account that was only ever refused before, the moment the incident began, the team's own addresses, a new account from a known address, actions without an address, a trap key used before the time given, partial logs and unread entries) are small records written out in `internal/timeline/timeline_test.go`.

@@ -315,27 +315,37 @@ func known(source string) bool {
 	return false
 }
 
-// Check compares, for each exposed key, its uses after the incident began
-// with its uses before. The events are a record of activity, in any order;
-// they are not changed.
-func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
+// Valid reports why the options cannot be worked with, or nil: the time
+// to check has to have a beginning and a later end, and each log a source
+// that keeps one and the two times it covers in their order.
+func (opts Options) Valid() error {
 	switch {
 	case opts.Since.IsZero():
-		return Report{}, errors.New("no time was given for when the incident began")
+		return errors.New("no time was given for when the incident began")
 	case opts.Until.IsZero():
-		return Report{}, errors.New("no time was given for the end of the time to check: when the keys were replaced, or when the logs were exported")
+		return errors.New("no time was given for the end of the time to check: when the keys were replaced, or when the logs were exported")
 	case !opts.Until.After(opts.Since):
-		return Report{}, errors.New("the end of the time to check is not after the time the incident began")
+		return errors.New("the end of the time to check is not after the time the incident began")
 	}
 	for i, log := range opts.Logs {
 		switch {
 		case !known(log.Source):
-			return Report{}, fmt.Errorf("log %d: its source is not one of %s", i+1, strings.Join(sources(), ", "))
+			return fmt.Errorf("log %d: its source is not one of %s", i+1, strings.Join(sources(), ", "))
 		case log.From.IsZero() != log.To.IsZero():
-			return Report{}, fmt.Errorf("log %d: it has only one of the two times it covers", i+1)
+			return fmt.Errorf("log %d: it has only one of the two times it covers", i+1)
 		case log.To.Before(log.From):
-			return Report{}, fmt.Errorf("log %d: the time it covers ends before it begins", i+1)
+			return fmt.Errorf("log %d: the time it covers ends before it begins", i+1)
 		}
+	}
+	return nil
+}
+
+// Check compares, for each exposed key, its uses after the incident began
+// with its uses before. The events are a record of activity, in any order;
+// they are not changed.
+func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
+	if err := opts.Valid(); err != nil {
+		return Report{}, err
 	}
 	for i, key := range keys {
 		if err := key.check(); err != nil {
@@ -360,7 +370,7 @@ func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
 
 	for _, key := range keys {
 		finding := judge(key, events, opts, trapped)
-		finding.Missing, finding.Unread = unproven(key.Source, opts)
+		finding.Missing, finding.Unread = opts.Unproven(key.Source)
 		// That a key was not used, or used only as before, is said of
 		// the whole time, so the logs must prove the whole time. What
 		// was found stands whatever the logs lack.
@@ -387,11 +397,12 @@ func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
 	return report, nil
 }
 
-// unproven says what the logs of a source leave open: the parts of the
+// Unproven says what the logs of a source leave open: the parts of the
 // time from the start of the incident to its end that none of them
 // covers, and how many of their entries were not read and may fall in
-// that time.
-func unproven(source string, opts Options) (missing []Period, unread int) {
+// that time. With nothing left open, the logs hold everything that was
+// done at that source in that time.
+func (opts Options) Unproven(source string) (missing []Period, unread int) {
 	since, until := opts.Since.UTC(), opts.Until.UTC()
 	var covered []Period
 	for _, log := range opts.Logs {

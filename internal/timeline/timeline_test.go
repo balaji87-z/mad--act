@@ -1,0 +1,885 @@
+package timeline
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"math/rand"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/balaji87-z/mad-act/internal/activity"
+	"github.com/balaji87-z/mad-act/internal/keyuse"
+)
+
+var update = flag.Bool("update", false, "rewrite testdata/timeline/expected-timeline.json from the current output")
+
+const (
+	record   = "../../testdata/timeline/activity.jsonl"
+	expected = "../../testdata/timeline/expected-timeline.json"
+)
+
+// Everything below is made up: the organisation, the accounts, the
+// addresses (from the ranges kept for examples) and what was done.
+const (
+	user   = "arn:aws:iam::123456789012:user/ci-deploy"
+	runner = "198.51.100.7"
+	thief  = "203.0.113.66"
+)
+
+// since is when the made-up incident began, and until is the end of the
+// time that has to be checked.
+var (
+	since = time.Date(2026, 1, 12, 9, 35, 0, 0, time.UTC)
+	until = time.Date(2026, 1, 12, 18, 0, 0, 0, time.UTC)
+)
+
+var logged = []string{activity.GitHub, activity.AWS, activity.GCP, activity.Azure}
+
+// whole are logs of every source that cover the two weeks up to the end.
+func whole() []keyuse.Log {
+	var logs []keyuse.Log
+	for _, source := range logged {
+		logs = append(logs, keyuse.Log{Source: source, From: until.AddDate(0, 0, -14), To: until})
+	}
+	return logs
+}
+
+// sampleLogs are the logs of the made-up record: whole, but for the log
+// of Google Cloud, which was exported at noon.
+func sampleLogs() []keyuse.Log {
+	logs := whole()
+	for i := range logs {
+		if logs[i].Source == activity.GCP {
+			logs[i].To = time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC)
+		}
+	}
+	return logs
+}
+
+func sampleRecord(t *testing.T) []activity.Event {
+	t.Helper()
+	in, err := os.Open(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	events, err := activity.Read(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return events
+}
+
+func sampleReport(t *testing.T) Report {
+	t.Helper()
+	report, err := Of(sampleRecord(t), keyuse.Options{Since: since, Until: until, Logs: sampleLogs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func source(t *testing.T, report Report, name string) Source {
+	t.Helper()
+	for _, s := range report.Sources {
+		if s.Source == name {
+			return s
+		}
+	}
+	t.Fatalf("the report has no source %s", name)
+	return Source{}
+}
+
+// TestTheMadeUpRecord compares the timeline of the record in
+// testdata/timeline with expected-timeline.json. Run "go test
+// ./internal/timeline -update" after an intended change, and read the
+// difference.
+func TestTheMadeUpRecord(t *testing.T) {
+	report := sampleReport(t)
+	got, err := json.MarshalIndent(report, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = append(got, '\n')
+	if *update {
+		if err := os.WriteFile(expected, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(expected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("the timeline differs from %s; run the tests with -update and read the difference\n%s", expected, got)
+	}
+
+	if report.State != Suspicious || report.TrapUses != 1 || len(report.Lines) != 17 {
+		t.Errorf("the report is %s with %d trap-key uses and %d lines", report.State, report.TrapUses, len(report.Lines))
+	}
+	var states []string
+	for _, s := range report.Sources {
+		states = append(states, s.Source+" "+s.State.String())
+	}
+	if got, want := strings.Join(states, ", "), "github SUSPICIOUS, aws SUSPICIOUS, gcp UNKNOWN, azure SUSPICIOUS"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// The story of the record, source by source.
+func TestWhatTheTimelineSaysOfEachSource(t *testing.T) {
+	report := sampleReport(t)
+
+	// The cloud account: the build's own actions after the incident began
+	// are as before, among them one by a service of AWS that gives no
+	// address and one by a role under a new session name. The nine from
+	// the thief's address and the refused one from a third address stand
+	// out.
+	aws := source(t, report, activity.AWS)
+	if aws.State != Suspicious || aws.Judged != 14 || aws.Suspicious != 10 || aws.Refused != 2 || aws.AsBefore != 4 || aws.ByAccountOnly != 1 || aws.NotCompared != 0 || aws.Before.Events != 11 {
+		t.Errorf("aws: %+v", aws)
+	}
+
+	// GitHub: a clone and a push from the thief's address, a clone by an
+	// account the log does not show before, and a member added with no
+	// address, which is listed and not called suspicious.
+	github := source(t, report, activity.GitHub)
+	if github.State != Suspicious || github.Judged != 5 || github.Suspicious != 3 || github.AsBefore != 1 || github.NotCompared != 1 {
+		t.Errorf("github: %+v", github)
+	}
+	var open []Line
+	for _, line := range report.Lines {
+		if !line.Compared() {
+			open = append(open, line)
+		}
+	}
+	if len(open) != 1 || open[0].Action != "org.add_member" || open[0].IP != "" || open[0].Account != "acme-build-bot" {
+		t.Errorf("not compared: %+v", open)
+	}
+
+	// Azure: both actions from the thief's address were refused. They are
+	// in the timeline all the same.
+	azure := source(t, report, activity.Azure)
+	if azure.State != Suspicious || azure.Suspicious != 2 || azure.Refused != 2 {
+		t.Errorf("azure: %+v", azure)
+	}
+
+	// Google Cloud: one action, as before. Its log stops at noon, so
+	// that is not said of the afternoon.
+	gcp := source(t, report, activity.GCP)
+	want := []keyuse.Period{{From: time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC), To: until}}
+	if gcp.State != Unknown || gcp.Why != PartLog || gcp.Suspicious != 0 || gcp.AsBefore != 1 || !reflect.DeepEqual(gcp.Missing, want) {
+		t.Errorf("gcp: %+v", gcp)
+	}
+}
+
+func TestTheTimelineIsInTheOrderThingsHappened(t *testing.T) {
+	report := sampleReport(t)
+	for i := 1; i < len(report.Lines); i++ {
+		if report.Lines[i].At.Before(report.Lines[i-1].At) {
+			t.Errorf("line %d is earlier than the line before it", i+1)
+		}
+	}
+	if first := report.Lines[0]; first.Source != activity.Trap || !reflect.DeepEqual(first.Why, []Reason{TrapKey}) || first.IP != thief {
+		t.Errorf("the first line: %+v", first)
+	}
+
+	// The order the events are given in does not matter.
+	events := sampleRecord(t)
+	random := rand.New(rand.NewSource(7))
+	for round := 0; round < 20; round++ {
+		random.Shuffle(len(events), func(i, j int) { events[i], events[j] = events[j], events[i] })
+		got, err := Of(events, keyuse.Options{Since: since, Until: until, Logs: sampleLogs()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, report) {
+			t.Fatalf("the timeline depends on the order of the events")
+		}
+	}
+
+	// Neither does it for actions of one moment.
+	same := []activity.Event{
+		made{at: -600, ip: runner}.event(),
+		made{at: 10, ip: thief, action: "s3:GetObject"}.event(),
+		made{at: 10, ip: thief, action: "iam:ListUsers", refused: true}.event(),
+		made{at: 10, ip: "192.0.2.44", action: "iam:ListUsers"}.event(),
+	}
+	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+	one, err := Of(same, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same[1], same[2], same[3] = same[3], same[1], same[2]
+	two, err := Of(same, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(one.Lines) != 3 || !reflect.DeepEqual(one, two) {
+		t.Errorf("actions of one moment come in the order they were given in:\n%+v\n%+v", one.Lines, two.Lines)
+	}
+}
+
+// The timeline is the same whatever an event says about the key, the
+// program and the entry: it does not read them.
+func TestOnlyWhatAnEventSaysAboutTheActionIsRead(t *testing.T) {
+	events := sampleRecord(t)
+	want := sampleReport(t)
+
+	var hidden []string
+	named := 0
+	for i := range events {
+		e := &events[i]
+		for _, text := range []string{e.KeyID, e.Agent, e.ID} {
+			if text != "" {
+				hidden = append(hidden, text)
+			}
+		}
+		if e.KeyID != "" {
+			named++
+		}
+		// Another key, another program and another entry, or none.
+		switch i % 3 {
+		case 0:
+			e.KeyID, e.Agent, e.ID = "", "", ""
+		case 1:
+			e.KeyID, e.Agent, e.ID = "sha256:"+strings.Repeat("0f", 32), "curl/8.4.0", fmt.Sprintf("other-%d", i)
+		case 2:
+			e.KeyID, e.Agent, e.ID = "AKIAI44QH8DHBEXAMPLE", "TruffleHog", "same"
+		}
+	}
+	if named < 30 {
+		t.Fatalf("only %d events of the record name a key: the test shows nothing", named)
+	}
+	got, err := Of(events, keyuse.Options{Since: since, Until: until, Logs: sampleLogs()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the timeline changed with the keys, programs and entry names of the events")
+	}
+
+	// Nothing of them is in the timeline, and neither are the names of
+	// the secrets and keys that the record's resources hold.
+	out, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hidden = append(hidden, "DEPLOY_WEBHOOK_URL", "payments-db", "0a1b2c3d-1111-4222-8333-444455556666", "key_id", "user_agent")
+	for _, text := range hidden {
+		if bytes.Contains(out, []byte(text)) {
+			t.Errorf("the timeline holds %q", text)
+		}
+	}
+}
+
+// The code of the timeline, and of the report that prints it, does not
+// name the fields of an event that say which key was used, by which
+// program and in which entry, and uses nothing of the key-use check but
+// its times and logs.
+func TestTheCodeReadsNoKey(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files = append(files, "../report/timeline.go")
+	allowed := map[string]map[string]bool{
+		"activity": {"Event": true, "Clean": true, "Sources": true, "AWS": true, "Trap": true, "TrapKeyUsed": true},
+		"keyuse":   {"Options": true, "Period": true},
+	}
+	read := 0
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		tree, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		read++
+		ast.Inspect(tree, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch sel.Sel.Name {
+			case "KeyID", "Agent", "ID":
+				t.Errorf("%s reads .%s", file, sel.Sel.Name)
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && allowed[pkg.Name] != nil && !allowed[pkg.Name][sel.Sel.Name] {
+				t.Errorf("%s uses %s.%s", file, pkg.Name, sel.Sel.Name)
+			}
+			return true
+		})
+	}
+	if read < 2 {
+		t.Fatalf("%d files were read", read)
+	}
+}
+
+func TestTheNameOfASecretOrAKeyIsLeftOut(t *testing.T) {
+	for resource, want := range map[string]string{
+		// What a trap key, AWS, Google Cloud and Azure put in a resource.
+		"acme/checkout-api, secret DEPLOY_WEBHOOK_URL":                                                                       "acme/checkout-api",
+		"secret prod/payments-db":                                                                                            "",
+		"key 0a1b2c3d-1111-4222-8333-444455556666":                                                                           "",
+		"arn:aws:secretsmanager:eu-west-1:123456789012:secret:prod/payments-db-AbCdEf":                                       "arn:aws:secretsmanager:eu-west-1:123456789012",
+		"arn:aws:kms:eu-west-1:123456789012:key/0a1b2c3d-1111-4222-8333-444455556666":                                        "arn:aws:kms:eu-west-1:123456789012",
+		"arn:aws:kms:eu-west-1:123456789012:alias/payments-key":                                                              "arn:aws:kms:eu-west-1:123456789012:alias",
+		"arn:aws:ssm:eu-west-1:123456789012:parameter/prod/db/password":                                                      "arn:aws:ssm:eu-west-1:123456789012",
+		"arn:aws:ec2:eu-west-1:123456789012:key-pair/deploy":                                                                 "arn:aws:ec2:eu-west-1:123456789012",
+		"projects/acme-prod/secrets/stripe-live/versions/3":                                                                  "projects/acme-prod",
+		"//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com",
+		"/subscriptions/0000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/acme-vault/secrets/db":                  "/subscriptions/0000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/acme-vault",
+		"/SUBSCRIPTIONS/0000/RESOURCEGROUPS/PROD/PROVIDERS/MICROSOFT.KEYVAULT/VAULTS/ACME-VAULT/KEYS/SIGNING":                "/SUBSCRIPTIONS/0000/RESOURCEGROUPS/PROD/PROVIDERS/MICROSOFT.KEYVAULT/VAULTS/ACME-VAULT",
+		"projects/acme-prod/locations/global/apiKeys/abc":                                                                    "projects/acme-prod/locations/global",
+		"acme/checkout-api, deploy_key 12":                                                                                   "acme/checkout-api",
+		"user ci-deploy, AccessKey AKIAIOSFODNN7EXAMPLE":                                                                     "user ci-deploy",
+		"user AKIAIOSFODNN7EXAMPLE":                                                                                          "user",
+		"token sha256:KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ=":                                                          "",
+		"acme, personal-access-tokens 9":                                                                                     "acme",
+		"acme/api-credentials":                                                                                               "acme",
+	} {
+		got, leftOut := Where(resource)
+		if got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+
+	// What names no secret and no key is kept whole.
+	for _, resource := range []string{
+		"",
+		"acme/checkout-api",
+		"acme, user new-helper-9",
+		"team release-managers",
+		"account 123456789012",
+		"user ci-deploy",
+		"bucket acme-trail-logs",
+		"arn:aws:iam::123456789012:role/release-publisher",
+		"arn:aws:s3:::acme-builds/releases/checkout-api.tgz",
+		"projects/-/serviceAccounts/112233445566778899000",
+		"projects/_/buckets/acme-prod-backups/objects/db/2026-01-11.sql.gz",
+		"projects/acme-prod",
+		"/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles",
+		"/subscriptions/0000/resourceGroups/prod/providers/Microsoft.KeyVault/vaults/acme-vault",
+		"acme/keycloak-config",
+		"acme/secretary-bot",
+	} {
+		if got, leftOut := Where(resource); got != resource || leftOut {
+			t.Errorf("%q gives %q (left out: %v)", resource, got, leftOut)
+		}
+	}
+}
+
+// made is one event of the small records of the cases below.
+type made struct {
+	at      int // minutes from the start of the incident
+	source  string
+	account string // "-" for an event that names none
+	ip      string
+	action  string
+	refused bool
+}
+
+func (m made) event() activity.Event {
+	e := activity.Event{
+		At: after(m.at), Source: m.source, Action: m.action, Account: m.account,
+		IP: m.ip, Resource: "account 123456789012", Refused: m.refused,
+	}
+	if e.Source == "" {
+		e.Source = activity.AWS
+	}
+	if e.Action == "" {
+		e.Action = "sts:GetCallerIdentity"
+	}
+	switch e.Account {
+	case "":
+		e.Account = user
+	case "-":
+		e.Account = ""
+	}
+	return e
+}
+
+// after is a time so many minutes after the made-up incident began.
+func after(minutes int) time.Time { return since.Add(time.Duration(minutes) * time.Minute) }
+
+func trapUse(at int, ip string) activity.Event {
+	return activity.Event{
+		At: after(at), Source: activity.Trap, Action: activity.TrapKeyUsed, IP: ip,
+		Resource: "acme/checkout-api, secret DEPLOY_WEBHOOK_URL",
+	}
+}
+
+// short says a line in a few words: the minute, the address and why, with
+// "refused" and "early" where they apply.
+func short(line Line) string {
+	var why []string
+	for _, reason := range line.Why {
+		why = append(why, string(reason))
+	}
+	text := fmt.Sprintf("%d %s: %s", int(line.At.Sub(since)/time.Minute), line.IP, strings.Join(why, " + "))
+	if line.Refused {
+		text += ", refused"
+	}
+	if line.Early {
+		text += ", early"
+	}
+	return text
+}
+
+const (
+	other  = "arn:aws:iam::123456789012:user/dana"
+	office = "198.51.100.31"
+	role   = "arn:aws:sts::123456789012:assumed-role/release-publisher/"
+)
+
+// Each case is a small made-up record of the cloud account, with the
+// lines its timeline must hold and the state of the source. Times are
+// minutes from the start of the incident: a time below 0 is before it.
+func TestCases(t *testing.T) {
+	before := made{at: -600, ip: runner}
+	for _, c := range []struct {
+		name   string
+		events []made
+		extra  []activity.Event
+		own    []string
+		want   State
+		why    string
+		lines  []string
+		// asBefore, byAccount and notCompared count events.
+		asBefore, byAccount, notCompared int
+	}{
+		{name: "only the account and the address of before",
+			events: []made{before, {at: 10, ip: runner}, {at: 90, ip: runner, action: "s3:PutObject"}},
+			want:   AsBefore, asBefore: 2},
+		{name: "nothing done after the incident began",
+			events: []made{before},
+			want:   AsBefore},
+		{name: "an action from a new address",
+			events: []made{before, {at: 10, ip: thief}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address"}},
+		{name: "a refused action from a new address is in the timeline too",
+			events: []made{before, {at: 10, ip: thief, refused: true}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address, refused"}},
+		{name: "a refused action from the usual address is as before",
+			events: []made{before, {at: 10, ip: runner, refused: true}},
+			want:   AsBefore, asBefore: 1},
+		{name: "an address that was only ever refused before has not become familiar",
+			events: []made{before, {at: -300, ip: thief, refused: true}, {at: 10, ip: thief}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address"}},
+		{name: "an account that was only ever refused before has not become familiar",
+			events: []made{before, {at: -300, ip: runner, account: other, refused: true}, {at: 10, ip: runner, account: other}},
+			want:   Suspicious, lines: []string{"10 198.51.100.7: new account"}},
+		{name: "the moment the incident began is after it",
+			events: []made{before, {at: 0, ip: thief}},
+			want:   Suspicious, lines: []string{"0 203.0.113.66: new address"}},
+		{name: "the minute before the incident began is before it",
+			events: []made{before, {at: -1, ip: thief}, {at: 10, ip: thief}},
+			want:   AsBefore, asBefore: 1},
+		{name: "an address of another account is new for this one",
+			events: []made{before, {at: -500, ip: office, account: other}, {at: 10, ip: office}},
+			want:   Suspicious, lines: []string{"10 198.51.100.31: new address"}},
+		{name: "a new account from an address the log shows before",
+			events: []made{before, {at: 10, ip: runner, account: other}},
+			want:   Suspicious, lines: []string{"10 198.51.100.7: new account"}},
+		{name: "a new account from a new address",
+			events: []made{before, {at: 10, ip: thief, account: other}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address + new account"}},
+		{name: "an account that differs only in capitals is the same account",
+			events: []made{before, {at: 10, ip: runner, account: strings.ToUpper(user)}},
+			want:   AsBefore, asBefore: 1},
+		{name: "a role under another session name is the same account",
+			events: []made{{at: -600, ip: runner, account: role + "build-4411"}, {at: 10, ip: runner, account: role + "build-4502"}},
+			want:   AsBefore, asBefore: 1},
+		{name: "another role is another account",
+			events: []made{{at: -600, ip: runner, account: role + "build-4411"}, {at: 10, ip: runner, account: strings.Replace(role, "release-publisher", "admin", 1) + "build-4411"}},
+			want:   Suspicious, lines: []string{"10 198.51.100.7: new account"}},
+		{name: "an action that names no account, from an address the log shows before",
+			events: []made{before, {at: 10, ip: runner, account: "-"}},
+			want:   AsBefore, asBefore: 1},
+		{name: "an action that names no account, from a new address",
+			events: []made{before, {at: 10, ip: thief, account: "-"}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address"}},
+		{name: "the team's own addresses are as before",
+			events: []made{before, {at: 10, ip: "192.0.2.44"}, {at: 11, ip: thief}},
+			own:    []string{"192.0.2.0/24"},
+			want:   Suspicious, lines: []string{"11 203.0.113.66: new address"}, asBefore: 1},
+		{name: "the team's own addresses are as before with nothing earlier too",
+			events: []made{{at: 10, ip: "192.0.2.44"}},
+			own:    []string{"192.0.2.0/24"},
+			want:   AsBefore, asBefore: 1},
+		{name: "a new account stands out from the team's own address as well",
+			events: []made{before, {at: 10, ip: "192.0.2.44", account: other}},
+			own:    []string{"192.0.2.0/24"},
+			want:   Suspicious, lines: []string{"10 192.0.2.44: new account"}},
+
+		{name: "nothing earlier to compare with is unknown, and the log is not listed whole",
+			events: []made{{at: 10, ip: thief}, {at: 11, ip: runner}},
+			want:   Unknown, why: NoBefore, notCompared: 2},
+		{name: "only refused actions earlier is nothing to compare with",
+			events: []made{{at: -600, ip: runner, refused: true}, {at: 10, ip: thief}},
+			want:   Unknown, why: NoBefore, notCompared: 1},
+
+		{name: "no address, and the account did the same without one before",
+			events: []made{before, {at: -500, action: "s3:GetBucketAcl"}, {at: 10, action: "s3:GetBucketAcl"}},
+			want:   AsBefore, asBefore: 1, byAccount: 1},
+		{name: "no address, and the account did nothing like it before",
+			events: []made{before, {at: -500, action: "s3:GetBucketAcl"}, {at: 10, action: "iam:CreateUser"}},
+			want:   Unknown, why: NotCompared, lines: []string{"10 : no address"}, notCompared: 1},
+		{name: "no address, and the account did the same before, from an address",
+			events: []made{before, {at: 10}},
+			want:   Unknown, why: NotCompared, lines: []string{"10 : no address"}, notCompared: 1},
+		{name: "no address, and another account did the same without one before",
+			events: []made{before, {at: -500, account: other, action: "s3:GetBucketAcl"}, {at: 10, action: "s3:GetBucketAcl"}},
+			want:   Unknown, why: NotCompared, lines: []string{"10 : no address"}, notCompared: 1},
+		{name: "no address and a new account",
+			events: []made{before, {at: 10, account: other}},
+			want:   Suspicious, lines: []string{"10 : new account"}},
+		{name: "a log that gives no address at all cannot say that all is as before",
+			events: []made{{at: -600}, {at: 10}},
+			want:   Unknown, why: NoAddresses, asBefore: 1, byAccount: 1},
+		{name: "what could not be compared does not hide what stands out",
+			events: []made{before, {at: 10, action: "iam:CreateUser"}, {at: 11, ip: thief}},
+			want:   Suspicious, lines: []string{"10 : no address", "11 203.0.113.66: new address"}, notCompared: 1},
+
+		{name: "the use of a trap key is in the timeline",
+			events: []made{before},
+			extra:  []activity.Event{trapUse(20, thief)},
+			want:   AsBefore, lines: []string{"20 203.0.113.66: trap key used"}},
+		{name: "an address that used a trap key is never as before",
+			events: []made{before, {at: -500, ip: thief}, {at: 30, ip: thief}},
+			extra:  []activity.Event{trapUse(20, thief)},
+			want:   Suspicious, lines: []string{"20 203.0.113.66: trap key used", "30 203.0.113.66: address used a trap key"}},
+		{name: "an address that used a trap key later is not as before either",
+			events: []made{before, {at: -500, ip: thief}, {at: 10, ip: thief}},
+			extra:  []activity.Event{trapUse(20, thief)},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: address used a trap key", "20 203.0.113.66: trap key used"}},
+		{name: "a trap key used before the time given: what the address did after that is early",
+			events: []made{before, {at: -200, ip: thief}, {at: 10, ip: runner}},
+			extra:  []activity.Event{trapUse(-300, thief)},
+			want:   Suspicious, lines: []string{"-300 203.0.113.66: trap key used, early", "-200 203.0.113.66: address used a trap key + new address, early"},
+			asBefore: 1},
+		{name: "what a build machine did before malware on it used the trap key is what is usual",
+			events: []made{before, {at: -200, ip: runner}, {at: 30, ip: runner}},
+			extra:  []activity.Event{trapUse(20, runner)},
+			want:   Suspicious, lines: []string{"20 198.51.100.7: trap key used", "30 198.51.100.7: address used a trap key"}},
+		{name: "an address that used a trap key stands out with nothing earlier too",
+			events: []made{{at: 30, ip: thief}, {at: 31, ip: runner}},
+			extra:  []activity.Event{trapUse(20, thief)},
+			want:   Suspicious, lines: []string{"20 203.0.113.66: trap key used", "30 203.0.113.66: address used a trap key"}, notCompared: 1},
+		{name: "a trap key of the team's own address is a trap key used",
+			events: []made{before, {at: 30, ip: "192.0.2.44"}},
+			extra:  []activity.Event{trapUse(20, "192.0.2.44")},
+			own:    []string{"192.0.2.0/24"},
+			want:   Suspicious, lines: []string{"20 192.0.2.44: trap key used", "30 192.0.2.44: address used a trap key"}},
+		{name: "another source is compared with its own log",
+			events: []made{before, {at: -500, ip: thief, source: activity.GitHub, account: "dana-dev"}, {at: 10, ip: thief}},
+			want:   Suspicious, lines: []string{"10 203.0.113.66: new address"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			events := append([]activity.Event(nil), c.extra...)
+			for _, m := range c.events {
+				events = append(events, m.event())
+			}
+			opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+			for _, prefix := range c.own {
+				opts.Own = append(opts.Own, netip.MustParsePrefix(prefix))
+			}
+			report, err := Of(events, opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var lines []string
+			suspicious := 0
+			for _, line := range report.Lines {
+				lines = append(lines, short(line))
+				if line.Compared() && line.Source != activity.Trap {
+					suspicious++
+				}
+			}
+			if !reflect.DeepEqual(lines, c.lines) {
+				t.Errorf("the timeline:\n got %q\nwant %q", lines, c.lines)
+			}
+			aws := source(t, report, activity.AWS)
+			if aws.State != c.want || aws.Why != c.why {
+				t.Errorf("the source is %s (%s), expected %s (%s)", aws.State, aws.Why, c.want, c.why)
+			}
+			if aws.Suspicious != suspicious || aws.AsBefore != c.asBefore || aws.ByAccountOnly != c.byAccount || aws.NotCompared != c.notCompared {
+				t.Errorf("%d suspicious, %d as before, %d of them by account only, %d not compared; expected %d, %d, %d, %d",
+					aws.Suspicious, aws.AsBefore, aws.ByAccountOnly, aws.NotCompared, suspicious, c.asBefore, c.byAccount, c.notCompared)
+			}
+			if aws.Judged != aws.Suspicious+aws.AsBefore+aws.NotCompared {
+				t.Errorf("%d actions were judged, and %d + %d + %d are accounted for", aws.Judged, aws.Suspicious, aws.AsBefore, aws.NotCompared)
+			}
+			// The state of the report is that of the source, unless a
+			// trap key was used.
+			if want := map[bool]State{true: Suspicious, false: c.want}[report.TrapUses > 0]; report.State != want {
+				t.Errorf("the report is %s, expected %s", report.State, want)
+			}
+		})
+	}
+}
+
+func awsLog(from, to int, unread ...time.Time) keyuse.Log {
+	return keyuse.Log{Source: activity.AWS, From: after(from), To: after(to), Unread: unread}
+}
+
+// The end of the time to check is 505 minutes after the incident began.
+// A source is said to be as before only when its logs cover all of that
+// time and hold no entry that was not read and may fall in it. What was
+// found stands whatever the logs lack.
+func TestNothingIsAsBeforeUnlessTheLogsCoverTheWholeTime(t *testing.T) {
+	const end = 505
+	if !after(end).Equal(until) {
+		t.Fatalf("the end is %v", until)
+	}
+	usual := []made{{at: -600, ip: runner}, {at: 10, ip: runner}}
+	stolen := append(append([]made(nil), usual...), made{at: 20, ip: thief})
+	noTime := time.Time{}
+	for _, c := range []struct {
+		name    string
+		events  []made
+		logs    []keyuse.Log
+		want    State
+		why     string
+		missing [][2]int
+		unread  int
+	}{
+		{name: "one log that covers all of it", events: usual, logs: []keyuse.Log{awsLog(-900, end)}, want: AsBefore},
+		{name: "a log that goes on after the end", events: usual, logs: []keyuse.Log{awsLog(-900, end+60)}, want: AsBefore},
+		{name: "two logs that meet", events: usual, logs: []keyuse.Log{awsLog(-900, 200), awsLog(200, end)}, want: AsBefore},
+		{name: "two logs that overlap, given the later first", events: usual, logs: []keyuse.Log{awsLog(150, end), awsLog(-900, 200)}, want: AsBefore},
+
+		{name: "no log at all", events: usual, want: Unknown, why: NoLog, missing: [][2]int{{0, end}}},
+		{name: "only the log of another source", events: usual, logs: []keyuse.Log{{Source: activity.GCP, From: after(-900), To: after(end)}},
+			want: Unknown, why: NoLog, missing: [][2]int{{0, end}}},
+		{name: "a log that ends before the incident began", events: usual[:1], logs: []keyuse.Log{awsLog(-900, -1)},
+			want: Unknown, why: NoLog, missing: [][2]int{{0, end}}},
+		{name: "a log without the time it covers", events: usual, logs: []keyuse.Log{{Source: activity.AWS}},
+			want: Unknown, why: NoLog, missing: [][2]int{{0, end}}},
+		{name: "a log that stops early", events: usual, logs: []keyuse.Log{awsLog(-900, 300)},
+			want: Unknown, why: PartLog, missing: [][2]int{{300, end}}},
+		{name: "a log that begins late", events: usual, logs: []keyuse.Log{awsLog(5, end)},
+			want: Unknown, why: PartLog, missing: [][2]int{{0, 5}}},
+		{name: "a gap between two logs", events: usual, logs: []keyuse.Log{awsLog(-900, 100), awsLog(160, end)},
+			want: Unknown, why: PartLog, missing: [][2]int{{100, 160}}},
+		{name: "a log that stops one minute early", events: usual, logs: []keyuse.Log{awsLog(-900, end-1)},
+			want: Unknown, why: PartLog, missing: [][2]int{{end - 1, end}}},
+
+		{name: "an unread entry in the time", events: usual, logs: []keyuse.Log{awsLog(-900, end, after(40))},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "an unread entry without a time", events: usual, logs: []keyuse.Log{awsLog(-900, end, noTime)},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "an unread entry from before the incident", events: usual, logs: []keyuse.Log{awsLog(-900, end, after(-40))}, want: AsBefore},
+		{name: "an unread entry from after the end", events: usual, logs: []keyuse.Log{awsLog(-900, end+60, after(end+1))}, want: AsBefore},
+		{name: "an unread entry of the log of another source", events: usual,
+			logs: []keyuse.Log{awsLog(-900, end), {Source: activity.GCP, From: after(-900), To: after(end), Unread: []time.Time{after(40)}}}, want: AsBefore},
+
+		{name: "a log read with nothing in it, that covers all of it", logs: []keyuse.Log{awsLog(-900, end)}, want: AsBefore},
+		{name: "a log read with nothing in it, that stops early", logs: []keyuse.Log{awsLog(-900, 300)},
+			want: Unknown, why: PartLog, missing: [][2]int{{300, end}}},
+
+		{name: "what stands out stands, on a log that stops early", events: stolen, logs: []keyuse.Log{awsLog(-900, 300)},
+			want: Suspicious, missing: [][2]int{{300, end}}},
+		{name: "what stands out stands, without any log", events: stolen, want: Suspicious, missing: [][2]int{{0, end}}},
+		{name: "what stands out stands, with an unread entry", events: stolen, logs: []keyuse.Log{awsLog(-900, end, after(40))},
+			want: Suspicious, unread: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var events []activity.Event
+			for _, m := range c.events {
+				events = append(events, m.event())
+			}
+			report, err := Of(events, keyuse.Options{Since: since, Until: until, Logs: c.logs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			aws := source(t, report, activity.AWS)
+			if aws.State != c.want || aws.Why != c.why {
+				t.Errorf("the source is %s (%s), expected %s (%s)", aws.State, aws.Why, c.want, c.why)
+			}
+			var missing [][2]int
+			for _, period := range aws.Missing {
+				missing = append(missing, [2]int{int(period.From.Sub(since) / time.Minute), int(period.To.Sub(since) / time.Minute)})
+			}
+			if !reflect.DeepEqual(missing, c.missing) || aws.Unread != c.unread {
+				t.Errorf("not covered: %v, with %d unread; expected %v, with %d", missing, aws.Unread, c.missing, c.unread)
+			}
+		})
+	}
+}
+
+// The state of a report is that of the source that needs attention
+// soonest, and without a log it is not "as before".
+func TestTheStateOfTheReport(t *testing.T) {
+	usual := []activity.Event{made{at: -600, ip: runner}.event(), made{at: 10, ip: runner}.event()}
+	gcp := keyuse.Log{Source: activity.GCP, From: after(-900), To: until}
+	for _, c := range []struct {
+		name   string
+		events []activity.Event
+		logs   []keyuse.Log
+		want   State
+		why    string
+		rows   int
+	}{
+		{name: "nothing was read", want: Unknown, why: NothingRead},
+		{name: "a trap key was used, and no log was read", events: []activity.Event{trapUse(20, thief)}, want: Suspicious},
+		{name: "one source, as before", events: usual, logs: []keyuse.Log{awsLog(-900, 505)}, want: AsBefore, rows: 1},
+		{name: "one source as before, one with a log that stops early", events: usual, logs: []keyuse.Log{awsLog(-900, 505), {Source: activity.GCP, From: after(-900), To: after(100)}},
+			want: Unknown, rows: 2},
+		{name: "two sources as before", events: usual, logs: []keyuse.Log{awsLog(-900, 505), gcp}, want: AsBefore, rows: 2},
+		{name: "one source unknown, one suspicious", events: append(usual[:2:2], made{at: 20, ip: thief}.event()), logs: []keyuse.Log{awsLog(-900, 505), {Source: activity.GCP}},
+			want: Suspicious, rows: 2},
+		{name: "events of a source without a log of it", events: usual, logs: []keyuse.Log{gcp}, want: Unknown, rows: 2},
+	} {
+		report, err := Of(c.events, keyuse.Options{Since: since, Until: until, Logs: c.logs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.State != c.want || report.Why != c.why || len(report.Sources) != c.rows {
+			t.Errorf("%s: the report is %s (%s) with %d sources, expected %s (%s) with %d", c.name, report.State, report.Why, len(report.Sources), c.want, c.why, c.rows)
+		}
+	}
+}
+
+// The sources are in the order they are named to people, whatever order
+// the logs and events came in, and the listener of the trap keys is not
+// among them: it keeps no log that could prove a quiet time.
+func TestTheSourcesOfTheReport(t *testing.T) {
+	var got []string
+	for _, s := range sampleReport(t).Sources {
+		got = append(got, s.Source)
+	}
+	if !reflect.DeepEqual(got, logged) {
+		t.Errorf("got %v", got)
+	}
+}
+
+func TestWhatCannotBePutInATimelineIsRefused(t *testing.T) {
+	good := made{at: 10, ip: runner}.event()
+	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+	for why, change := range map[string]func(*activity.Event){
+		"no time":           func(e *activity.Event) { e.At = time.Time{} },
+		"an unknown source": func(e *activity.Event) { e.Source = "somewhere" },
+		"no source":         func(e *activity.Event) { e.Source = "" },
+		"no action":         func(e *activity.Event) { e.Action = " " },
+	} {
+		bad := good
+		change(&bad)
+		if report, err := Of([]activity.Event{good, bad}, opts); err == nil || !strings.Contains(err.Error(), "event 2") {
+			t.Errorf("an event with %s gave %v and %+v", why, err, report)
+		}
+	}
+	for why, opts := range map[string]keyuse.Options{
+		"no start":                       {Until: until},
+		"no end":                         {Since: since},
+		"an end before the start":        {Since: until, Until: since},
+		"a log of the trap-key listener": {Since: since, Until: until, Logs: []keyuse.Log{{Source: activity.Trap}}},
+	} {
+		if report, err := Of(nil, opts); err == nil {
+			t.Errorf("a timeline with %s was made: %+v", why, report)
+		}
+	}
+}
+
+// The events of a timeline need not come from a record, so each text is
+// cleaned as a record cleans it, and an address that is none is dropped.
+// The made-up tokens are put together here so that no file holds the
+// shape of one.
+func TestTheTimelineHoldsNoSecret(t *testing.T) {
+	token := "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4)
+	accessKey := "AKIA" + "IOSFODNN7EXAMPLE"
+	digest := "sha256:" + strings.Repeat("0f", 32)
+	events := []activity.Event{
+		made{at: -600, ip: runner}.event(),
+		{At: after(10), Source: activity.AWS, Action: "sts:GetCallerIdentity " + accessKey, Account: user + "?X-Amz-Signature=" + strings.Repeat("a1", 20), IP: thief,
+			Resource: "https://ci:PLANTED-SECRET-password@example.com/hooks/deploy"},
+		{At: after(11), Source: activity.AWS, Action: "iam:CreateAccessKey", Account: "dana " + digest, IP: thief + ":443", Resource: "user ci-deploy " + token},
+		{At: after(12), Source: activity.AWS, Action: "s3:GetObject", Account: user, IP: "lambda.amazonaws.com", Resource: "bucket acme, Authorization: Bearer PLANTED-SECRET-bearer"},
+	}
+	report, err := Of(events, keyuse.Options{Since: since, Until: until, Logs: whole()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(report)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{token, accessKey, digest, strings.Repeat("0f", 32), "PLANTED-SECRET", strings.Repeat("a1", 20)} {
+		if bytes.Contains(out, []byte(secret)) {
+			t.Errorf("the timeline holds %q", secret)
+		}
+	}
+	if len(report.Lines) != 3 {
+		t.Fatalf("%d lines", len(report.Lines))
+	}
+	if line := report.Lines[1]; line.IP != "" || line.Resource != "user ci-deploy [removed]" {
+		t.Errorf("got %+v", line)
+	}
+
+	// Every text of the timeline of the made-up record is one a record
+	// would keep.
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for _, inner := range v {
+				walk(inner)
+			}
+		case []any:
+			for _, inner := range v {
+				walk(inner)
+			}
+		case string:
+			if activity.Clean(v) != v {
+				t.Errorf("the timeline holds a text the record would not keep: %q", v)
+			}
+		}
+	}
+	out, err = json.Marshal(sampleReport(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all any
+	if err := json.Unmarshal(out, &all); err != nil {
+		t.Fatal(err)
+	}
+	walk(all)
+}
+
+// Whatever a resource holds, what is kept of it is its beginning, and
+// holds neither a word that says a secret or a key is named next nor the
+// name of a key.
+func FuzzWhere(f *testing.F) {
+	for _, seed := range []string{
+		"acme/checkout-api, secret DEPLOY_WEBHOOK_URL", "secret prod/payments-db", "arn:aws:kms:eu-west-1:123456789012:key/0a1b",
+		"user ci-deploy, AccessKey AKIAIOSFODNN7EXAMPLE", "projects/acme-prod/secrets/stripe-live/versions/3", "acme/checkout-api", "", " , /:",
+	} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, resource string) {
+		where, leftOut := Where(resource)
+		if !strings.HasPrefix(resource, where) || leftOut == (where == resource) {
+			t.Fatalf("%q gives %q (left out: %v)", resource, where, leftOut)
+		}
+		if keyName.MatchString(where) {
+			t.Fatalf("%q keeps the name of a key: %q", resource, where)
+		}
+		for _, part := range strings.FieldsFunc(where, func(r rune) bool { return strings.ContainsRune("/:, ", r) }) {
+			if names(part) {
+				t.Fatalf("%q keeps %q", resource, where)
+			}
+		}
+	})
+}

@@ -306,7 +306,7 @@ func Final(run Run, in Incident, now time.Time, tool string) string {
 	say("")
 	say("| When | What |")
 	say("|---|---|")
-	for _, e := range timeline(in, now) {
+	for _, e := range incidentTimeline(in, now) {
 		say("| %s | %s |", e.at.UTC().Format("2006-01-02 15:04"), e.text)
 	}
 
@@ -433,8 +433,8 @@ type event struct {
 	text string
 }
 
-// timeline puts what is known about the incident in the order it happened.
-func timeline(in Incident, now time.Time) []event {
+// incidentTimeline puts what is known about the incident in the order it happened.
+func incidentTimeline(in Incident, now time.Time) []event {
 	inc := in.Incident
 	var events []event
 	add := func(at *time.Time, format string, args ...any) {

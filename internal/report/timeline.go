@@ -1,0 +1,312 @@
+package report
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+	"time"
+
+	"github.com/balaji87-z/mad-act/internal/activity"
+	"github.com/balaji87-z/mad-act/internal/timeline"
+)
+
+func TimelineJSON(w io.Writer, t timeline.Report) error {
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	return enc.Encode(t)
+}
+
+const (
+	toTheSecond = "2006-01-02 at 15:04:05 UTC"
+	clock       = "15:04:05"
+	// shown is how many of the things one entry was done to are named.
+	shown = 3
+)
+
+// entry is one or more actions of a timeline that differ only in when
+// they were done and to what, and came one after another.
+type entry struct {
+	timeline.Line
+	last      time.Time
+	times     int
+	resources []string
+}
+
+// entries folds the lines of a timeline: a thief's tool that fetches two
+// hundred files is one entry, not two hundred.
+func entries(lines []timeline.Line) []entry {
+	var out []entry
+	for _, line := range lines {
+		if n := len(out) - 1; n >= 0 && alike(out[n].Line, line) && sameDay(out[n].At, line.At) {
+			out[n].last = line.At
+			out[n].times++
+			out[n].name(line.Resource)
+			continue
+		}
+		e := entry{Line: line, last: line.At, times: 1}
+		e.name(line.Resource)
+		out = append(out, e)
+	}
+	return out
+}
+
+func (e *entry) name(resource string) {
+	for _, r := range e.resources {
+		if r == resource {
+			return
+		}
+	}
+	e.resources = append(e.resources, resource)
+}
+
+func alike(a, b timeline.Line) bool {
+	if len(a.Why) != len(b.Why) {
+		return false
+	}
+	for i := range a.Why {
+		if a.Why[i] != b.Why[i] {
+			return false
+		}
+	}
+	return a.Source == b.Source && a.Action == b.Action && a.Account == b.Account && a.IP == b.IP &&
+		a.NameLeftOut == b.NameLeftOut && a.Refused == b.Refused && a.Early == b.Early
+}
+
+func sameDay(a, b time.Time) bool {
+	return a.UTC().Format("2006-01-02") == b.UTC().Format("2006-01-02")
+}
+
+// TimelineText prints a timeline for people: what it found in a few
+// lines, what the logs of each source prove, and then the actions in the
+// order they happened.
+func TimelineText(w io.Writer, t timeline.Report) {
+	p := &printer{w: w}
+	var suspicious, refused, open int
+	addresses, accounts := map[string]bool{}, map[string]bool{}
+	for _, line := range t.Lines {
+		if !line.Compared() {
+			open++
+			continue
+		}
+		suspicious++
+		if line.Refused {
+			refused++
+		}
+		if line.IP != "" {
+			addresses[line.IP] = true
+		}
+		if line.Account != "" {
+			accounts[strings.ToLower(line.Account)] = true
+		}
+	}
+
+	since, until := t.Since.UTC().Format(buildTime), t.Until.UTC().Format(buildTime)
+	switch {
+	case suspicious > 0:
+		text := fmt.Sprintf("Suspicious activity since %s: %s out", since, countVerb(suspicious, "action stands", "actions stand"))
+		switch {
+		case refused == suspicious && suspicious == 1:
+			text += ", and it was refused"
+		case refused == suspicious:
+			text += ", and all of them were refused"
+		case refused > 0:
+			text += fmt.Sprintf(", %d of them refused", refused)
+		}
+		p.wrapped("", "  ", text+".")
+		first, last := t.Lines[0].At, t.Lines[len(t.Lines)-1].At
+		from := fmt.Sprintf("From %s, by %s.", count(len(addresses), "address"), count(len(accounts), "account"))
+		if len(addresses) != 1 {
+			from = fmt.Sprintf("From %d addresses, by %s.", len(addresses), count(len(accounts), "account"))
+		}
+		p.wrapped("  ", "  ", fmt.Sprintf("%s The first on %s, the last on %s. Checked to %s.", from, first.UTC().Format(toTheSecond), last.UTC().Format(toTheSecond), until))
+		if t.TrapUses > 0 {
+			p.wrapped("  ", "  ", fmt.Sprintf("A trap key was used %s. Nobody but a thief has a reason to use one, so nothing from an address that used one is taken as usual.", countVerb(t.TrapUses, "time", "times")))
+		}
+	case t.State == timeline.AsBefore:
+		p.wrapped("", "  ", fmt.Sprintf("No suspicious activity from %s to %s: the logs cover all of that time, and everything in them was done by an account and from an address that they show before.", since, until))
+	default:
+		p.wrapped("", "  ", fmt.Sprintf("Not known whether anything suspicious was done since %s. Nothing stands out in what was read, and what was read does not show that nothing was done: see below. Checked to %s.", since, until))
+	}
+	if open > 0 {
+		p.wrapped("  ", "  ", fmt.Sprintf("%s could not be compared, and %s listed too: the log gives no address, and the account did nothing like it before.", countVerb(open, "action", "actions"), plural(open, "is", "are")))
+	}
+	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not read, and where something was done to a secret or a key, its name is left out.")
+	p.line("")
+
+	if len(t.Sources) == 0 {
+		p.wrapped("", "  ", "No log was read.")
+	}
+	for _, s := range t.Sources {
+		p.timelineSource(s)
+	}
+
+	day := ""
+	for _, e := range entries(t.Lines) {
+		if d := e.At.UTC().Format("2006-01-02"); d != day {
+			day = d
+			p.line("")
+			p.line("%s, times in UTC", day)
+			p.line("")
+		}
+		p.timelineEntry(e)
+	}
+}
+
+// sourceColumn is as wide as the longest state and the longest source,
+// with the spaces after them.
+const sourceColumn = "                    "
+
+func (p *printer) timelineSource(s timeline.Source) {
+	var text string
+	compared := ""
+	if s.Before.Events > 0 {
+		compared = fmt.Sprintf(" Compared with %s before the incident, from %s on.", count(s.Before.Events, "action"), s.Before.First.UTC().Format("2006-01-02"))
+	}
+	switch s.State {
+	case timeline.Suspicious:
+		text = fmt.Sprintf("%d of %s out", s.Suspicious, countVerb(s.Judged, "action stands", "actions stand"))
+		if s.Refused > 0 {
+			text += fmt.Sprintf(", %d refused", s.Refused)
+		}
+		if listed := s.NotCompared; listed > 0 && s.Before.Events > 0 {
+			text += fmt.Sprintf("; %d more could not be compared", listed)
+		}
+		text += "." + compared
+		if s.Before.Events == 0 {
+			text += " Nothing earlier to compare with: only what came from an address that used a trap key is listed."
+		}
+	case timeline.Unknown:
+		text = strings.ToUpper(s.Why[:1]) + s.Why[1:] + "."
+		if s.Judged > 0 {
+			text += fmt.Sprintf(" Nothing stands out in the %s that %s read.", count(s.Judged, "action"), plural(s.Judged, "was", "were"))
+		}
+		text += compared
+	case timeline.AsBefore:
+		switch {
+		case s.Judged == 0:
+			text = "Nothing was done there from the start of the incident to its end."
+		case s.Judged == 1:
+			text = "1 action, by an account and from an address that the log shows before."
+		default:
+			text = fmt.Sprintf("%d actions, all by an account and from an address that the log shows before.", s.Judged)
+		}
+		if s.ByAccountOnly > 0 {
+			text += fmt.Sprintf(" %s no address, and %s what the same account did without one before.", countVerb(s.ByAccountOnly, "of them gives", "of them give"), plural(s.ByAccountOnly, "is", "are"))
+		}
+		text += compared
+	}
+	p.wrapped(fmt.Sprintf("%-12s%-8s", s.State, s.Source), sourceColumn, text)
+	if len(s.Missing) > 0 {
+		var parts []string
+		for _, m := range s.Missing {
+			parts = append(parts, fmt.Sprintf("from %s to %s", m.From.UTC().Format(buildTime), m.To.UTC().Format(buildTime)))
+		}
+		p.wrapped(sourceColumn, sourceColumn+"  ", "No log covers: "+strings.Join(parts, "; ")+". What was done then would not show.")
+	}
+	if s.Unread > 0 {
+		p.wrapped(sourceColumn, sourceColumn+"  ", fmt.Sprintf("%s of its log could not be read and may be an action of that time.", countVerb(s.Unread, "entry", "entries")))
+	}
+}
+
+// timelineColumn is as wide as a time of day and the longest source, with
+// the spaces after them.
+const timelineColumn = "                    "
+
+func (p *printer) timelineEntry(e entry) {
+	head := fmt.Sprintf("  %s  %-8s", e.At.UTC().Format(clock), e.Source)
+	what := e.Action
+	on := e.where()
+	switch {
+	case e.Source == activity.Trap && on != "":
+		what = "the trap key of " + on + " was used"
+	case e.Source == activity.Trap:
+		what = "a trap key was used"
+	case on != "":
+		what += " on " + on
+	}
+	var notes []string
+	if e.times > 1 {
+		notes = append(notes, fmt.Sprintf("%d times, until %s", e.times, e.last.UTC().Format(clock)))
+	}
+	if e.Refused {
+		notes = append(notes, "REFUSED")
+	}
+	if e.Early {
+		notes = append(notes, "before the time given for the incident")
+	}
+	if len(notes) > 0 {
+		what += " (" + strings.Join(notes, "; ") + ")"
+	}
+	p.wrapped(head, timelineColumn+"  ", what)
+
+	var by []string
+	if e.Account != "" {
+		by = append(by, "by "+e.Account)
+	}
+	if e.IP != "" {
+		by = append(by, "from "+e.IP)
+	}
+	if len(by) > 0 {
+		p.wrapped(timelineColumn, timelineColumn+"  ", strings.Join(by, " "))
+	}
+
+	var why []string
+	for _, reason := range e.Why {
+		switch reason {
+		case timeline.TrapKey:
+			// The first line says it.
+		case timeline.TrapAddress:
+			why = append(why, "this address used a trap key")
+		case timeline.NewAddress:
+			if e.Account == "" || hasReason(e.Why, timeline.NewAccount) {
+				why = append(why, "new address")
+			} else {
+				why = append(why, "new address for this account")
+			}
+		case timeline.NewAccount:
+			why = append(why, "new account")
+		case timeline.NoAddress:
+			why = append(why, "not compared: no address, and this account did nothing like it before")
+		}
+	}
+	if len(why) > 0 {
+		p.wrapped(timelineColumn, timelineColumn+"  ", strings.Join(why, "; "))
+	}
+}
+
+func hasReason(why []timeline.Reason, reason timeline.Reason) bool {
+	for _, r := range why {
+		if r == reason {
+			return true
+		}
+	}
+	return false
+}
+
+// where says what an entry was done to. The name of a secret or a key is
+// not in the timeline; the words say that one was there.
+func (e entry) where() string {
+	var named []string
+	for _, r := range e.resources {
+		if r != "" {
+			named = append(named, r)
+		}
+	}
+	more := ""
+	if len(named) > shown {
+		more = fmt.Sprintf(" and %d more", len(named)-shown)
+		named = named[:shown]
+	}
+	text := strings.Join(named, ", ") + more
+	switch {
+	case !e.NameLeftOut:
+		return text
+	case e.Source == activity.Trap:
+		return text
+	case text == "":
+		return "a secret or key (name left out)"
+	}
+	return "a secret or key of " + text + " (name left out)"
+}
