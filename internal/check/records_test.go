@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/balaji87-z/mad-act/internal/incident"
+	"github.com/balaji87-z/mad-act/internal/manifest"
 	"github.com/balaji87-z/mad-act/internal/project"
+	"github.com/balaji87-z/mad-act/internal/tree"
 )
 
 // The tests below give the projects of the planted organisation made-up
@@ -617,5 +619,112 @@ jobs:
 		if !adviceMentions(r, "Switch install scripts off") {
 			t.Errorf("no advice to switch install scripts off: %v", r.Advice)
 		}
+	}
+}
+
+// drifted makes a project whose package.json asks for something its
+// lockfile does not hold, and whose build installs with the given command.
+func drifted(t *testing.T, dependencies, install string) *project.Project {
+	t.Helper()
+	root := t.TempDir()
+	write(t, root, "package.json", `{"name": "shop", "dependencies": {`+dependencies+`}}`)
+	write(t, root, "package-lock.json", `{"lockfileVersion": 3, "packages": {"": {"name": "shop"},
+		"node_modules/web-kit": {"version": "2.3.0"},
+		"node_modules/fast-cache": {"version": "5.2.0"}}}`)
+	write(t, root, ".github/workflows/ci.yml", `
+jobs:
+  build:
+    steps:
+      - run: `+install+`
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+`)
+	p, err := project.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// fakeTrees answers as the registry would: the newer web-kit asks for a
+// fast-cache that the poisoned version fits.
+type fakeTrees struct{ edges []tree.Edge }
+
+func (f fakeTrees) Walk(rules []manifest.Rule, at time.Time, names []string) *tree.Result {
+	return &tree.Result{Packages: 4, Edges: f.edges}
+}
+
+// "npm install" does not keep to a lockfile that package.json has moved on
+// from: it chooses a version afresh, and whatever that version asks for.
+func TestPackageJSONOutOfStepWithItsLockfile(t *testing.T) {
+	inc := loadIncident(t, "2026-fast-cache.yaml")
+	const (
+		inStep   = `"web-kit": "^2.0.0", "fast-cache": "^5.0.0"`
+		direct   = `"web-kit": "^2.0.0", "fast-cache": "^6.0.0"`
+		indirect = `"web-kit": "^3.0.0", "fast-cache": "^5.0.0"`
+	)
+
+	// The files alone.
+	if r := Project(inc, drifted(t, inStep, "npm install"), nil); r.Verdict != Clear {
+		t.Errorf("in step: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	for _, deps := range []string{direct, indirect} {
+		if r := Project(inc, drifted(t, deps, "npm ci"), nil); r.Verdict != Clear {
+			t.Errorf("npm ci stops when the two disagree: verdict %s, findings %+v", r.Verdict, r.Findings)
+		}
+	}
+	r := Project(inc, drifted(t, direct, "npm install"), nil)
+	if r.Verdict != Possible || !hasFinding(r, Possible, `package.json asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0; package-lock.json holds 5.2.0, and "npm install" does not keep to the lockfile`) {
+		t.Errorf("the poisoned package itself: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	if !adviceMentions(r, "keeps to the lockfile") || adviceMentions(r, "Commit a lockfile") {
+		t.Errorf("advice = %q", r.Advice)
+	}
+	r = Project(inc, drifted(t, indirect, "npm install"), nil)
+	if r.Verdict != Unknown || !hasFinding(r, Unknown, `package.json asks for web-kit "^3.0.0", and package-lock.json holds 2.3.0; "npm install" then chooses versions afresh, and what those bring in is not recorded`) {
+		t.Errorf("a package that may bring it in: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+
+	// With the registry, what the newer version brings in is worked out.
+	p := drifted(t, indirect, "npm install")
+	brings := Options{Trees: fakeTrees{edges: []tree.Edge{{Name: "fast-cache", Rule: "^6.0.0", Via: []string{"web-kit 3.0.0"}}}}}
+	r = brings.Project(inc, p, nil, nil)
+	if r.Verdict != Possible || !hasFinding(r, Possible, `and web-kit 3.0.0, which "npm install" would have installed, asks for fast-cache "^6.0.0", which accepts the poisoned 6.0.0`) {
+		t.Errorf("worked out from the registry: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	r = Options{Trees: fakeTrees{}}.Project(inc, p, nil, nil)
+	if r.Verdict != Clear || !hasNote(r, "holds no poisoned version") {
+		t.Errorf("worked out from the registry, nothing poisoned: verdict %s, findings %+v, notes %q", r.Verdict, r.Findings, r.Notes)
+	}
+
+	// With build records. An install that failed may have got as far as
+	// running what it fetched.
+	failed := job("build", "Run npm install=failure")
+	failed.Conclusion = "failure"
+	p = drifted(t, indirect, "npm install")
+	r = ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{build(p, "ci.yml", duringFastCache, failed)}})
+	if r.Verdict != Unknown || !hasFinding(r, Unknown, `1 build ran "npm install" during the attack, on a commit where package.json asked for web-kit "^3.0.0" that package-lock.json did not hold`) {
+		t.Errorf("a build during the attack: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	if len(r.Findings) != 1 {
+		t.Errorf("the finding from the files should give way to the one from the build: %+v", r.Findings)
+	}
+	r = ProjectWithRecords(inc, p, nil, &Records{Complete: true, Runs: []Run{build(p, "ci.yml", afterFastCache, failed)}})
+	if r.Verdict != Clear {
+		t.Errorf("no build during the attack: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+	r = brings.Project(inc, p, nil, &Records{Complete: true, Runs: []Run{build(p, "ci.yml", duringFastCache, failed)}})
+	if r.Verdict != Possible || !hasFinding(r, Possible, `1 build ran "npm install" while fast-cache 6.0.0 could be downloaded, on a commit where package.json asked for a version that its lockfile did not hold`) {
+		t.Errorf("a build during the attack, with the registry: verdict %s, findings %+v", r.Verdict, r.Findings)
+	}
+
+	// The build of an earlier commit that was out of step, in a project
+	// whose files are in step today.
+	now := drifted(t, inStep, "npm install")
+	then := drifted(t, direct, "npm install")
+	run := build(then, "ci.yml", duringFastCache, job("build", "Run npm install=success"))
+	r = ProjectWithRecords(inc, now, nil, &Records{Complete: true, Runs: []Run{run}})
+	if r.Verdict != Possible || !hasFinding(r, Possible, `1 build ran "npm install" while fast-cache 6.0.0 could be downloaded`) || !adviceMentions(r, "keeps to the lockfile") {
+		t.Errorf("an earlier commit: verdict %s, findings %+v, advice %q", r.Verdict, r.Findings, r.Advice)
 	}
 }

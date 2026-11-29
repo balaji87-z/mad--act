@@ -62,6 +62,10 @@ type Install struct {
 	// the project's lockfile: a named package, a global install, or a
 	// run-once command such as npx.
 	Outside bool `json:"outside"`
+	// Loose is set when the command works out versions afresh where
+	// package.json and the lockfile disagree ("npm install"), where a
+	// command such as "npm ci" stops.
+	Loose bool `json:"loose,omitempty"`
 	// Global is set for an install for the whole machine ("npm install
 	// -g"), which a list of the project's packages does not show.
 	Global   bool          `json:"global,omitempty"`

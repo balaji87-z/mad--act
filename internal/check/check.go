@@ -211,6 +211,7 @@ func (c *checker) files(past []project.PastLockfile) {
 		c.lockfiles()
 		c.history(past)
 		c.rulesWithoutLockfile()
+		c.outOfStep()
 		c.installsOutsideLockfile()
 	}
 	if len(c.inc.Actions) > 0 {
@@ -250,6 +251,15 @@ type checker struct {
 
 	rules   []ruleHit
 	fetches []fetchHit
+	// loose are the build commands that do not keep to a lockfile which
+	// package.json has moved on from, where that let a poisoned version in.
+	loose []string
+	// drifts are the package.json files that ask for a version their
+	// lockfile does not hold, where nothing records what a build that does
+	// not keep to the lockfile installed for it. driftSaid holds the texts
+	// of the findings that say so.
+	drifts    []drift
+	driftSaid map[string]bool
 
 	// asks marks, by its place in the findings, a finding that says the
 	// files cannot tell whether a build ran the code.
@@ -257,6 +267,9 @@ type checker struct {
 
 	// The rest comes from build records.
 	exposures []exposure
+	// open are the builds whose record leaves a question open: they are
+	// reported, and do not count as having run the poisoned code.
+	open []exposure
 	// noBuild is set when the records show that no build ran the poisoned
 	// code, so no build secrets were in reach.
 	noBuild bool
@@ -451,6 +464,25 @@ func (c *checker) rulesWithoutLockfile() {
 // attack. It reports whether that settled the question, and when it did
 // not, why.
 func (c *checker) broughtIn(path string, mf *manifest.Manifest) (why string, settled bool) {
+	return c.walk(unlocked{path: path, lead: path + " has no lockfile", installs: "it would have installed"}, mf.Rules)
+}
+
+// unlocked describes rules of a package.json whose answer no lockfile
+// records, for the findings about what they bring in.
+type unlocked struct {
+	path string
+	// lead says why nothing records it, and installs who would have
+	// installed what the rules ask for.
+	lead, installs string
+	// command is the build command that does not keep to the lockfile,
+	// when there is a lockfile.
+	command string
+}
+
+// walk follows rules through the registry as it was during the attack and
+// reports the poisoned packages they would have brought in.
+func (c *checker) walk(u unlocked, rules []manifest.Rule) (why string, settled bool) {
+	path := u.path
 	at := c.opts.Now
 	if at.IsZero() {
 		at = time.Now()
@@ -462,7 +494,7 @@ func (c *checker) broughtIn(path string, mf *manifest.Manifest) (why string, set
 	case span.End == nil && span.Start != nil && span.Start.Add(assumedLength).Before(at):
 		at = span.Start.Add(assumedLength)
 	}
-	res := c.opts.Trees.Walk(mf.Rules, at, c.inc.PackageNames())
+	res := c.opts.Trees.Walk(rules, at, c.inc.PackageNames())
 
 	hit := false
 	said := map[string]bool{}
@@ -493,11 +525,15 @@ func (c *checker) broughtIn(path string, mf *manifest.Manifest) (why string, set
 		}
 		said[asker+text] = true
 		c.packageHit = true
-		c.noLockfile = true
-		c.rules = append(c.rules, ruleHit{pkg: edge.Name, version: version, path: path})
+		if u.command == "" {
+			c.noLockfile = true
+		} else {
+			c.loose = appendNew(c.loose, u.command)
+		}
+		c.rules = append(c.rules, ruleHit{pkg: edge.Name, version: version, path: path, loose: u.command})
 		c.add(Finding{Verdict: Possible, File: path, Package: edge.Name, Version: version,
-			Text: fmt.Sprintf("%s has no lockfile, and %s, which it would have installed%s, %s (worked out from the registry as it was on %s)",
-				path, asker, through(edge.Via), text, at.UTC().Format("2006-01-02 at 15:04 UTC"))})
+			Text: fmt.Sprintf("%s, and %s, which %s%s, %s (worked out from the registry as it was on %s)",
+				u.lead, asker, u.installs, through(edge.Via), text, at.UTC().Format("2006-01-02 at 15:04 UTC"))})
 	}
 	switch {
 	case hit:
@@ -509,9 +545,119 @@ func (c *checker) broughtIn(path string, mf *manifest.Manifest) (why string, set
 		}
 		return why, false
 	}
-	c.note("%s has no lockfile. Worked out from the registry as it was on %s, what it would have installed (%s) holds no poisoned version. That is a calculation, not a record.",
-		path, at.UTC().Format("2006-01-02 at 15:04 UTC"), plural(res.Packages, "package", "packages"))
+	c.note("%s. Worked out from the registry as it was on %s, what %s (%s) holds no poisoned version. That is a calculation, not a record.",
+		u.lead, at.UTC().Format("2006-01-02 at 15:04 UTC"), u.installs, plural(res.Packages, "package", "packages"))
 	return "", true
+}
+
+// drift is a package.json that asks for versions its lockfile does not
+// hold, in a project with a build command that does not keep to the
+// lockfile then.
+type drift struct {
+	path, lockfile, command string
+	// what names the rules, for a finding.
+	what string
+}
+
+// outOfStep handles a package.json that asks for a version its lockfile
+// does not hold. A build that installs with "npm ci" stops there. One that
+// installs with "npm install" chooses a version afresh, the newest the rule
+// accepts, and with it whatever that version asks for; the lockfile says
+// nothing about either.
+func (c *checker) outOfStep() {
+	poisoned := map[string]bool{}
+	for _, name := range c.inc.PackageNames() {
+		poisoned[name] = true
+	}
+	for _, mf := range c.p.Manifests {
+		lf, drifts := c.p.OutOfStep(mf)
+		if len(drifts) == 0 {
+			continue
+		}
+		command := c.looseInstall(lf)
+		if command == "" {
+			continue
+		}
+		var others []project.Drift
+		for _, d := range drifts {
+			name := d.Rule.Package
+			if !poisoned[name] {
+				others = append(others, d)
+				continue
+			}
+			answer, version := manifest.Yes, ""
+			if !c.inc.AllVersions(name) {
+				answer, version = c.accepts(name, d.Rule.Spec)
+			}
+			if answer == manifest.No {
+				continue
+			}
+			accepts := "which accepts the poisoned " + version
+			switch {
+			case c.inc.AllVersions(name):
+				accepts = fmt.Sprintf("and every version of %s is malicious", name)
+			case answer == manifest.Maybe:
+				accepts = "and the tool cannot work out which versions that accepts"
+			}
+			c.packageHit = true
+			c.loose = appendNew(c.loose, command)
+			c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path, loose: command})
+			c.add(Finding{Verdict: Possible, File: mf.Path, Package: name, Version: version,
+				Text: fmt.Sprintf("%s asks for %s %q, %s; %s, and %q does not keep to the lockfile when the two disagree",
+					mf.Path, name, d.Rule.Spec, accepts, holds(lf, d), command)})
+		}
+		if len(others) == 0 {
+			continue
+		}
+		what := fmt.Sprintf("%s %q", others[0].Rule.Package, others[0].Rule.Spec)
+		if n := len(others) - 1; n > 0 {
+			what += fmt.Sprintf(" and %s", plural(n, "more package", "more packages"))
+		}
+		lead := fmt.Sprintf("%s asks for %s, and %s", mf.Path, what, holds(lf, others[0]))
+		text := fmt.Sprintf("%s; %q then chooses versions afresh, and what those bring in is not recorded", lead, command)
+		if c.opts.Trees != nil {
+			rules := make([]manifest.Rule, len(others))
+			for i, d := range others {
+				rules[i] = d.Rule
+			}
+			why, settled := c.walk(unlocked{path: mf.Path, lead: lead, command: command,
+				installs: fmt.Sprintf("%q would have installed", command)}, rules)
+			if settled {
+				continue
+			}
+			text += "; " + why
+		}
+		c.drifts = append(c.drifts, drift{path: mf.Path, lockfile: lf, command: command, what: what})
+		if c.driftSaid == nil {
+			c.driftSaid = map[string]bool{}
+		}
+		c.driftSaid[text] = true
+		c.add(Finding{Verdict: Unknown, File: mf.Path, Text: text})
+	}
+}
+
+// holds says what a lockfile has in place of the version a rule asks for.
+func holds(lockfilePath string, d project.Drift) string {
+	if len(d.Locked) == 0 {
+		return lockfilePath + " does not name it"
+	}
+	return fmt.Sprintf("%s holds %s", lockfilePath, strings.Join(d.Locked, " and "))
+}
+
+// looseInstall returns a build command that installs from the lockfile's
+// folder and does not keep to the lockfile when package.json has moved on
+// from it, or "" when no workflow has one.
+func (c *checker) looseInstall(lockfilePath string) string {
+	for _, wf := range c.p.Workflows {
+		for _, job := range wf.Jobs {
+			for _, in := range job.Installs {
+				if in.Loose && !in.Outside && follows(c.p, in, lockfilePath) != no {
+					return in.Command
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // assumedLength is how long a poisoned version is taken to have been
@@ -785,6 +931,9 @@ func (c *checker) advice() {
 
 	if c.noLockfile {
 		say(`Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so builds install the recorded versions and not whatever is newest that day.`)
+	}
+	if len(c.loose) > 0 {
+		say(`Install with a command that keeps to the lockfile ("npm ci", or "pnpm install --frozen-lockfile"). It stops when package.json and the lockfile disagree, where %q chooses new versions.`, c.loose[0])
 	}
 
 	// A waiting period only helps a project that took the version soon

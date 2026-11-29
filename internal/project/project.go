@@ -485,3 +485,67 @@ func pnpmMajor(packageManager string) (int, bool) {
 	major, err := strconv.Atoi(first)
 	return major, err == nil
 }
+
+// Drift is a rule of a package.json that its lockfile does not answer: the
+// lockfile names no version of the package that the rule accepts. An
+// install that keeps to the lockfile ("npm ci") stops there; "npm install"
+// chooses a version afresh, and with it whatever that version asks for.
+type Drift struct {
+	Rule manifest.Rule
+	// Locked are the versions of the package the lockfile does name.
+	Locked []string
+}
+
+// OutOfStep lists the rules of a package.json that the lockfile governing
+// it does not answer, and names that lockfile. Rules that the registry does
+// not answer with a version number are left out, and so are the ones a
+// lockfile can rightly differ from: the project's own packages, packages it
+// forces a version on, and optional and peer packages.
+func (p *Project) OutOfStep(mf ManifestFile) (lockfilePath string, drifts []Drift) {
+	lockfilePath, ok := p.LockfileFor(mf.Path)
+	if !ok {
+		return "", nil
+	}
+	var entries []lockfile.Entry
+	for _, lf := range p.Lockfiles {
+		if lf.Path == lockfilePath {
+			entries = lf.Entries
+		}
+	}
+	own := map[string]bool{}
+	var top *manifest.Manifest
+	for _, m := range p.Manifests {
+		own[m.Manifest.Name] = true
+		if path.Dir(m.Path) == path.Dir(lockfilePath) {
+			top = m.Manifest
+		}
+	}
+	for _, rule := range mf.Manifest.Rules {
+		if rule.Group != "dependencies" && rule.Group != "devDependencies" {
+			continue
+		}
+		if rule.Name != rule.Package || own[rule.Package] || !manifest.FromRegistry(rule.Spec) {
+			continue
+		}
+		if mf.Manifest.Overridden(rule.Package) || (top != nil && top.Overridden(rule.Package)) {
+			continue
+		}
+		var locked []string
+		fits := false
+		i := sort.Search(len(entries), func(i int) bool { return entries[i].Name >= rule.Package })
+		for ; i < len(entries) && entries[i].Name == rule.Package; i++ {
+			v := entries[i].Version
+			if manifest.Allows(rule.Spec, v) != manifest.No {
+				fits = true
+				break
+			}
+			if len(locked) == 0 || locked[len(locked)-1] != v {
+				locked = append(locked, v)
+			}
+		}
+		if !fits {
+			drifts = append(drifts, Drift{Rule: rule, Locked: locked})
+		}
+	}
+	return lockfilePath, drifts
+}

@@ -165,8 +165,14 @@ func (j *RunJob) finished(shown string) answer {
 // because the workflow does not say which folder the install ran in, and
 // not because the install did not finish.
 func installed(files *project.Project, job *RunJob, wj *workflow.Job, file string) (got answer, unsure bool) {
+	return installedWith(files, job, wj, file, false)
+}
+
+// installedWith is installed, counting only the commands that do not keep
+// to the lockfile when looseOnly is set.
+func installedWith(files *project.Project, job *RunJob, wj *workflow.Job, file string, looseOnly bool) (got answer, unsure bool) {
 	for _, in := range wj.Installs {
-		if in.Outside {
+		if in.Outside || (looseOnly && !in.Loose) {
 			continue
 		}
 		from, ended := follows(files, in, file), job.finished(in.Shown)
@@ -201,7 +207,12 @@ type exposure struct {
 
 // ruleHit is a version rule that accepts a poisoned version where no
 // lockfile records what was installed.
-type ruleHit struct{ pkg, version, path string }
+type ruleHit struct {
+	pkg, version, path string
+	// loose is the build command that does not keep to the lockfile, when
+	// the project has a lockfile and package.json has moved on from it.
+	loose string
+}
 
 // fetchHit is a build command that fetches a poisoned package fresh.
 type fetchHit struct {
@@ -293,7 +304,8 @@ func (c *checker) records(rec *Records) {
 		c.note("%s read here %s no longer on GitHub; %s from the record this tool kept at the time, which holds how each step ended and not the whole log",
 			plural(rec.Kept, "build", "builds"), isAre(rec.Kept), itThey(rec.Kept))
 	}
-	c.exposureFindings()
+	c.findingsFor(c.exposures)
+	c.findingsFor(c.open)
 	c.dropAnswered()
 	switch {
 	case rec.Problem != "":
@@ -314,7 +326,22 @@ func (c *checker) records(rec *Records) {
 	}
 	if rec.Problem == "" && rec.Complete && len(blind) == 0 {
 		c.settledByLists()
+		c.settledByBuilds()
 	}
+}
+
+// settledByBuilds drops the finding that a package.json out of step with
+// its lockfile leaves open. With complete records, every build that ran
+// during the attack was looked at on its own commit, and one that installed
+// on such a commit has its own finding.
+func (c *checker) settledByBuilds() {
+	kept := c.result.Findings[:0]
+	for _, f := range c.result.Findings {
+		if f.Verdict != Unknown || !c.driftSaid[f.Text] {
+			kept = append(kept, f)
+		}
+	}
+	c.result.Findings = kept
 }
 
 // settledByLists drops the finding that a package.json without a lockfile
@@ -451,7 +478,7 @@ func (c *checker) expose(sub *checker, run *Run, job *RunJob, path string, wj *w
 		if _, seen := got[v]; seen || inList[hit.pkg] || !c.inc.PackageWindow(hit.pkg).Holds(when) {
 			continue
 		}
-		if a, _ := installed(run.Files, job, wj, hit.path); a == no {
+		if a, _ := installedWith(run.Files, job, wj, hit.path, hit.loose != ""); a == no {
 			continue
 		}
 		if job.Log.listed(false) {
@@ -463,8 +490,28 @@ func (c *checker) expose(sub *checker, run *Run, job *RunJob, path string, wj *w
 		if hit.version == "" {
 			what = "the poisoned " + hit.pkg
 		}
-		add(exposure{verdict: Possible, pkg: hit.pkg, version: hit.version, scripts: true, why: "may have installed it",
-			after: fmt.Sprintf(" installed packages without a lockfile while %s could be downloaded", what)})
+		after := fmt.Sprintf(" installed packages without a lockfile while %s could be downloaded", what)
+		if hit.loose != "" {
+			c.loose = appendNew(c.loose, hit.loose)
+			after = fmt.Sprintf(" ran %q while %s could be downloaded, on a commit where %s asked for a version that its lockfile did not hold; the command does not keep to the lockfile then",
+				hit.loose, what, hit.path)
+		}
+		add(exposure{verdict: Possible, pkg: hit.pkg, version: hit.version, scripts: true, why: "may have installed it", after: after})
+	}
+
+	// A package.json that had moved on from its lockfile, and an install
+	// that does not keep to the lockfile then: nothing records what it
+	// chose.
+	for _, d := range sub.drifts {
+		if a, _ := installedWith(run.Files, job, wj, d.path, true); a == no || !c.inc.Span().Holds(when) {
+			continue
+		}
+		if job.Log.listed(false) {
+			continue
+		}
+		c.open = append(c.open, exposure{verdict: Unknown, run: run, job: job, path: path, wj: wj, files: run.Files,
+			after: fmt.Sprintf(" ran %q during the attack, on a commit where %s asked for %s that %s did not hold; the command then chooses versions afresh, and what those brought in is not recorded",
+				d.command, d.path, d.what, d.lockfile)})
 	}
 
 	// A package.json without a lockfile, whose packages bring in others
@@ -582,17 +629,17 @@ func (c *checker) traces(run *Run, wf *workflow.File) {
 	}
 }
 
-// exposureFindings turns the exposures into findings, one for each thing
-// that was found, however many builds it was found in.
-func (c *checker) exposureFindings() {
+// findingsFor turns exposures into findings, one for each thing that was
+// found, however many builds it was found in.
+func (c *checker) findingsFor(exposures []exposure) {
 	type group struct {
 		first, last *exposure
 		runs        map[*Run]bool
 	}
 	groups := map[string]*group{}
 	var order []string
-	for i := range c.exposures {
-		e := &c.exposures[i]
+	for i := range exposures {
+		e := &exposures[i]
 		key := e.before + "\x00" + e.after
 		g := groups[key]
 		if g == nil {

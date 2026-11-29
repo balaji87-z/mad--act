@@ -219,7 +219,9 @@ func parseInstall(command string) (Install, bool) {
 		case "ci", "clean-install", "install-clean", "ic", "cit", "clean-install-test":
 			return install, true
 		case "install", "i", "add", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall", "it", "install-test":
-			return named(install, rest, global), true
+			install = named(install, rest, global)
+			install.Loose = !install.Outside
+			return install, true
 		case "exec", "x":
 			install.Manager = "npx"
 			return runOnce(install, rest)
@@ -243,6 +245,13 @@ func parseInstall(command string) (Install, bool) {
 	case "pnpm":
 		switch sub {
 		case "install", "i":
+			// On a build machine pnpm keeps to the lockfile unless told
+			// not to.
+			for _, a := range args {
+				if a == "--no-frozen-lockfile" || a == "--frozen-lockfile=false" || a == "--fix-lockfile" {
+					install.Loose = true
+				}
+			}
 			return install, true
 		case "add":
 			return named(install, rest, global), true

@@ -83,3 +83,15 @@ func TestParseRejectsBrokenJSON(t *testing.T) {
 		t.Error("want an error for broken JSON")
 	}
 }
+
+func TestFromRegistry(t *testing.T) {
+	for spec, want := range map[string]bool{
+		"^1.2.3": true, "1.2.3": true, ">=1.0.0 <2.0.0": true, "~0.4": true, "*": true, "latest": true, "": true,
+		"next": false, "workspace:*": false, "file:../x": false, "github:a/b": false, "a/b": false,
+		"https://example.com/x.tgz": false, "catalog:": false, "git+ssh://git@github.com/a/b.git": false,
+	} {
+		if got := FromRegistry(spec); got != want {
+			t.Errorf("FromRegistry(%q) = %v, want %v", spec, got, want)
+		}
+	}
+}

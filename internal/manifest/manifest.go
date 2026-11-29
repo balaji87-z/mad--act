@@ -19,7 +19,43 @@ type Manifest struct {
 	PackageManager string `json:"package_manager,omitempty"`
 	// Builds is what the file's "pnpm" block says about install scripts.
 	Builds Builds `json:"builds"`
+	// Overrides are the entries of the blocks that force a version on a
+	// package whatever the rules ask for ("overrides", "resolutions"), as
+	// they are written.
+	Overrides []string `json:"overrides,omitempty"`
 }
+
+// Overridden reports whether the file forces a version on the package, so
+// that the version in the lockfile need not fit the rule that asks for it.
+func (m *Manifest) Overridden(pkg string) bool {
+	for _, entry := range m.Overrides {
+		if strings.Contains(entry, pkg) {
+			return true
+		}
+	}
+	return false
+}
+
+// FromRegistry reports whether a version rule is answered by the registry
+// with a version number: a range or an exact version, and not a path, an
+// address, a workspace, or a release channel such as "next".
+func FromRegistry(spec string) bool {
+	return notLocal(spec) && Allows(spec, "0.0.0-0") != Maybe
+}
+
+// notLocal reports whether a rule names something on the registry.
+func notLocal(spec string) bool {
+	spec = strings.TrimSpace(spec)
+	for _, prefix := range localPrefixes {
+		if strings.HasPrefix(spec, prefix) {
+			return false
+		}
+	}
+	return !strings.Contains(spec, "/")
+}
+
+var localPrefixes = []string{"file:", "link:", "portal:", "workspace:", "git+", "git:", "git@",
+	"github:", "gitlab:", "bitbucket:", "http:", "https:", "patch:", "exec:"}
 
 // Builds is what a pnpm project says about the install scripts of the
 // packages it installs. pnpm from version 10 runs them only for the
@@ -122,6 +158,10 @@ func Parse(data []byte) (*Manifest, error) {
 	if json.Unmarshal(raw["pnpm"], &pnpm) == nil {
 		m.Builds = BuildsFrom(pnpm)
 	}
+	for _, block := range []any{field(raw, "overrides"), field(raw, "resolutions"), pnpm["overrides"]} {
+		m.Overrides = append(m.Overrides, keysOf(block)...)
+	}
+	sort.Strings(m.Overrides)
 
 	for _, group := range groups {
 		var deps map[string]any
@@ -197,8 +237,7 @@ func Allows(spec, version string) Answer {
 	case "", "*", "x", "X", "latest":
 		return Yes
 	}
-	for _, prefix := range []string{"file:", "link:", "portal:", "workspace:", "git+", "git:", "git@",
-		"github:", "gitlab:", "bitbucket:", "http:", "https:", "patch:", "exec:"} {
+	for _, prefix := range localPrefixes {
 		if strings.HasPrefix(spec, prefix) {
 			return No
 		}
@@ -236,4 +275,22 @@ func Allows(spec, version string) Answer {
 		}
 	}
 	return No
+}
+
+func field(raw map[string]json.RawMessage, name string) any {
+	var value any
+	_ = json.Unmarshal(raw[name], &value)
+	return value
+}
+
+// keysOf lists the keys of a block and of the blocks inside it.
+func keysOf(block any) []string {
+	var keys []string
+	if m, ok := block.(map[string]any); ok {
+		for key, value := range m {
+			keys = append(keys, key)
+			keys = append(keys, keysOf(value)...)
+		}
+	}
+	return keys
 }
