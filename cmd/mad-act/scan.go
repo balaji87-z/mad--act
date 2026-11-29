@@ -45,7 +45,10 @@ Every request is a read. The tool never sees the value of a secret.
 The token is taken from the environment: MAD_ACT_GITHUB_TOKEN, or GH_TOKEN,
 or GITHUB_TOKEN. Make a fine-grained token with read-only access to
 Contents, Actions, Secrets and Environments (and, for an organisation, its
-Secrets). With the GitHub command-line tool installed, this works too:
+Secrets). Read-only access to Checks and Commit statuses also lets it say
+when another build system, such as CircleCI, built a commit whose lockfile
+names a poisoned version. With the GitHub command-line tool installed, this
+works too:
 
   GH_TOKEN=$(gh auth token) mad-act scan acme
 
@@ -61,10 +64,11 @@ Options:
                     (default: mad-act/repos in the user's cache folder)
   --api-url url     the API of a GitHub Enterprise Server, such as
                     https://github.example.com/api/v3
-  --rebuild-tree    for a project without a lockfile, work out from the npm
-                    registry which packages it would have installed during
-                    the attack; this sends the names of its packages to the
-                    registry
+  --rebuild-tree    for a project without a lockfile, or one whose builds
+                    installed with a package.json that its lockfile had not
+                    caught up with, work out from the npm registry which
+                    packages it would have installed during the attack; this
+                    sends the names of its packages to the registry
   --registry-url url
                     (with --rebuild-tree) ask a mirror instead of
                     registry.npmjs.org

@@ -1,5 +1,20 @@
 # Changes
 
+## Unreleased
+
+Fixes for what the test on a real attack showed: the scan was run on 90 public projects around the keyv and cacheable attack of August 2026, and every finding was checked by hand. [IDEA.md](IDEA.md) has the account, under "The test on a real attack".
+
+- pnpm from version 10 does not run the install script of a package the project has not allowed. A build that installed a poisoned version that way is still CONFIRMED, and its job is now listed with "install scripts: not run".
+- A `package.json` that asks for a version its lockfile does not hold is noticed, in a project whose builds install with `npm install`, `bun install` or `pnpm install --no-frozen-lockfile`. Those commands choose a version afresh where `npm ci` stops.
+- The scan of a busy project finishes. After the attack it asks GitHub only for the builds of the commits whose lockfile names the poisoned version, reads the jobs of eight builds at once, and stops asking for logs once GitHub has said eight times that it holds none.
+- An answer from GitHub that is cut off while being read is asked for again.
+- A lockfile or `package.json` kept as a test file, in a folder such as `tests/fixtures`, is named in a note and not counted. A test file that cannot be read no longer makes the project UNKNOWN.
+- Bun's text lockfile, `bun.lock`, is read.
+- The report says what other build systems, such as CircleCI, reported on the commits whose lockfile names a poisoned version.
+- The first and the last build of a finding are in the order of the times printed for them.
+- The keyv incident records when the attack ended.
+- A build that could not be checked is counted once, not once for each of its jobs.
+
 ## 0.1.0 (2026-11-28)
 
 The first release. mad-act tells a team whether a poisoned npm package or GitHub Actions build step reached their projects, which projects were hit, and which secrets to replace.

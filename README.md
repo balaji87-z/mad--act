@@ -2,13 +2,13 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has not yet been pointed at an organisation that a real attack reached. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached and a report on the incident. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on 90 public projects around a real attack, the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
 Give it a folder of projects, or the name of a GitHub organisation, and it compares each project with a list of known attacks:
 
-- reads npm, Yarn and pnpm lockfiles, as they are now and in every earlier commit
+- reads npm, Yarn, pnpm and Bun lockfiles, as they are now and in every earlier commit
 - reads the version rules in `package.json` where there is no lockfile
 - reads GitHub Actions workflow files, to list the secrets each build job was given and what its built-in token could do
 - notes whether install scripts were switched off, and which build commands fetch packages outside the lockfile
@@ -161,17 +161,21 @@ The full report is in [testdata/expected-scan-report.txt](testdata/expected-scan
 
 "The records go back past the attack" means GitHub still holds a build of the project from before the attack began. GitHub deletes old builds and logs (after 90 days, unless the organisation chose another period), so an empty list from a project with no older build proves nothing. In that case the verdict stays what the files give, and the project says so.
 
-**The token.** The scan reads, and never writes (`mad-act tasks --open` is the one command that writes, and it needs Issues access on top of what follows). Make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the organisation with read-only access to Contents, Actions, Secrets and Environments, and for an organisation its Secrets too. Put it in `MAD_ACT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; it is never given on the command line. If you use the GitHub command-line tool, `GH_TOKEN=$(gh auth token) ./mad-act scan your-org` works, with whatever access that login has. Without a token only public projects are read, without logs or secret dates, and GitHub allows 60 requests an hour.
+**The token.** The scan reads, and never writes (`mad-act tasks --open` is the one command that writes, and it needs Issues access on top of what follows). Make a [fine-grained token](https://github.com/settings/personal-access-tokens) for the organisation with read-only access to Contents, Actions, Secrets and Environments, and for an organisation its Secrets too. Read-only access to Checks and Commit statuses lets it also say when another build system built a poisoned commit; without it that part is left out. Put it in `MAD_ACT_GITHUB_TOKEN`, `GH_TOKEN` or `GITHUB_TOKEN`; it is never given on the command line. If you use the GitHub command-line tool, `GH_TOKEN=$(gh auth token) ./mad-act scan your-org` works, with whatever access that login has. Without a token only public projects are read, without logs or secret dates, and GitHub allows 60 requests an hour.
 
-**What it reads, and where it keeps it.** Every project's commits are fetched with git into a cache folder (`--cache`, by default `mad-act/repos` in your cache folder), on every branch and every pull request. Nothing is checked out: the files are read straight from git, so no code from a project is ever written out as a file or run. A second scan fetches only what changed. The cache holds the commits of your private projects too, so treat it like a checkout. From the API the scan reads the list of projects, the builds, their jobs and logs, and the names and dates of the stored secrets. GitHub never reveals a secret's value.
+**What it reads, and where it keeps it.** Every project's commits are fetched with git into a cache folder (`--cache`, by default `mad-act/repos` in your cache folder), on every branch and every pull request. Nothing is checked out: the files are read straight from git, so no code from a project is ever written out as a file or run. A second scan fetches only what changed. The cache holds the commits of your private projects too, so treat it like a checkout. From the API the scan reads the list of projects, the builds, their jobs and logs, what other systems reported on the commits whose lockfile names a poisoned version, and the names and dates of the stored secrets. GitHub never reveals a secret's value.
 
 Things to know:
 
-- **How many builds are read.** For a project whose files name or allow the poisoned version, every build since the attack began. For any other project, only the builds during the attack, to search their logs. Where an incident does not record when the poisoned version was removed, "during the attack" is taken as the 3 days after it appeared.
+- **How many builds are read.** Every build made during the attack. For a project whose lockfile named the poisoned version, also the later builds of the commits that still had that lockfile, on any branch or pull request: the scan works those commits out from git and asks GitHub for the builds of each. Only when there are more than 200 such commits does it read every build since the attack. Where an incident does not record when the poisoned version was removed, "during the attack" is taken as the 3 days after it appeared.
 - **A later build counts.** A build after the attack whose lockfile names the poisoned version is CONFIRMED like any other, because a cache or a company mirror can hand the version out after the public store removed it.
 - **Replaced means changed after the last build that ran it.** A secret that was changed during the attack, before a later poisoned build, is not replaced. GitHub records that a secret was given a new value; whether the old one was cancelled where it was issued is not something GitHub knows.
 - **Projects with several lockfiles.** A job is counted when it installs from the lockfile that names the poisoned version, going by the folder its install command runs in (`working-directory`, `cd`, `--prefix`). Where the workflow takes the folder from a shell variable, the job is listed as "may have installed it".
-- **`--no-logs`** skips the logs, which are most of the requests. CONFIRMED for packages does not need them; traces and build-step labels do.
+- **Installed is not always run.** pnpm from version 10 runs the install script of a package only when the project allows that package (`onlyBuiltDependencies`, `allowBuilds`). A build that installed a poisoned version that way is still CONFIRMED, and its job is listed with "install scripts: not run", so its secrets are not counted as stolen when the malware starts from an install script. The pnpm version is taken from `packageManager` in `package.json`; where that does not say, the scripts are taken as run.
+- **`npm install` and a lockfile that is out of step.** When `package.json` asks for a version the lockfile does not hold, `npm ci` stops, and `npm install` chooses a version afresh. A build that ran `npm install` (or `bun install`, or `pnpm install --no-frozen-lockfile`) on such a commit during the attack is reported: POSSIBLE when the rule accepts a poisoned version, UNKNOWN when it asks for another package and nothing records what that brought in. `--rebuild-tree` works the second case out from the registry.
+- **Other build systems.** The tool cannot read a build on CircleCI, Jenkins and the like. GitHub is told how such a build went, though, so for the commits whose lockfile names a poisoned version the report lists what other systems reported on them.
+- **Lockfiles kept as test files.** A lockfile or `package.json` under a folder such as `tests/fixtures`, `testdata` or `test-cases`, which no build installs from, is not the project's own. It is named in a note and not counted. Tools that look for poisoned packages keep such files to test themselves with.
+- **`--no-logs`** skips the logs. CONFIRMED for packages does not need them; traces and build-step labels do. GitHub deletes logs by age, so once it has said eight times that it no longer holds a log, the older ones are not asked for.
 - **`--forks`** also scans copies of other people's projects, which are left out otherwise.
 - **Exit status** is 1 when any project is CONFIRMED, LISTED or POSSIBLE, and 2 when the scan could not run or one project could not be read. The report names any project it could not read.
 
@@ -271,7 +275,7 @@ With `--open`, each task is opened as an issue in its own project. **This is the
 
 | Verdict | Meaning |
 |---|---|
-| CONFIRMED | A build record shows the poisoned code ran: a build installed the poisoned version, or listed it among its installed packages, or ran the hijacked build step, or left a trace of the malware in its log. Only `mad-act scan` can say this. |
+| CONFIRMED | A build record shows the poisoned code reached a build: a build installed the poisoned version, or listed it among its installed packages, or ran the hijacked build step, or left a trace of the malware in its log. Only `mad-act scan` can say this. Whether its install script ran is said for each job. |
 | LISTED | The project's own files name the poisoned version: a lockfile, now or in an earlier commit, or a workflow pinned to a bad commit. |
 | POSSIBLE | The files allowed the poisoned version but do not record which version was installed. |
 | UNKNOWN | The files do not record enough to say either way, usually because there is no lockfile. |
@@ -380,7 +384,10 @@ Things to know:
 - **Attacks nobody has reported**, and old attacks that OSV holds only as an ordinary advisory, not as a malicious-package record. The well-known ones of that kind are among the built-in incident files.
 - **Indirect packages of projects without a lockfile**, unless asked to work them out (`--rebuild-tree`) or a build printed what it installed. Their names are written down nowhere, so the feed cannot be asked about them.
 - **Developer laptops**, and build systems other than GitHub Actions.
-- **Bun lockfiles.** A project that only has one is reported as UNKNOWN.
+- **The binary Bun lockfile (`bun.lockb`)** of older versions of Bun. A project that only has that one is reported as UNKNOWN. The text lockfile, `bun.lock`, is read.
+- **Which npm version a build used.** npm 12 leaves install scripts off by default ([RedEye](https://threat-intelligence.redeyesecurity.com/blog/keyv-cacheable-npm-supply-chain-shai-hulud-2026)). The tool does not work out which npm a build ran, so for npm it takes the scripts as run unless a setting or the command switches them off.
+- **Which install scripts Bun runs.** Bun runs the install scripts only of the packages on its own list and the ones a project trusts (`trustedDependencies`). The tool does not know Bun's list, so for a Bun project it takes the scripts as run.
+- **Yarn and a lockfile that is out of step.** Whether `yarn install` keeps to the lockfile depends on the Yarn version and its settings, so the tool only looks at this for npm, pnpm and Bun.
 - **What build commands outside the lockfile bring in**, such as `npx some-tool`. These are listed with `--all`, not followed.
 - **Reusable workflows and build steps kept in other repositories.** The tool reads the workflow files in the project only. `scan` names a build that hands over to one as not checked.
 - **Who owns each secret.** The report says which project a secret belongs to, not which person. A task is opened in the project, for whoever watches it; nobody is assigned or mentioned.
@@ -389,7 +396,7 @@ Things to know:
 
 ## Incident files
 
-Each known attack is one YAML file in [incidents/](incidents/), built into the program. Every file names its public sources, and the start times are the publish times recorded by the npm registry.
+Each known attack is one YAML file in [incidents/](incidents/), built into the program. Every file names its public sources, and the start times are the publish times recorded by the npm registry. npm does not publish when it removed a version, so most files give no end; the keyv file takes one from the time of GitHub's advisories and says so.
 
 | File | Attack | At risk |
 |---|---|---|
