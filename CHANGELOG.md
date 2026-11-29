@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+New, the start of the fourth step of stage 3: what a host needs to put the checker online.
+
+- `mad-act serve --per-visitor 5` lets one visitor start five checks an hour and answers the next with how long to wait. Behind a proxy, `--visitor-header NAME` names the request header in which the proxy gives the visitor's address. The address is kept in memory for an hour and is never written to the log.
+- The log of `mad-act serve` gives the counts once a minute and when it stops: checks started, answered and not, and how often a visitor was turned away.
+- A `Dockerfile` builds the checker with git into a container that runs as a user of its own, with limits set for strangers and a small machine. `render.yaml` hosts that container on Render's free plan. The checker is not online yet.
+
 New, the third step of stage 3: the public checker, to run yourself.
 
 - `mad-act serve` runs a web page on this computer on which a public project on GitHub is named and checked against every incident the tool knows. It reads only what anyone can read: a project that is not public is answered like one that does not exist, and the names and dates of stored secrets are never asked for. Each check has limits on time, size and how many run at once, and its copy of the project is deleted when it ends.

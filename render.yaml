@@ -1,0 +1,20 @@
+# Hosts the public checker on Render (render.com), on its free plan.
+# README.md, "Hosting the checker", says how to use this file.
+services:
+  - type: web
+    name: mad-act-checker
+    runtime: docker
+    plan: free
+    # A new version goes live only after the tests on GitHub have passed.
+    autoDeployTrigger: checksPass
+    healthCheckPath: /
+    envVars:
+      # Render asks for the value when the service is made, and keeps it out
+      # of this file. Give it a token that may read no private project.
+      - key: MAD_ACT_GITHUB_TOKEN
+        sync: false
+      # Render stands between the visitors and the checker, and gives each
+      # visitor's address in this header. Without it, all visitors would
+      # share one visitor's five checks an hour.
+      - key: MAD_ACT_SERVE_FLAGS
+        value: --visitor-header CF-Connecting-IP

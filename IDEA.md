@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first three steps, the replacement guides, the dashboard and the public checker to run yourself, were built on 2026-11-29 (see "Stage 3 in steps"); hosting the checker and the launch are left. Stages 4 and 5 are not started. There are ten commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1 and 2 are built, and stage 3 is started: its first three steps, the replacement guides, the dashboard and the public checker to run yourself, were built on 2026-11-29, and so was what a host needs to put the checker online (see "Stage 3 in steps"); putting it online and the launch are left. Stages 4 and 5 are not started. There are ten commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"); those fixes are not in a release yet. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -469,7 +469,7 @@ Not built yet in step C: lists in JSON; the tree for the minute of each build; a
 | A | Replacement guides (9): for each kind of secret, how to cancel the old value, make a new one, store it and look for use of the old one. `mad-act guide`, and the same guides in the tasks and, with `--guides`, in the reports. | Built on 2026-11-29 |
 | B | The dashboard, `mad-act dashboard`: one page that shows the open incidents, the affected projects and how far the replacing has got. | Built on 2026-11-29 |
 | C | The public checker (12) as a page anyone can run, `mad-act serve`: enter a public GitHub project, see whether a known attack reached it. | Built on 2026-11-29 |
-| D | Hosting the checker, and the launch. | Not started; whether it is hosted is an open decision |
+| D | Hosting the checker, and the launch. | What a host needs was built on 2026-11-29: a limit for each visitor, the container, and the file that hosts it on Render's free plan. Not done: putting it online, the launch post and the release |
 
 How the guides work:
 
@@ -525,7 +525,29 @@ Choices made for the checker:
 - **The answer says what the public record shows, plainly.** That a build of a named project ran poisoned code is already public for anyone who reads the build records. The page adds no private fact to it, and it says for each verdict what it does not mean.
 - **It binds to this computer unless told otherwise.** Hosting it for others is step D.
 
-Not built in step C: limits for each visitor (one visitor can use up the places); a record of what was asked; answers that outlive a restart; and a cheaper fetch for large projects.
+Not built in step C: limits for each visitor (one visitor can use up the places); a record of what was asked; answers that outlive a restart; and a cheaper fetch for large projects. The first two came with step D.
+
+How the hosting works:
+
+1. The checker is hosted on the free plan of Render. `render.yaml` in the repository describes the service, and the `Dockerfile` builds it: the program and git, run by a user that owns nothing else.
+2. One visitor may start five checks an hour. A visitor is an address, or for the long addresses the network it belongs to. Behind Render every request comes from Render, so the checker is told the header in which Render gives the visitor's own address.
+3. The container sets smaller limits than the command does on your own computer: one check at a time, no project over 50 MB, no check longer than five minutes. The free plan has a tenth of a processor and 512 MB of memory.
+4. The log gives the counts once a minute: checks started, answered and not, and how often a visitor was turned away.
+
+Choices made for the hosting:
+
+- **Render's free plan, to begin with.** It costs nothing and needs no card, which fits a tool nobody uses yet. The price is that the service is stopped after 15 minutes without a visitor and takes about a minute to start again, and that it is slow. The container runs on any other host unchanged, so moving is a matter of where it is started.
+- **Only the checks a visitor starts are counted.** Reading a page costs next to nothing; a check costs requests to GitHub, disk and minutes. Asking for a project whose answer is still kept starts no check, so it is free as well.
+- **The address is remembered and never written.** It is kept in memory for an hour, to count, and the log holds no address. The first page says so.
+- **The visitor's address comes from one header, named by whoever runs the checker, and from nothing else.** A visitor can send any header they like, so the checker reads none of them by default, and the help says to name one only where every request passes the proxy that writes it. Where a header holds a list, the last address is used: the list grows at its end, and only the last entry was written by the proxy in front of the checker.
+- **A missing header fails towards the strict side.** If the proxy does not send the header, all visitors count as one and share five checks an hour, and the log says so once. The other way round, everybody would be unlimited.
+- **A token of an account made for the checker.** GitHub counts requests for each account, so a token of the owner's own account would let visitors spend the allowance of the owner's own scans. The token goes into Render's settings and never into the repository.
+- **A new version goes online only after the tests pass**, and the tests now build the container and start it under the free plan's limits.
+- **The images the container is built from are named by their content**, as the build steps on GitHub are, so that they cannot be swapped for other code.
+
+Tried on 2026-11-29 in a container held to the free plan's size, with a real token: a small project was answered in about 1 minute, a middle-sized one in 2 minutes, one with many builds in 4 and a half minutes and 471 requests to GitHub, and a project of 76 MB was stopped at the five minutes. That is why the container stops at 50 MB. Not tried: the service on Render itself, and with it whether Render hands the checker the header it is told to read.
+
+Not built in step D so far: a limit on the requests one check may spend at GitHub; answers that outlive a restart (the free plan restarts often, and every restart forgets them); a cheaper fetch for large projects; a limit on checks in a day for all visitors together; and anything that tells a person from a program.
 
 ### The test on a real attack
 
@@ -677,7 +699,6 @@ This has to be a fine-grained token or a GitHub App, where each permission can b
 ## Open decisions
 
 - Final name. "Am I affected" is the phrase StepSecurity uses for its paid feature, so the final name should be different. The command is called `mad-act`, after the repository, until then.
-- Whether stage 3's public checker is hosted or only a page people run themselves.
 
 ## Sources
 

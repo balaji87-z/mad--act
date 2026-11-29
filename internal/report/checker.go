@@ -36,6 +36,9 @@ type CheckerSite struct {
 	Keep string
 	// Limits says what a check is held to, in a sentence.
 	Limits string
+	// PerVisitor says how many checks one visitor may start, and what is
+	// remembered to count them. It is empty when there is no such limit.
+	PerVisitor string
 }
 
 // CheckerIncident is one known attack, as the list on the first page

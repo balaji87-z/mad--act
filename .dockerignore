@@ -1,0 +1,9 @@
+# The container is built from the source alone.
+.git
+.github
+.ink
+.planted
+dist
+/mad-act
+docs
+real-test

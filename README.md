@@ -2,7 +2,7 @@
 
 A free, open-source tool that tells a software team whether a poisoned open-source package or build step reached their projects, which projects were hit, and which secrets must be replaced.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. It can also run as a web page on your own computer, where anyone names a public project and reads whether a known attack reached it. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. It can also run as a web page on your own computer, where anyone names a public project and reads whether a known attack reached it; the repository holds what it takes to [host that page](#hosting-the-checker), which is not online yet. The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in the code here and will be in the next release. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -380,14 +380,48 @@ It is written to be safe to show to strangers, because the next step is to put i
 - **Nothing that only an owner may read.** GitHub is never asked for the names or dates of a project's stored secrets. The secret names in an answer are the ones written in the project's public workflow files.
 - **What a visitor types is only ever a name.** It has to look like `owner/project`; anything else is refused before GitHub or git hears of it.
 - **Every check has limits.** Two projects are checked at once and twenty more may wait. A check is stopped after 10 minutes. A project that GitHub gives as larger than 500 MB is not checked. The copy of a project is deleted when its check ends.
+- **One visitor cannot use it all up.** With `--per-visitor 5`, one visitor may start five checks an hour; the sixth is answered with how long to wait. Opening a page, or asking for a project whose answer is still kept, starts no check and is not counted.
 - **An answer is kept for 15 minutes**, in memory, so asking again does not check again. Opening the page of a project never starts a check; only the form does.
 - **The pages run no script and load nothing**, and tell the browser so.
 
-`--addr`, `--max-size`, `--timeout`, `--checks` and `--keep` change the address and the limits; `mad-act serve --help` lists them.
+`--addr`, `--max-size`, `--timeout`, `--checks`, `--keep` and `--per-visitor` change the address and the limits; `mad-act serve --help` lists them.
 
 **Give it a token.** Without one, GitHub allows 60 requests an hour, which is one or two checks, and build logs are not read. Any token in `GH_TOKEN` raises the limit to 5,000 requests an hour. The best one to give it is a token that may read no private project at all: the checker has no use for more.
 
-By default the page can only be reached from your own computer. With `--addr 0.0.0.0:8321` other computers can reach it, and every check they ask for is made with your allowance of requests to GitHub.
+By default the page can only be reached from your own computer. With `--addr 0.0.0.0:8321` other computers can reach it, and every check they ask for is made with your allowance of requests to GitHub. Give `--per-visitor` whenever strangers can reach it.
+
+**What it keeps about a visitor.** To count a visitor's checks, the address a check was asked from is remembered for an hour, in memory. It is never written down. The log names the projects that were checked and how each check ended, and once a minute it gives the counts, such as:
+
+```
+mad-act: 09:53:16 3 checks since the start: 2 answered, 1 not, 0 waiting or under way; visitors turned away once at the limit for one visitor and 0 times for want of room
+```
+
+The log holds no address.
+
+### Hosting the checker
+
+The repository holds what a host needs: a [Dockerfile](Dockerfile) that builds the checker with git into a container, and [render.yaml](render.yaml), which hosts that container on the free plan of [Render](https://render.com). The checker is not online yet.
+
+```
+docker build -t mad-act-checker .
+docker run --rm -p 8321:8321 -e MAD_ACT_GITHUB_TOKEN mad-act-checker
+```
+
+The container sets the limits for strangers and for a small machine: five checks an hour for one visitor, one check at a time, no project over 50 MB, and no check longer than five minutes. It runs as a user that owns nothing but its own folder, listens on the port the host names in `PORT`, and takes further options of `mad-act serve` from `MAD_ACT_SERVE_FLAGS`. What is written there wins: for your own use, `-e MAD_ACT_SERVE_FLAGS="--per-visitor 0"` takes the limit for one visitor away.
+
+**Behind a proxy, name the header with the visitor's address.** A host such as Render stands between the visitors and the checker, so every request seems to come from the host. Unless the checker is told where the host writes the visitor's own address, all visitors together share one visitor's five checks. `--visitor-header CF-Connecting-IP` tells it, and `render.yaml` sets that. Name a header only when nobody can reach the checker except through the proxy: a visitor who reaches it directly can write anything in the header. If a request comes without the header, the log says so once, and the checker counts by the address of the connection until it comes.
+
+To put it on Render:
+
+1. Make a token for it. GitHub counts requests for each account and not for each token, so a token of your own account spends the allowance your own scans use. A second, free account that exists only for the checker keeps the two apart. Give the token no access to any private project.
+2. In Render, choose New, then Blueprint, and pick this repository. Render reads `render.yaml` and asks for `MAD_ACT_GITHUB_TOKEN`: paste the token there. It is stored by Render and never in the repository.
+3. Open the address Render gives the service and check a project. Then read the service's log: it must not say that a request came without an address in the header.
+
+What the free plan means for visitors, by Render's own description: the service is stopped after 15 minutes without a visitor and takes about a minute to start for the next one, it has a tenth of a processor and 512 MB of memory, and Render may suspend a free service that sends an unusual amount of traffic.
+
+It was tried here in a container held to that size, with a real token. Three public projects were answered: a small one in about 1 minute (33 requests to GitHub), a middle-sized one in 2 minutes (52 requests), and one with many builds in 4 and a half minutes (471 requests). A project of 76 MB was stopped at the five minutes. Memory stayed under 140 MB. So the free plan is enough to show the checker, and slow: on the computer this was written on, the small project takes 10 seconds. The limits can be raised there through `MAD_ACT_SERVE_FLAGS`, for example `--max-size 500 --timeout 10m --checks 2`.
+
+A project with many builds can cost hundreds of requests to GitHub, and a token has 5,000 an hour. When they are used up, the page says until when GitHub will not answer, and checks again after that.
 
 ## Verdicts
 

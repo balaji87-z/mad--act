@@ -14,22 +14,7 @@ mkdir dist
 # The program contains code from the libraries it uses, and their licences
 # ask that a copy of each goes with it.
 third=dist/THIRD-PARTY-LICENSES.txt
-go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/mad-act |
-	sort -u |
-	while read -r path ver dir; do
-		found=
-		for f in "$dir"/LICENSE* "$dir"/NOTICE*; do
-			[ -f "$f" ] || continue
-			found=yes
-			printf '%s %s (%s)\n\n' "$path" "$ver" "$(basename "$f")"
-			cat "$f"
-			printf '\n\n'
-		done
-		if [ -z "$found" ]; then
-			echo "no licence file found for $path $ver" >&2
-			exit 1
-		fi
-	done >"$third"
+scripts/third-party-licenses.sh >"$third"
 [ -s "$third" ]
 
 for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do

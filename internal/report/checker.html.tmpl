@@ -50,7 +50,8 @@
 <li>Never the secrets of a project, nor their names and dates as GitHub stores them. The names listed in an answer are the ones written in the project's workflow files.</li>
 <li>The name you enter goes to GitHub and nowhere else.</li>
 <li>An answer is kept for {{.Site.Keep}}, in memory, so that asking again does not check again. The copy of the project made for the check is deleted when the check ends.</li>
-<li>{{.Site.Limits}}</li>
+<li>{{.Site.Limits}}</li>{{if .Site.PerVisitor}}
+<li>{{.Site.PerVisitor}}</li>{{end}}
 </ul></div>
 
 <h2>The attacks it knows</h2>

@@ -1,6 +1,7 @@
 package checker
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -225,4 +226,225 @@ func TestCloseEndsTheChecks(t *testing.T) {
 	if n := g.count(); n != 1 {
 		t.Errorf("GitHub was asked %d times: the waiting check ran after all", n)
 	}
+}
+
+// from sends the form with the given request headers, and returns the
+// status, the Retry-After header and the page.
+func (s site) from(project string, headers ...string) (int, string, string) {
+	s.t.Helper()
+	req, err := http.NewRequest("POST", s.web.URL+"/check", strings.NewReader(url.Values{"project": {project}}.Encode()))
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for i := 0; i+1 < len(headers); i += 2 {
+		req.Header.Add(headers[i], headers[i+1])
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header.Get("Retry-After"), string(body)
+}
+
+// logged collects what a server writes to its log.
+type logged struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logged) add(format string, args ...any) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.lines = append(l.lines, fmt.Sprintf(format, args...))
+}
+
+func (l *logged) text() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.lines, "\n")
+}
+
+// One visitor starts two checks an hour here. The third is turned away
+// with the time to wait; a project whose answer is kept costs nothing; and
+// an hour after the first check there is room for one more.
+func TestOneVisitorStartsOnlySoManyChecks(t *testing.T) {
+	g := newSlowGitHub(t)
+	close(g.hold)
+	var mu sync.Mutex
+	now := time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	later := func(d time.Duration) { mu.Lock(); now = now.Add(d); mu.Unlock() }
+	var log logged
+	server := &Server{NewClient: func() *github.Client { return github.New(g.server.URL, "") },
+		Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: 15 * time.Minute, Checks: 2, Waiting: 4,
+		PerVisitor: 2, Now: clock, Log: log.add}
+	s := site{t, httptest.NewServer(server.Handler())}
+	defer s.web.Close()
+
+	if page, _ := s.page("/"); !strings.Contains(page, "One visitor may start 2 checks an hour.") {
+		t.Errorf("the first page does not say how many checks one visitor may start:\n%s", page)
+	}
+	if status := s.ask("acme/one"); status != http.StatusSeeOther {
+		t.Fatalf("first project: status %d", status)
+	}
+	later(10 * time.Minute)
+	if status := s.ask("acme/two"); status != http.StatusSeeOther {
+		t.Fatalf("second project: status %d", status)
+	}
+	status, retry, page := s.from("acme/three")
+	if status != http.StatusTooManyRequests || retry != "3000" {
+		t.Errorf("third project: status %d, Retry-After %q; want 429 and the 50 minutes until the first check is an hour old", status, retry)
+	}
+	for _, want := range []string{"2 checks were started from your address in the last hour", "Try again in 50 minutes.", "mad-act scan acme/three"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page of the third project lacks %q:\n%s", want, page)
+		}
+	}
+	// Asking again for a project that has an answer starts no check, so
+	// it is not counted and not refused.
+	for _, again := range []string{"acme/one", "ACME/Two"} {
+		if status := s.ask(again); status != http.StatusSeeOther {
+			t.Errorf("%s, asked for again: status %d", again, status)
+		}
+	}
+	// A name that is no project is not counted either.
+	if status := s.ask("not a project"); status != http.StatusBadRequest {
+		t.Errorf("a name that is no project: status %d", status)
+	}
+
+	later(50 * time.Minute)
+	if status := s.ask("acme/three"); status != http.StatusSeeOther {
+		t.Errorf("third project, an hour after the first: status %d", status)
+	}
+	if status, retry, _ := s.from("acme/four"); status != http.StatusTooManyRequests || retry != "600" {
+		t.Errorf("fourth project: status %d, Retry-After %q; want 429 and the 10 minutes until the second check is an hour old", status, retry)
+	}
+	until(t, "the checks to end", func() bool {
+		for _, path := range []string{"/check/acme/one", "/check/acme/two", "/check/acme/three"} {
+			if _, loading := s.page(path); loading {
+				return false
+			}
+		}
+		return g.count() == 3
+	})
+
+	server.Close()
+	text := log.text()
+	if want := "3 checks since the start: 0 answered, 3 not, 0 waiting or under way; visitors turned away 2 times at the limit for one visitor and 0 times for want of room"; !strings.Contains(text, want) {
+		t.Errorf("the log lacks the counts %q:\n%s", want, text)
+	}
+	if strings.Contains(text, "127.0.0.1") {
+		t.Errorf("the log holds the address of the visitor:\n%s", text)
+	}
+}
+
+// Behind a proxy the visitor is the address the proxy gives in its header,
+// and nothing else in the request changes who they are.
+func TestVisitorsAreToldApartByTheHeaderOfTheProxy(t *testing.T) {
+	g := newSlowGitHub(t)
+	close(g.hold)
+	var log logged
+	server := &Server{NewClient: func() *github.Client { return github.New(g.server.URL, "") },
+		Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: time.Minute, Checks: 2, Waiting: 20,
+		PerVisitor: 1, VisitorHeader: "CF-Connecting-IP", Log: log.add}
+	s := site{t, httptest.NewServer(server.Handler())}
+	defer s.web.Close()
+	defer server.Close()
+
+	n := 0
+	ask := func(headers ...string) int {
+		n++
+		status, _, _ := s.from(fmt.Sprintf("acme/p%d", n), headers...)
+		return status
+	}
+	const ok, refused = http.StatusSeeOther, http.StatusTooManyRequests
+	for _, c := range []struct {
+		what    string
+		headers []string
+		want    int
+	}{
+		{"a first visitor", []string{"CF-Connecting-IP", "203.0.113.7"}, ok},
+		{"the same visitor again", []string{"CF-Connecting-IP", "203.0.113.7"}, refused},
+		{"the same visitor, who also sends an address of their own choosing", []string{"CF-Connecting-IP", "203.0.113.7", "X-Forwarded-For", "198.51.100.1"}, refused},
+		{"a second visitor", []string{"CF-Connecting-IP", "203.0.113.8"}, ok},
+		{"a list: the last address is the one the proxy wrote", []string{"CF-Connecting-IP", "192.0.2.99, 203.0.113.9"}, ok},
+		{"a list whose last address has been seen", []string{"CF-Connecting-IP", "192.0.2.100, 203.0.113.9"}, refused},
+		{"a long address", []string{"CF-Connecting-IP", "2001:db8:1:2:aaaa::1"}, ok},
+		{"another address of the same network", []string{"CF-Connecting-IP", "2001:db8:1:2:bbbb::2"}, refused},
+		{"a long address of another network", []string{"CF-Connecting-IP", "2001:db8:1:3::1"}, ok},
+		{"no header: the visitor is whoever connects", nil, ok},
+		{"a header without an address: the same", []string{"CF-Connecting-IP", "unknown"}, refused},
+	} {
+		if got := ask(c.headers...); got != c.want {
+			t.Errorf("%s: status %d, want %d", c.what, got, c.want)
+		}
+	}
+
+	text := log.text()
+	if n := strings.Count(text, "a request came without an address in the header CF-Connecting-IP"); n != 1 {
+		t.Errorf("the log says %d times that the header was missing, want once:\n%s", n, text)
+	}
+	for _, address := range []string{"203.0.113.", "2001:db8", "127.0.0.1"} {
+		if strings.Contains(text, address) {
+			t.Errorf("the log holds an address of a visitor (%s):\n%s", address, text)
+		}
+	}
+}
+
+// Without a limit nobody is counted and the page says nothing of one.
+func TestNoLimitForOneVisitorUnlessAsked(t *testing.T) {
+	g := newSlowGitHub(t)
+	close(g.hold)
+	server := &Server{NewClient: func() *github.Client { return github.New(g.server.URL, "") },
+		Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: time.Minute, Checks: 2, Waiting: 20}
+	s := site{t, httptest.NewServer(server.Handler())}
+	defer s.web.Close()
+	defer server.Close()
+	for _, project := range []string{"acme/one", "acme/two", "acme/three", "acme/four"} {
+		if status := s.ask(project); status != http.StatusSeeOther {
+			t.Errorf("%s: status %d", project, status)
+		}
+	}
+	if page, _ := s.page("/"); strings.Contains(page, "One visitor") || strings.Contains(page, "is remembered") {
+		t.Errorf("the first page speaks of a limit or of addresses:\n%s", page)
+	}
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	if len(server.visits) != 0 {
+		t.Errorf("%d visitors are remembered", len(server.visits))
+	}
+}
+
+// The visitors of more than an hour ago are forgotten.
+func TestVisitorsAreForgottenAfterAnHour(t *testing.T) {
+	old := tallyEvery
+	tallyEvery = 5 * time.Millisecond
+	defer func() { tallyEvery = old }()
+	g := newSlowGitHub(t)
+	close(g.hold)
+	var mu sync.Mutex
+	now := time.Date(2026, 2, 20, 12, 0, 0, 0, time.UTC)
+	var log logged
+	server := &Server{NewClient: func() *github.Client { return github.New(g.server.URL, "") },
+		Cache: t.TempDir(), MaxSize: 500, Timeout: time.Minute, Keep: time.Minute, Checks: 2, Waiting: 20,
+		PerVisitor: 3, Now: func() time.Time { mu.Lock(); defer mu.Unlock(); return now }, Log: log.add}
+	s := site{t, httptest.NewServer(server.Handler())}
+	defer s.web.Close()
+	defer server.Close()
+
+	s.ask("acme/one")
+	remembered := func() int { server.mu.Lock(); defer server.mu.Unlock(); return len(server.visits) }
+	if n := remembered(); n != 1 {
+		t.Fatalf("%d visitors are remembered after one check", n)
+	}
+	// The counts reach the log by themselves, without the server closing.
+	until(t, "the counts to be logged", func() bool { return strings.Contains(log.text(), "1 check since the start") })
+	mu.Lock()
+	now = now.Add(time.Hour)
+	mu.Unlock()
+	until(t, "the visitor to be forgotten", func() bool { return remembered() == 0 })
 }

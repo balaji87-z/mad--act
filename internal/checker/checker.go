@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -48,6 +49,16 @@ type Server struct {
 	// Checks is how many projects are checked at once, and Waiting how
 	// many more may wait for a place.
 	Checks, Waiting int
+	// PerVisitor is how many checks one visitor may start in an hour; 0
+	// means any number. Opening a page, or asking for a project whose
+	// answer is still kept, starts none.
+	PerVisitor int
+	// VisitorHeader names the request header in which the proxy in front
+	// of this server gives the visitor's address. Empty means there is no
+	// proxy, and the address of the connection is the visitor's. Name a
+	// header only when every request comes through a proxy that writes it:
+	// a visitor who reaches the server directly can write anything in it.
+	VisitorHeader string
 	// Tool is the version of the tool.
 	Tool string
 	// Now is the clock; nil means time.Now.
@@ -66,6 +77,36 @@ type Server struct {
 	mu   sync.Mutex
 	jobs map[string]*job
 	seq  int
+	// visits holds, for each visitor, when they started a check in the
+	// last hour. It is kept in memory only and never written to the log.
+	visits map[string][]time.Time
+	tally  tally
+	// told is the tally the log last had.
+	told tally
+	// noHeader is set once the log has said that a request came without
+	// the header that should name the visitor.
+	noHeader sync.Once
+}
+
+// perVisitorWindow is the time over which a visitor's checks are counted.
+const perVisitorWindow = time.Hour
+
+// tallyEvery is how often the log is given the counts, when they changed.
+var tallyEvery = time.Minute
+
+// tally counts what the checker did since it started. It counts checks
+// and never who asked for them.
+type tally struct {
+	started, answered, unanswered int
+	// overLimit and busy count the times a visitor was turned away: for
+	// having started as many checks as one visitor may, and for there
+	// being no room.
+	overLimit, busy int
+}
+
+func (t tally) String() string {
+	return fmt.Sprintf("%s since the start: %d answered, %d not, %d waiting or under way; visitors turned away %s at the limit for one visitor and %s for want of room",
+		countOf(t.started, "check"), t.answered, t.unanswered, t.started-t.answered-t.unanswered, times(t.overLimit), times(t.busy))
 }
 
 // refresh is how often, in seconds, the page of a running check loads
@@ -108,6 +149,7 @@ func (s *Server) init() {
 		}
 		s.slots = make(chan struct{}, s.Checks)
 		s.jobs = map[string]*job{}
+		s.visits = map[string][]time.Time{}
 		s.life, s.end = context.WithCancel(context.Background())
 		// A copy left behind by a run that was killed is of no use to
 		// this one.
@@ -119,7 +161,44 @@ func (s *Server) init() {
 		limits := fmt.Sprintf("A check is stopped after %s, and a project that GitHub gives as larger than %d MB is not checked: run mad-act yourself for those.",
 			report.Span(s.Timeout), s.MaxSize)
 		s.site = report.NewCheckerSite(s.Tool, s.Incidents, s.Keep, limits)
+		if s.PerVisitor > 0 {
+			s.site.PerVisitor = fmt.Sprintf("One visitor may start %s an hour. To count them, the address a check was asked from is remembered for an hour, in memory; it is never written down, and the log of this page holds no address.",
+				countOf(s.PerVisitor, "check"))
+		}
+		s.working.Add(1)
+		go s.keepHouse()
 	})
+}
+
+// keepHouse forgets the visitors whose checks are more than an hour old,
+// and gives the log the counts when they changed.
+func (s *Server) keepHouse() {
+	defer s.working.Done()
+	tick := time.NewTicker(tallyEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-tick.C:
+		case <-s.life.Done():
+			return
+		}
+		s.mu.Lock()
+		now := s.Now()
+		for who := range s.visits {
+			s.recent(who, now)
+		}
+		s.tell()
+		s.mu.Unlock()
+	}
+}
+
+// tell gives the log the counts if they changed since it last had them.
+// The caller holds the lock.
+func (s *Server) tell() {
+	if s.tally != s.told {
+		s.told = s.tally
+		s.Log("%s", s.tally)
+	}
 }
 
 // Close stops the checks that are running or waiting, and waits for them
@@ -128,6 +207,9 @@ func (s *Server) Close() {
 	s.init()
 	s.end()
 	s.working.Wait()
+	s.mu.Lock()
+	s.tell()
+	s.mu.Unlock()
 }
 
 // Handler serves the pages.
@@ -185,13 +267,61 @@ func (s *Server) start(w http.ResponseWriter, req *http.Request) {
 		s.send(w, http.StatusBadRequest, page, pageErr)
 		return
 	}
-	if !s.submit(name) {
+	switch room, wait := s.submit(name, s.visitor(req)); room {
+	case noRoom:
 		page, pageErr := report.CheckerProblem(s.site, name, "Too many projects are being checked just now.", "Try again in a few minutes.")
 		w.Header().Set("Retry-After", "120")
 		s.send(w, http.StatusServiceUnavailable, page, pageErr)
-		return
+	case atLimit:
+		minutes := int((wait + time.Minute - 1) / time.Minute)
+		problem := fmt.Sprintf("%s started from your address in the last hour, and this page starts no more than that for one visitor.",
+			countVerb(s.PerVisitor, "check was", "checks were"))
+		hint := fmt.Sprintf("Try again in %s. People who share your network count as one visitor. You can still check it on your own computer: mad-act scan %s",
+			countOf(minutes, "minute"), name)
+		page, pageErr := report.CheckerProblem(s.site, name, problem, hint)
+		w.Header().Set("Retry-After", fmt.Sprint(minutes*60))
+		s.send(w, http.StatusTooManyRequests, page, pageErr)
+	default:
+		http.Redirect(w, req, pathOf(name), http.StatusSeeOther)
 	}
-	http.Redirect(w, req, pathOf(name), http.StatusSeeOther)
+}
+
+// visitor says who a request is from, for counting the checks they start:
+// their address, or for the long addresses, of which one visitor has many,
+// the part that their network was given.
+func (s *Server) visitor(req *http.Request) string {
+	if s.PerVisitor <= 0 {
+		return ""
+	}
+	if s.VisitorHeader != "" {
+		if values := req.Header.Values(s.VisitorHeader); len(values) > 0 {
+			// A list of addresses grows at its end, by one for each proxy
+			// the request came through. The last was written by the proxy
+			// in front of this server; the ones before it may have been
+			// sent by the visitor.
+			list := strings.Split(values[len(values)-1], ",")
+			if addr, err := netip.ParseAddr(strings.TrimSpace(list[len(list)-1])); err == nil {
+				return network(addr)
+			}
+		}
+		s.noHeader.Do(func() {
+			s.Log("a request came without an address in the header %s: until the proxy sends it, all visitors are counted as the one the connection comes from", s.VisitorHeader)
+		})
+	}
+	if at, err := netip.ParseAddrPort(req.RemoteAddr); err == nil {
+		return network(at.Addr())
+	}
+	return req.RemoteAddr
+}
+
+func network(addr netip.Addr) string {
+	addr = addr.Unmap().WithZone("")
+	if addr.Is6() {
+		if prefix, err := addr.Prefix(64); err == nil {
+			return prefix.String()
+		}
+	}
+	return addr.String()
 }
 
 func pathOf(name string) string {
@@ -259,14 +389,45 @@ func (s *Server) fresh(key string) *job {
 	return j
 }
 
-// submit makes sure there is a job for the project. It reports false when
-// there is none and no room for another.
-func (s *Server) submit(name string) bool {
+// recent lists when a visitor started a check in the last hour, and
+// forgets the earlier ones. The caller holds the lock.
+func (s *Server) recent(who string, now time.Time) []time.Time {
+	starts := s.visits[who]
+	for len(starts) > 0 && now.Sub(starts[0]) >= perVisitorWindow {
+		starts = starts[1:]
+	}
+	if len(starts) == 0 {
+		delete(s.visits, who)
+		return nil
+	}
+	s.visits[who] = starts
+	return starts
+}
+
+// What submit found.
+const (
+	hasJob = iota
+	noRoom
+	atLimit
+)
+
+// submit makes sure there is a job for the project. When there is none it
+// starts one, unless there is no room for another, or the visitor has
+// started as many as one visitor may; then it also says how long until
+// they may start the next.
+func (s *Server) submit(name, who string) (int, time.Duration) {
 	key := strings.ToLower(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.fresh(key) != nil {
-		return true
+		return hasJob, 0
+	}
+	now := s.Now()
+	if s.PerVisitor > 0 {
+		if starts := s.recent(who, now); len(starts) >= s.PerVisitor {
+			s.tally.overLimit++
+			return atLimit, starts[len(starts)-s.PerVisitor].Add(perVisitorWindow).Sub(now)
+		}
 	}
 	busy := 0
 	for other, j := range s.jobs {
@@ -278,14 +439,19 @@ func (s *Server) submit(name string) bool {
 		}
 	}
 	if busy >= s.Checks+s.Waiting {
-		return false
+		s.tally.busy++
+		return noRoom, 0
 	}
+	if s.PerVisitor > 0 {
+		s.visits[who] = append(s.visits[who], now)
+	}
+	s.tally.started++
 	s.seq++
 	j := &job{key: key, name: name, seq: s.seq}
 	s.jobs[key] = j
 	s.working.Add(1)
 	go s.run(j)
-	return true
+	return hasJob, 0
 }
 
 // run waits for a place and checks the project.
@@ -295,6 +461,9 @@ func (s *Server) run(j *job) {
 	case s.slots <- struct{}{}:
 		defer func() { <-s.slots }()
 	case <-s.life.Done():
+		s.mu.Lock()
+		s.tally.unanswered++
+		s.mu.Unlock()
 		return
 	}
 	s.mu.Lock()
@@ -320,11 +489,13 @@ func (s *Server) run(j *job) {
 	j.finished = s.Now()
 	took := j.finished.Sub(j.started).Round(time.Second)
 	if err != nil {
+		s.tally.unanswered++
 		j.state = failed
 		j.problem, j.hint = s.explain(ctx, j.name, err)
 		s.Log("%s: not checked after %s and %d requests: %v", j.name, took, client.Requests(), err)
 		return
 	}
+	s.tally.answered++
 	j.state, j.name, j.page = done, answer.name, answer.page
 	s.Log("%s: %s after %s and %d requests", j.name, answer.verdict, took, client.Requests())
 }
@@ -450,6 +621,17 @@ func capital(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+func countOf(n int, thing string) string {
+	return countVerb(n, thing, thing+"s")
+}
+
+func times(n int) string {
+	if n == 1 {
+		return "once"
+	}
+	return fmt.Sprintf("%d times", n)
 }
 
 func countVerb(n int, one, many string) string {

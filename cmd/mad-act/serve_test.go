@@ -263,7 +263,8 @@ func TestCheckerSaysWhenGitHubWillNotAnswer(t *testing.T) {
 }
 
 func TestServeArguments(t *testing.T) {
-	for _, args := range [][]string{{"serve", "acme"}, {"serve", "--checks", "0"}, {"serve", "--max-size", "0"}, {"serve", "--addr", "not an address"}} {
+	for _, args := range [][]string{{"serve", "acme"}, {"serve", "--checks", "0"}, {"serve", "--max-size", "0"}, {"serve", "--addr", "not an address"},
+		{"serve", "--per-visitor", "-1"}, {"serve", "--visitor-header", "CF-Connecting-IP"}, {"serve", "--per-visitor", "5", "--visitor-header", "not a header"}} {
 		if _, stderr := mustRun(t, 2, args...); !strings.Contains(stderr, "mad-act:") {
 			t.Errorf("%v: %s", args, stderr)
 		}
