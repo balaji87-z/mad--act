@@ -163,7 +163,7 @@ The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses
 
 ## Key use
 
-`keyuse/` holds a made-up record for the tests of `internal/keyuse`, the check that tells whether an exposed key was used from an unfamiliar address or account. No command reads it yet. `activity.jsonl` is a record in the form of `activity/expected-activity.jsonl`: a week of what six keys of acme usually do, from its two build machines (`198.51.100.7` and `198.51.100.8`), and then the hours after an incident that began at 09:35 on 12 January 2026. `expected-findings.json` is what the check says about it.
+`keyuse/` holds a made-up record for the tests of `internal/keyuse`, the check that tells whether an exposed key was used from an unfamiliar address or account. No command reads it yet. `activity.jsonl` is a record in the form of `activity/expected-activity.jsonl`: a week of what six keys of acme usually do, from its two build machines (`198.51.100.7` and `198.51.100.8`), and then the hours after an incident that began at 09:35 on 12 January 2026. `expected-findings.json` is what the check says about it when the time to check ends at 18:00 that day and a log of each source covers all of it.
 
 | Key | Answer | What the record holds |
 |---|---|---|
@@ -172,6 +172,8 @@ The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses
 | AZURE_CREDENTIALS | TRIED | two actions from `203.0.113.66`, both refused. The Azure log names no key, so this one is found by its account |
 | DOCS_TOKEN | UNKNOWN | used once after the incident began and never before: nothing to compare with |
 | GCP_DEPLOY_KEY | FAMILIAR | used after the incident began, from the usual build machine only |
-| AWS_BACKUP_KEY | NOT USED | not in the record, and the AWS log covers the time |
+| AWS_BACKUP_KEY | NOT USED | not in the record, and the AWS log covers all of the time to check |
+
+With logs that do not cover all of that time the last two answers change: in one test the AWS log stops at noon and an entry of the Google log was not read, and both keys come out UNKNOWN. The tests of partial logs and of unread entries (a log that ends early or begins late, a gap between two logs, an unread entry with and without a time) are in the same test file, and one of them reads the made-up logs of `activity/` to show what a log proves by itself.
 
 The cases that the story does not hold (an address that was only ever refused before, a use at the very moment the incident began, the team's own addresses, an account that differs only in capitals, and so on) are small records written out in `internal/keyuse/keyuse_test.go`.

@@ -28,7 +28,18 @@ type Unread struct {
 	Entry int
 	// Why never repeats what the entry holds.
 	Why string
+	// At is when the entry says it happened, when it says so in a form
+	// the tool can read: an entry that could not be read and whose time
+	// is known can only hide something that was done at that time.
+	At time.Time
+	// NotAudit is set for an entry that is not part of an audit log at
+	// all, such as a line of a program's own log in the same file. It
+	// was not something done with an account or a key, and hides nothing.
+	NotAudit bool
 }
+
+// notAudit is why an entry of another log gives no event.
+const notAudit = "is not an entry of an audit log"
 
 // From reads an exported log of one of the sources that keep one: GitHub,
 // AWS, GCP or Azure.
@@ -70,7 +81,7 @@ func read(r io.Reader, source string, lists []string, one func(raw json.RawMessa
 			}
 		}
 		if why != "" {
-			batch.Unread = append(batch.Unread, Unread{Entry: batch.Entries, Why: why})
+			batch.Unread = append(batch.Unread, Unread{Entry: batch.Entries, Why: why, At: event.At, NotAudit: why == notAudit})
 			return
 		}
 		batch.Events = append(batch.Events, event)

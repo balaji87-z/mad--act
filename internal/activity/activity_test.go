@@ -246,7 +246,7 @@ func TestEntriesThatGiveNoEventAreCounted(t *testing.T) {
 		t.Errorf("got %+v", github.Unread)
 	}
 	gcp := sample(t, "gcp-audit-log.json", GCP)
-	if len(gcp.Unread) != 1 || gcp.Unread[0] != (Unread{Entry: 4, Why: "is not an entry of an audit log"}) {
+	if len(gcp.Unread) != 1 || gcp.Unread[0] != (Unread{Entry: 4, Why: "is not an entry of an audit log", NotAudit: true}) {
 		t.Errorf("got %+v", gcp.Unread)
 	}
 
@@ -254,7 +254,13 @@ func TestEntriesThatGiveNoEventAreCounted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []Unread{{1, "does not say what was done"}, {2, "is not an entry with fields"}, {3, "is not an entry with fields"}, {4, "has no time the tool can read"}}
+	// The first entry says when and not what: its time is kept, since an
+	// entry that was not read can only hide what was done at its time.
+	want := []Unread{
+		{Entry: 1, Why: "does not say what was done", At: time.Date(2026, 1, 12, 10, 0, 0, 0, time.UTC)},
+		{Entry: 2, Why: "is not an entry with fields"}, {Entry: 3, Why: "is not an entry with fields"},
+		{Entry: 4, Why: "has no time the tool can read"},
+	}
 	if batch.Entries != 4 || len(batch.Events) != 0 || fmt.Sprint(batch.Unread) != fmt.Sprint(want) {
 		t.Errorf("got %+v", batch)
 	}

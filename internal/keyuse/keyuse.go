@@ -4,6 +4,13 @@
 // began with what it did before: a use from an address or by an account
 // that the key was never used from before is flagged.
 //
+// Events can show that a key was used. They cannot show that it was not:
+// for that, the logs that were read must cover the whole time from the
+// start of the incident to its end, with no entry left unread that could
+// fall in that time. Check is told which logs were read (Log), and says
+// that a key was not used, or used only as before, when they prove it and
+// not otherwise.
+//
 // It asks no service for anything and knows no key. A key is named the
 // way the logs name it: by its ID, by the SHA-256 of a token, or by the
 // account it signs in as.
@@ -48,14 +55,66 @@ type Options struct {
 	// Since is when the incident began: a use at or after it is judged,
 	// and the uses before it are what the key usually does.
 	Since time.Time
+	// Until is the end of the time that has to be checked: when the keys
+	// were replaced, or when the logs were exported. The logs must cover
+	// the time from Since to Until before a key is said not to have been
+	// used.
+	Until time.Time
+	// Logs are the logs that the events were read from, with the time
+	// each covers. Without a log of a key's source, nothing shows that
+	// the key was not used.
+	Logs []Log
 	// Own are addresses the team says are its own, such as its office
 	// and the machines that run its builds. A use from one of them is as
 	// usual, also when the logs show none before the incident.
 	Own []netip.Prefix
-	// Unread says, for a source, how many entries of its log gave no
-	// event (activity.Batch.Unread). It is passed on to the findings: an
-	// entry that was not read may be the one that mattered.
-	Unread map[string]int
+}
+
+// Log is one log that was read, and what it can prove.
+type Log struct {
+	// Source is the log's source: one of activity.Sources, other than
+	// the trap-key listener.
+	Source string `json:"source"`
+	// From and To are the time the log covers: every action of that
+	// time is in it. For an export that was asked for by time, they are
+	// the times asked for. A log without them covers no time.
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
+	// Unread holds one time for each entry of the log that gave no event
+	// and may have been something done with an account or a key: the
+	// time the entry gives, or the zero time when it gives none that
+	// could be read. Such an entry may be a use of any key.
+	Unread []time.Time `json:"-"`
+}
+
+// LogOf says what a log that was read proves by itself: that it covers
+// the time from its first event to its last. An export covers more than
+// that when it was asked for by time and the last hours were quiet; From
+// and To can then be set to the times asked for. Several files of one
+// export should be read as one log, or their times set: read apart, each
+// proves only its own stretch, and the time between two files is a gap.
+func LogOf(source string, batch activity.Batch) Log {
+	log := Log{Source: source}
+	for i, e := range batch.Events {
+		if i == 0 || e.At.Before(log.From) {
+			log.From = e.At
+		}
+		if i == 0 || e.At.After(log.To) {
+			log.To = e.At
+		}
+	}
+	for _, entry := range batch.Unread {
+		if !entry.NotAudit {
+			log.Unread = append(log.Unread, entry.At)
+		}
+	}
+	return log
+}
+
+// Period is a stretch of time.
+type Period struct {
+	From time.Time `json:"from"`
+	To   time.Time `json:"to"`
 }
 
 // State is what the record says about one exposed key. Lower needs
@@ -71,13 +130,16 @@ const (
 	// holds the key; what it opens kept them out, or they asked for
 	// more than the key may do.
 	Tried
-	// Unknown: the record cannot say. No log of the key's source covers
-	// the time after the incident began; or the key was used and there
-	// is nothing earlier to compare with; or the log gives no address.
+	// Unknown: the record cannot say. The logs of the key's source do
+	// not cover the whole time from the start of the incident to its
+	// end, or hold an entry that was not read and may be a use of the
+	// key; or the key was used and there is nothing earlier to compare
+	// with; or the log gives no address.
 	Unknown
-	// Familiar: the key was used, and only as before.
+	// Familiar: the key was used, and only as before, and the logs
+	// cover the whole time, so nothing else was done with it.
 	Familiar
-	// NotUsed: the logs cover the time and show no use of the key.
+	// NotUsed: the logs cover the whole time and show no use of the key.
 	NotUsed
 )
 
@@ -165,14 +227,24 @@ type Finding struct {
 	// account the key was used from before, or from the team's own
 	// addresses.
 	AsBefore int `json:"as_before"`
-	// Unread is how many entries of the log of the key's source gave no
-	// event.
+	// Missing are the parts of the time from the start of the incident
+	// to its end that no log of the key's source covers. A use of the
+	// key in one of them would not show.
+	Missing []Period `json:"not_covered,omitempty"`
+	// Unread is how many entries of the logs of the key's source gave
+	// no event and may be a use of the key in that time: their time is
+	// in it, or not known.
 	Unread int `json:"log_entries_not_read,omitempty"`
 }
+
+// Complete reports whether the logs prove that the findings hold every
+// use of the key from the start of the incident to its end.
+func (f Finding) Complete() bool { return len(f.Missing) == 0 && f.Unread == 0 }
 
 // Report is what a record says about the exposed keys.
 type Report struct {
 	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
 	// Findings are in the order of their states, the one that needs
 	// attention soonest first, and by name within a state.
 	Findings []Finding `json:"keys"`
@@ -195,9 +267,11 @@ func (r Report) Worst() State {
 
 // Why a state is Unknown.
 const (
-	NoLog       = "the record holds nothing from this source at or after the time the incident began: a log that covers that time was not read"
-	NoBefore    = "the record shows no use of this key before the incident began, so there is nothing to compare its later uses with: read logs that start earlier"
-	NoAddresses = "the log gives no address for some uses of this key, and the account is one it was used by before: they cannot be told from its usual use"
+	NoLog         = "no log of this source that covers any of the time from the start of the incident to its end was read"
+	PartLog       = "the logs of this source that were read do not cover the whole time from the start of the incident to its end: a use of this key in the rest would not show"
+	UnreadEntries = "some entries of the log of this source could not be read, and one of them may be a use of this key"
+	NoBefore      = "the record shows no use of this key before the incident began, so there is nothing to compare its later uses with: read logs that start earlier"
+	NoAddresses   = "the log gives no address for some uses of this key, and the account is one it was used by before: they cannot be told from its usual use"
 )
 
 var label = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. /-]{0,99}$`)
@@ -245,8 +319,23 @@ func known(source string) bool {
 // with its uses before. The events are a record of activity, in any order;
 // they are not changed.
 func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
-	if opts.Since.IsZero() {
+	switch {
+	case opts.Since.IsZero():
 		return Report{}, errors.New("no time was given for when the incident began")
+	case opts.Until.IsZero():
+		return Report{}, errors.New("no time was given for the end of the time to check: when the keys were replaced, or when the logs were exported")
+	case !opts.Until.After(opts.Since):
+		return Report{}, errors.New("the end of the time to check is not after the time the incident began")
+	}
+	for i, log := range opts.Logs {
+		switch {
+		case !known(log.Source):
+			return Report{}, fmt.Errorf("log %d: its source is not one of %s", i+1, strings.Join(sources(), ", "))
+		case log.From.IsZero() != log.To.IsZero():
+			return Report{}, fmt.Errorf("log %d: it has only one of the two times it covers", i+1)
+		case log.To.Before(log.From):
+			return Report{}, fmt.Errorf("log %d: the time it covers ends before it begins", i+1)
+		}
 	}
 	for i, key := range keys {
 		if err := key.check(); err != nil {
@@ -256,10 +345,7 @@ func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
 	events = append([]activity.Event(nil), events...)
 	activity.Sort(events)
 
-	report := Report{Since: opts.Since.UTC(), Read: map[string]Span{}}
-	// covered are the sources with an event at or after the incident
-	// began: only for those can the record say that a key was not used.
-	covered := map[string]bool{}
+	report := Report{Since: opts.Since.UTC(), Until: opts.Until.UTC(), Read: map[string]Span{}}
 	// trapped are the addresses that used a trap key, with the first
 	// time each did.
 	trapped := map[string]time.Time{}
@@ -267,21 +353,27 @@ func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
 		span := report.Read[e.Source]
 		span.add(e.At)
 		report.Read[e.Source] = span
-		switch {
-		case e.Source == activity.Trap:
-			if _, already := trapped[e.IP]; e.Action == activity.TrapKeyUsed && e.IP != "" && !already {
-				trapped[e.IP] = e.At
-			}
-		case !e.At.Before(opts.Since):
-			covered[e.Source] = true
+		if _, already := trapped[e.IP]; e.Source == activity.Trap && e.Action == activity.TrapKeyUsed && e.IP != "" && !already {
+			trapped[e.IP] = e.At
 		}
 	}
 
 	for _, key := range keys {
 		finding := judge(key, events, opts, trapped)
-		finding.Unread = opts.Unread[key.Source]
-		if finding.Uses == 0 && !covered[key.Source] {
-			finding.State, finding.Why = Unknown, NoLog
+		finding.Missing, finding.Unread = unproven(key.Source, opts)
+		// That a key was not used, or used only as before, is said of
+		// the whole time, so the logs must prove the whole time. What
+		// was found stands whatever the logs lack.
+		if (finding.State == NotUsed || finding.State == Familiar) && !finding.Complete() {
+			finding.State = Unknown
+			switch {
+			case len(finding.Missing) == 1 && finding.Missing[0].From.Equal(report.Since) && finding.Missing[0].To.Equal(report.Until):
+				finding.Why = NoLog
+			case len(finding.Missing) > 0:
+				finding.Why = PartLog
+			default:
+				finding.Why = UnreadEntries
+			}
 		}
 		report.Findings = append(report.Findings, finding)
 	}
@@ -293,6 +385,43 @@ func Check(events []activity.Event, keys []Key, opts Options) (Report, error) {
 		return a.Key.Name < b.Key.Name
 	})
 	return report, nil
+}
+
+// unproven says what the logs of a source leave open: the parts of the
+// time from the start of the incident to its end that none of them
+// covers, and how many of their entries were not read and may fall in
+// that time.
+func unproven(source string, opts Options) (missing []Period, unread int) {
+	since, until := opts.Since.UTC(), opts.Until.UTC()
+	var covered []Period
+	for _, log := range opts.Logs {
+		if log.Source != source {
+			continue
+		}
+		for _, at := range log.Unread {
+			if at.IsZero() || (!at.Before(since) && !at.After(until)) {
+				unread++
+			}
+		}
+		if !log.From.IsZero() && !log.From.After(until) && !log.To.Before(since) {
+			covered = append(covered, Period{log.From.UTC(), log.To.UTC()})
+		}
+	}
+	sort.Slice(covered, func(i, j int) bool { return covered[i].From.Before(covered[j].From) })
+	// reached is how far the logs cover the time without a gap.
+	reached := since
+	for _, period := range covered {
+		if period.From.After(reached) {
+			missing = append(missing, Period{reached, period.From})
+		}
+		if period.To.After(reached) {
+			reached = period.To
+		}
+	}
+	if reached.Before(until) {
+		missing = append(missing, Period{reached, until})
+	}
+	return missing, unread
 }
 
 // judge compares the uses of one key. The events are in the order they

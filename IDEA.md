@@ -709,7 +709,7 @@ Choices made:
 - **What is taken is cleaned all the same.** A field for names can still hold a secret: a web address with a password or a signature in it, a token in a user agent. Each text is passed through a second guard that removes the user name, password and everything after the path of a web address; chat webhooks; `Authorization` headers; `name=value` where the name says the value is a secret; private keys; tokens that say what they are by how they begin (GitHub, npm, PyPI, GitLab, Docker Hub, Slack, Google, Stripe, signed tokens); and any run of 40 or more letters and digits that changes between capitals, small letters and digits as often as a random key does. `[removed]` is left where something was taken out.
 - **A key is named, never kept.** `key_id` takes three forms and no other: the ID of an AWS access key (`AKIA...`), which AWS prints in its logs and console and which opens nothing without the secret half; the name Google gives a service account key; and `sha256:` with the SHA-256 of a token, which is how GitHub's log names a token and how the trap-key listener names a trap key. Anything else in that place is dropped, because it may be the key itself.
 - **Writing and reading are strict.** The code that writes a record checks every event again and writes nothing when one holds something shaped like a secret, so a mistake in a later reader cannot put one on disk. The code that reads a record refuses a line with a field an event does not have, such as the whole entry of a log pasted in. Neither repeats the text it refuses in its message.
-- **An entry that gave no event is counted.** A reader returns how many entries a log held and, for each that gave no event, its place and why (no time, no action, not an audit entry). A check built on the record must say so, as `trap check` does for a record it could not read: an entry that was not read may be the one that mattered.
+- **An entry that gave no event is counted.** A reader returns how many entries a log held and, for each that gave no event, its place and why (no time, no action, not an audit entry), with its time when it gives one and whether it is an audit entry at all. A check built on the record must say so, as `trap check` does for a record it could not read: an entry that was not read may be the one that mattered.
 - **The action stays in the source's words.** `git.push` and `s3:PutObject` are what a person types into the search of GitHub or AWS to see the whole entry. The record does not sort actions into kinds of its own; which actions are a sign of theft is a question for the checks.
 - **Trap keys are in the same record.** The requests in a listener's record that carried a trap key become events of the source `trap`, so the use of a trap key can stand beside what the real keys of the same build were used for a minute later.
 - **Logs are read loosely, records strictly.** A log is taken as a list, as an object that holds the list (`Records` in CloudTrail), or as one entry a line; a time may be a text or a number; a field of an unexpected kind is left empty. Both forms of the Azure log are read, the one from its command line and the one it writes to storage.
@@ -729,12 +729,13 @@ How the key-use check works (step D2):
 
 After an attack the scan says which secrets were in reach. The next question is whether somebody else used them. Step D2 is the code that answers it from a record of activity (step D1). It is in `internal/keyuse`, with a made-up record in `testdata/keyuse` and tests. No command runs it yet and it asks no service for anything.
 
-It is given three things: the record; when the incident began; and the exposed keys, each as the logs name it. A key is named by its ID (the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token), by the account it signs in as, or by both. For each key it then:
+It is given four things: the record; when the incident began and when the time to check ends (when the keys were replaced, or when the logs were exported); the exposed keys, each as the logs name it; and which logs were read, with the time each covers and the entries of each that could not be read. A key is named by its ID (the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token), by the account it signs in as, or by both. For each key it then:
 
 1. Finds the key's events: those of its source that carry its ID, and, when an account was given, those of that account that name no key.
 2. Splits them at the time the incident began. What the key did before is what it usually does: the addresses it was used from and the accounts it was used by.
 3. Judges each use at or after that time. A use from an address that is not among the earlier ones, or by an account that is not, is unfamiliar. A use from an earlier address and account is as before.
 4. Gathers the unfamiliar uses by address and account, and for each such place says when it was first and last used, how many actions there were and how many of them were refused, what was done, and to what.
+5. Checks what the logs of the key's source prove: whether they cover all of the time from the start of the incident to its end, and whether an entry that was not read may fall in that time. A key is said to be FAMILIAR or NOT USED only when they do.
 
 The five answers for a key:
 
@@ -742,9 +743,9 @@ The five answers for a key:
 |---|---|
 | UNFAMILIAR | After the incident began, something the key did went through, from an address or by an account it was never used from before. |
 | TRIED | The same, and every such action was refused. Whoever tried holds the key; what it opens kept them out, or they asked for more than the key may do. |
-| UNKNOWN | The record cannot say. No log of the key's source covers the time after the incident began; or the key was used and the record shows nothing earlier to compare with; or the log gives no address. |
-| FAMILIAR | The key was used, and only as before. |
-| NOT USED | The logs cover the time and show no use of the key. |
+| UNKNOWN | The record cannot say. The logs of the key's source do not cover all of the time from the start of the incident to its end, or hold an entry that was not read and may be a use of the key; or the key was used and the record shows nothing earlier to compare with; or the log gives no address. The finding names the parts of the time that are not covered and counts the entries. |
+| FAMILIAR | The key was used, and only as before, and the logs cover all of the time. |
+| NOT USED | The logs cover all of the time and show no use of the key. |
 
 A made-up example, as the code returns it for the key of a cloud account (shortened):
 
@@ -767,14 +768,16 @@ Choices made:
 - **A refused request counts, and is counted apart.** A refused request from an unfamiliar address shows that someone there holds the key, so it flags the key. Each place says how many of its actions were refused, and a key whose unfamiliar actions were all refused is TRIED, not UNFAMILIAR: the person who has to act first wants to know which keys opened something.
 - **A refused request makes nothing familiar.** Only what went through before the incident is what the key usually does. An address that was only ever turned away before the incident is still new when it gets through after it.
 - **Nothing to compare with is UNKNOWN, not an alarm and not all-clear.** When the record shows no earlier use of a key, every later use would be "new". That is what happens when someone exports only the last day of a log, so the answer is UNKNOWN with the advice to read logs that start earlier, and the uses are listed.
-- **"Not used" needs a log that covers the time.** NOT USED is said only when the record holds events of the key's source at or after the time the incident began. Without any, the answer is UNKNOWN: the log was not read, or stops too early.
+- **Events can show that a key was used; only the logs can show that it was not.** NOT USED and FAMILIAR are said of the whole time from the start of the incident to its end, so the logs of the key's source must cover the whole of it, without a gap: a log that stops at noon says nothing about the afternoon. Where they do not, the answer is UNKNOWN, and the finding names each part of the time that no log covers. The first version said NOT USED as soon as the record held any later event of the source, which a log of the first ten minutes would satisfy.
+- **What a log covers has to be said.** A log file does not say what time it was exported for. By itself it proves that it reaches from its first event to its last, and that is what the code takes when nothing else is said; a quiet afternoon after the last event is then not covered. Whoever exported the log by time can say the times asked for. Two files read apart each prove their own stretch, and the time between them is a gap.
+- **An entry that was not read may be the use.** An entry of a log of the key's source that gave no event makes the answer UNKNOWN where it could hide a use: when it gives no time that could be read, or a time from the start of the incident to its end. An entry whose time is before the incident or after the end hides nothing of that time, and neither does a line that is no audit entry at all, such as a line of another log in the same file.
+- **What was found stands.** A key that is UNFAMILIAR or TRIED stays so whatever the logs lack: the use is in the record. Its finding still names what is not covered, because more may be hidden there, and a key that is TRIED on partial logs may have got through where nobody looked.
 - **A use without an address is not counted as usual.** GitHub gives the address of an action only where the organisation has switched that on. A use by the usual account with no address cannot be told from the key's usual use, and the key is UNKNOWN unless something else flags it.
 - **A trap key decides what an address is.** An address that used a trap key is a thief's: nobody else has a reason to use one. From then on nothing from that address is familiar, also when the real key was used from it for weeks, as happens when malware runs on the build machine itself. A use of a real key from that address after it used the trap key is flagged even when it came before the time given for the incident, and marked as early: the theft began before that time.
 - **The team's own addresses can be given.** Addresses the team names as its own are as before, also when the logs show none before the incident. They are for the office and for build machines whose addresses change.
 - **An event that names a key belongs to that key only.** Two keys of one account are told apart by their IDs. The account alone finds a key only in the events that name no key, which is how the Azure log works, and GitHub's for what was done in the browser.
 - **The SHA-256 of a token is one name in two spellings.** GitHub writes it in base64 and the trap-key listener in hexadecimal; they are compared as the same.
 - **A key is looked for by its name, and a key given in place of its name is refused.** The ID, the account and the name the team gives a key are checked the way the record checks its texts, and the message does not repeat what was refused.
-- **The entries of a log that were not read are passed on.** The count for each source comes with every finding, for whatever prints it to say so.
 
 What it cannot tell, by how it works:
 
@@ -783,7 +786,8 @@ What it cannot tell, by how it works:
 - **Build machines whose addresses change.** Builds on machines that GitHub hosts come from many addresses. Without the team's own addresses given, their honest uses after the incident read as unfamiliar. GitHub publishes the ranges of its machines, and every other user's builds come from the same ranges, a thief's among them.
 - **Keys made with a stolen key.** A thief who makes a new access key, takes a role or makes a new token then works with a key of another name. The check sees the making, as an action of the exposed key, and does not follow the new key.
 - **Keys that live for one build.** A build that gets its cloud keys for one run (OIDC) uses a different key every time; there is no earlier use to compare with.
-- **A wrong name.** A key whose ID is not in the record at all comes out NOT USED when the log covers the time. Its finding shows that it was not used before either, which is the sign to check the ID.
+- **A wrong name.** A key whose ID is not in the record at all comes out NOT USED when the logs cover the time. Its finding shows that it was not used before either, which is the sign to check the ID.
+- **A hole inside a log.** The check takes the word of whoever says what time a log covers. An export that silently lacks an hour, or a kind of event that the service was not set to record (AWS records reads of files only where that was switched on), cannot be seen from the file.
 
 Tried on the made-up record only: 32 events, six exposed keys, one of each answer and UNFAMILIAR twice, in `testdata/keyuse/expected-findings.json`. No real log has been judged with it.
 

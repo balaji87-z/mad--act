@@ -31,8 +31,22 @@ const (
 	thief  = "203.0.113.66"
 )
 
-// since is when the made-up incident began.
-var since = time.Date(2026, 1, 12, 9, 35, 0, 0, time.UTC)
+// since is when the made-up incident began, and until is when its keys
+// were replaced: the end of the time that has to be checked.
+var (
+	since = time.Date(2026, 1, 12, 9, 35, 0, 0, time.UTC)
+	until = time.Date(2026, 1, 12, 18, 0, 0, 0, time.UTC)
+)
+
+// whole are logs of every source that cover the two weeks up to the end,
+// as exports that were asked for by time do.
+func whole() []Log {
+	var logs []Log
+	for _, source := range sources() {
+		logs = append(logs, Log{Source: source, From: until.AddDate(0, 0, -14), To: until})
+	}
+	return logs
+}
 
 // The six exposed keys of the made-up record, with the state each one
 // must come out in.
@@ -70,7 +84,7 @@ func sampleReport(t *testing.T) Report {
 	for _, e := range exposed {
 		keys = append(keys, e.key)
 	}
-	report, err := Check(sampleRecord(t), keys, Options{Since: since})
+	report, err := Check(sampleRecord(t), keys, Options{Since: since, Until: until, Logs: whole()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,11 +306,11 @@ func TestCases(t *testing.T) {
 		{name: "not used after the incident began, with a log that covers the time",
 			events: []made{before, {at: "10", ip: thief, key: "AKIAI44QH8DHBEXAMPLE", account: user}},
 			want:   NotUsed},
-		{name: "no log of the source after the incident began",
-			events: []made{before, {at: "10", source: activity.GitHub, account: "dana-dev", ip: thief, action: "git.push"}},
-			want:   Unknown, why: NoLog},
-		{name: "an empty record",
-			want: Unknown, why: NoLog},
+		{name: "no use in the record, and a log that covers the time: the last hours were quiet",
+			events: []made{before},
+			want:   NotUsed},
+		{name: "an empty record, and logs that cover the time",
+			want: NotUsed},
 		{name: "used after the incident began and never before",
 			events: []made{{at: "10", ip: thief}, {at: "11", ip: thief, refused: true}},
 			want:   Unknown, why: NoBefore, uncompared: 2},
@@ -383,7 +397,7 @@ func TestCases(t *testing.T) {
 				key = theKey
 			}
 			opts := c.opts
-			opts.Since = since
+			opts.Since, opts.Until, opts.Logs = since, until, whole()
 			report, err := Check(events, []Key{key}, opts)
 			if err != nil {
 				t.Fatal(err)
@@ -417,7 +431,7 @@ func TestAnEarlyUseFromATrapAddressIsMarked(t *testing.T) {
 		made{at: "-120", ip: thief}.event(t, 2),
 		made{at: "30", ip: thief, refused: true}.event(t, 3),
 	}
-	report, err := Check(events, []Key{theKey}, Options{Since: since})
+	report, err := Check(events, []Key{theKey}, Options{Since: since, Until: until, Logs: whole()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -438,7 +452,8 @@ func TestTheReportSaysWhatWasRead(t *testing.T) {
 	}
 	was := append([]activity.Event(nil), backwards...)
 	keys := []Key{exposed[5].key, exposed[0].key}
-	report, err := Check(backwards, keys, Options{Since: since.In(time.FixedZone("", 19800)), Unread: map[string]int{activity.AWS: 3}})
+	zone := time.FixedZone("", 19800)
+	report, err := Check(backwards, keys, Options{Since: since.In(zone), Until: until.In(zone), Logs: whole()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,14 +462,14 @@ func TestTheReportSaysWhatWasRead(t *testing.T) {
 	if !reflect.DeepEqual(backwards, was) {
 		t.Error("Check changed the events it was given")
 	}
-	if f := find(t, report, "AWS_DEPLOY_KEY"); !reflect.DeepEqual(f.Unfamiliar, find(t, sampleReport(t), "AWS_DEPLOY_KEY").Unfamiliar) || f.Unread != 3 {
+	if f := find(t, report, "AWS_DEPLOY_KEY"); !reflect.DeepEqual(f.Unfamiliar, find(t, sampleReport(t), "AWS_DEPLOY_KEY").Unfamiliar) {
 		t.Errorf("got %+v", f)
 	}
-	if report.Findings[0].Key.Name != "AWS_DEPLOY_KEY" || report.Findings[1].Unread != 3 {
+	if report.Findings[0].Key.Name != "AWS_DEPLOY_KEY" || report.Findings[1].State != NotUsed {
 		t.Errorf("got %+v", report.Findings)
 	}
-	if !report.Since.Equal(since) || report.Since.Location() != time.UTC {
-		t.Errorf("since is %v", report.Since)
+	if !report.Since.Equal(since) || report.Since.Location() != time.UTC || !report.Until.Equal(until) || report.Until.Location() != time.UTC {
+		t.Errorf("from %v to %v", report.Since, report.Until)
 	}
 	aws := report.Read[activity.AWS]
 	if aws.Events != 15 || !aws.First.Equal(time.Date(2026, 1, 5, 9, 10, 10, 0, time.UTC)) || !aws.Last.Equal(time.Date(2026, 1, 12, 12, 20, 0, 0, time.UTC)) {
@@ -464,7 +479,7 @@ func TestTheReportSaysWhatWasRead(t *testing.T) {
 		t.Errorf("read: %+v", report.Read)
 	}
 
-	if empty, err := Check(nil, nil, Options{Since: since}); err != nil || len(empty.Findings) != 0 || empty.Worst() != NotUsed {
+	if empty, err := Check(nil, nil, Options{Since: since, Until: until}); err != nil || len(empty.Findings) != 0 || empty.Worst() != NotUsed {
 		t.Errorf("got %+v, %v", empty, err)
 	}
 }
@@ -484,7 +499,7 @@ func TestWhatCannotBeLookedForIsRefused(t *testing.T) {
 		"a trap key":                        {Name: "DEPLOY_WEBHOOK_URL", Source: activity.Trap, KeyID: "sha256:" + strings.Repeat("ab", 32)},
 		"an account that is not plain text": {Name: "AZURE_CREDENTIALS", Source: activity.Azure, Account: "app\x1b[2J"},
 	} {
-		report, err := Check(nil, []Key{theKey, key}, Options{Since: since})
+		report, err := Check(nil, []Key{theKey, key}, Options{Since: since, Until: until, Logs: whole()})
 		switch {
 		case err == nil:
 			t.Errorf("%s was looked for: %+v", why, report)
@@ -494,8 +509,19 @@ func TestWhatCannotBeLookedForIsRefused(t *testing.T) {
 			t.Errorf("%s: findings came with the mistake", why)
 		}
 	}
-	if _, err := Check(nil, []Key{theKey}, Options{}); err == nil {
-		t.Error("a check without the time the incident began was run")
+	for why, opts := range map[string]Options{
+		"no time the incident began":       {Until: until},
+		"no end of the time to check":      {Since: since},
+		"an end before the beginning":      {Since: since, Until: since.Add(-time.Hour)},
+		"an end at the beginning":          {Since: since, Until: since},
+		"a log of a source without a log":  {Since: since, Until: until, Logs: []Log{{Source: "npm", From: since, To: until}}},
+		"a log of the trap-key listener":   {Since: since, Until: until, Logs: []Log{{Source: activity.Trap, From: since, To: until}}},
+		"a log that ends before it begins": {Since: since, Until: until, Logs: []Log{{Source: activity.AWS, From: until, To: since}}},
+		"a log with one of its two times":  {Since: since, Until: until, Logs: []Log{{Source: activity.AWS, To: until}}},
+	} {
+		if report, err := Check(nil, []Key{theKey}, opts); err == nil {
+			t.Errorf("a check with %s was run: %+v", why, report)
+		}
 	}
 }
 
@@ -528,4 +554,303 @@ func TestTheFindingsHoldNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	walk(all)
+}
+
+// after is a time so many minutes after the made-up incident began.
+func after(minutes int) time.Time { return since.Add(time.Duration(minutes) * time.Minute) }
+
+func awsLog(from, to int, unread ...time.Time) Log {
+	return Log{Source: activity.AWS, From: after(from), To: after(to), Unread: unread}
+}
+
+// The end of the time to check is 505 minutes after the incident began.
+// A key is said not to have been used, or used only as before, only when
+// the logs of its source cover all of that time and hold no entry that
+// was not read and may fall in it. Times are minutes from the start of
+// the incident.
+func TestOnlyLogsThatCoverTheWholeTimeProveAKeyWasNotUsed(t *testing.T) {
+	const end = 505
+	if !after(end).Equal(until) {
+		t.Fatalf("the end is %v", until)
+	}
+	unknownTime := time.Time{}
+	type gap [2]int
+	for _, c := range []struct {
+		name string
+		// use is what the key did after the incident began: nothing, a
+		// use from its usual address, one from a new address that went
+		// through, or one that was refused.
+		use     string
+		logs    []Log
+		want    State
+		why     string
+		missing []gap
+		unread  int
+	}{
+		// Partial logs.
+		{name: "one log that covers all of the time", logs: []Log{awsLog(-20000, end)}, want: NotUsed},
+		{name: "a log that covers exactly the time", logs: []Log{awsLog(0, end)}, want: NotUsed},
+		{name: "a log that covers more than the time", logs: []Log{awsLog(-5, end+5)}, want: NotUsed},
+		{name: "no log at all", want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+		{name: "only a log of another source",
+			logs: []Log{{Source: activity.GitHub, From: after(-20000), To: after(end)}},
+			want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+		{name: "a log that ends before the end",
+			logs: []Log{awsLog(-20000, 120)},
+			want: Unknown, why: PartLog, missing: []gap{{120, end}}},
+		{name: "a log that ends a minute before the end",
+			logs: []Log{awsLog(-20000, end-1)},
+			want: Unknown, why: PartLog, missing: []gap{{end - 1, end}}},
+		{name: "a log that begins after the incident began",
+			logs: []Log{awsLog(30, end)},
+			want: Unknown, why: PartLog, missing: []gap{{0, 30}}},
+		{name: "a log of the middle",
+			logs: []Log{awsLog(30, 120)},
+			want: Unknown, why: PartLog, missing: []gap{{0, 30}, {120, end}}},
+		{name: "two logs with a gap between them",
+			logs: []Log{awsLog(-20000, 100), awsLog(160, end)},
+			want: Unknown, why: PartLog, missing: []gap{{100, 160}}},
+		{name: "three logs, out of order, with two gaps",
+			logs: []Log{awsLog(400, end), awsLog(-10, 50), awsLog(200, 300)},
+			want: Unknown, why: PartLog, missing: []gap{{50, 200}, {300, 400}}},
+		{name: "two logs, the second beginning where the first ends",
+			logs: []Log{awsLog(-20000, 100), awsLog(100, end)}, want: NotUsed},
+		{name: "two logs that overlap, the later one first",
+			logs: []Log{awsLog(90, end), awsLog(-20000, 100)}, want: NotUsed},
+		{name: "a short log inside a long one",
+			logs: []Log{awsLog(-20000, end), awsLog(50, 60)}, want: NotUsed},
+		{name: "a log of the time before the incident only",
+			logs: []Log{awsLog(-20000, -1)},
+			want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+		{name: "a log of the time after the end only",
+			logs: []Log{awsLog(end+1, end+600)},
+			want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+		{name: "a log that does not say what time it covers",
+			logs: []Log{{Source: activity.AWS}},
+			want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+
+		// Entries that were not read.
+		{name: "an unread entry without a time",
+			logs: []Log{awsLog(-20000, end, unknownTime)},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "an unread entry of the time to check",
+			logs: []Log{awsLog(-20000, end, after(77))},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "unread entries of the first and the last moment",
+			logs: []Log{awsLog(-20000, end, after(0), after(end))},
+			want: Unknown, why: UnreadEntries, unread: 2},
+		{name: "an unread entry of before the incident hides no later use",
+			logs: []Log{awsLog(-20000, end, after(-1), after(-9000))}, want: NotUsed},
+		{name: "an unread entry of after the end hides no use of the time",
+			logs: []Log{awsLog(-20000, end+600, after(end+1))}, want: NotUsed},
+		{name: "an unread entry in the log of another source",
+			logs: []Log{awsLog(-20000, end), {Source: activity.GitHub, From: after(-20000), To: after(end), Unread: []time.Time{unknownTime}}},
+			want: NotUsed},
+		{name: "an unread entry in a log that covers no time",
+			logs: []Log{awsLog(-20000, end), {Source: activity.AWS, Unread: []time.Time{unknownTime}}},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "a partial log with unread entries",
+			logs: []Log{awsLog(-20000, 120, unknownTime, after(10), after(-10))},
+			want: Unknown, why: PartLog, missing: []gap{{120, end}}, unread: 2},
+
+		// A key that was used only as before: the same proof is needed.
+		{name: "used as before, and the logs cover the time", use: "usual",
+			logs: []Log{awsLog(-20000, end)}, want: Familiar},
+		{name: "used as before, and the log ends early", use: "usual",
+			logs: []Log{awsLog(-20000, 120)},
+			want: Unknown, why: PartLog, missing: []gap{{120, end}}},
+		{name: "used as before, and an entry was not read", use: "usual",
+			logs: []Log{awsLog(-20000, end, unknownTime)},
+			want: Unknown, why: UnreadEntries, unread: 1},
+		{name: "used as before, and no log was named", use: "usual",
+			want: Unknown, why: NoLog, missing: []gap{{0, end}}},
+
+		// What was found stands, and says what the logs lack.
+		{name: "used from a new address, and the log ends early", use: "new",
+			logs: []Log{awsLog(-20000, 120)},
+			want: Unfamiliar, missing: []gap{{120, end}}},
+		{name: "refused from a new address, and no log was named", use: "refused",
+			want: Tried, missing: []gap{{0, end}}},
+		{name: "refused from a new address, and an entry was not read", use: "refused",
+			logs: []Log{awsLog(-20000, end, unknownTime)},
+			want: Tried, unread: 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			events := []activity.Event{made{at: "-600", ip: runner}.event(t, 1)}
+			switch c.use {
+			case "usual":
+				events = append(events, made{at: "10", ip: runner}.event(t, 2))
+			case "new":
+				events = append(events, made{at: "10", ip: thief}.event(t, 2))
+			case "refused":
+				events = append(events, made{at: "10", ip: thief, refused: true}.event(t, 2))
+			}
+			report, err := Check(events, []Key{theKey}, Options{Since: since, Until: until, Logs: c.logs})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := report.Findings[0]
+			var missing []gap
+			for _, period := range f.Missing {
+				missing = append(missing, gap{int(period.From.Sub(since).Minutes()), int(period.To.Sub(since).Minutes())})
+			}
+			if f.State != c.want || f.Why != c.why || !reflect.DeepEqual(missing, c.missing) || f.Unread != c.unread {
+				t.Errorf("got %s (%q), not covered %v, %d unread\nwant %s (%q), not covered %v, %d unread", f.State, f.Why, missing, f.Unread, c.want, c.why, c.missing, c.unread)
+			}
+			if complete := len(c.missing) == 0 && c.unread == 0; f.Complete() != complete {
+				t.Errorf("complete: %v", f.Complete())
+			}
+			if (f.State == NotUsed || f.State == Familiar) && !f.Complete() {
+				t.Errorf("%s is said of logs that do not prove it", f.State)
+			}
+		})
+	}
+}
+
+// Nothing to compare with stays the reason when the logs are partial too,
+// and the finding says both.
+func TestAnUnknownKeySaysWhatTheLogsLack(t *testing.T) {
+	events := []activity.Event{made{at: "10", ip: thief}.event(t, 1)}
+	report, err := Check(events, []Key{theKey}, Options{Since: since, Until: until, Logs: []Log{awsLog(0, 120, time.Time{})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := report.Findings[0]; f.State != Unknown || f.Why != NoBefore || len(f.Missing) != 1 || f.Unread != 1 || len(f.Uncompared) != 1 {
+		t.Errorf("got %+v", f)
+	}
+}
+
+// Each key is held to the logs of its own source.
+func TestEachSourceNeedsItsOwnLogs(t *testing.T) {
+	var keys []Key
+	for _, e := range exposed {
+		keys = append(keys, e.key)
+	}
+	// The AWS export stops at noon, and one entry of the Google log was
+	// not read. GitHub and Azure are whole.
+	logs := whole()
+	for i := range logs {
+		switch logs[i].Source {
+		case activity.AWS:
+			logs[i].To = time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC)
+		case activity.GCP:
+			logs[i].Unread = []time.Time{{}}
+		}
+	}
+	report, err := Check(sampleRecord(t), keys, Options{Since: since, Until: until, Logs: logs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]struct {
+		state State
+		why   string
+	}{
+		"AWS_DEPLOY_KEY":    {Unfamiliar, ""},
+		"RELEASE_BOT_TOKEN": {Unfamiliar, ""},
+		"AZURE_CREDENTIALS": {Tried, ""},
+		"DOCS_TOKEN":        {Unknown, NoBefore},
+		// These two were FAMILIAR and NOT USED with whole logs.
+		"GCP_DEPLOY_KEY": {Unknown, UnreadEntries},
+		"AWS_BACKUP_KEY": {Unknown, PartLog},
+	} {
+		if f := find(t, report, name); f.State != want.state || f.Why != want.why {
+			t.Errorf("%s is %s (%q), expected %s (%q)", name, f.State, f.Why, want.state, want.why)
+		}
+	}
+	backup := find(t, report, "AWS_BACKUP_KEY")
+	if len(backup.Missing) != 1 || !backup.Missing[0].From.Equal(time.Date(2026, 1, 12, 12, 0, 0, 0, time.UTC)) || !backup.Missing[0].To.Equal(until) {
+		t.Errorf("not covered: %+v", backup.Missing)
+	}
+	if order := report.Findings; order[3].State != Unknown || order[4].State != Unknown || order[5].State != Unknown || order[3].Key.Name != "AWS_BACKUP_KEY" {
+		t.Errorf("the unknown keys are not together, by name: %+v", order)
+	}
+}
+
+// LogOf says what a log proves by itself. The logs here are the made-up
+// ones of testdata/activity, read by the readers of package activity.
+func TestWhatALogProvesByItself(t *testing.T) {
+	read := func(file, source string) activity.Batch {
+		t.Helper()
+		in, err := os.Open("../../testdata/activity/" + file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer in.Close()
+		batch, err := activity.From(source, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return batch
+	}
+	day := func(hour, minute, second int) time.Time {
+		return time.Date(2026, 1, 12, hour, minute, second, 0, time.UTC)
+	}
+
+	// From its first event to its last, and no further.
+	aws := LogOf(activity.AWS, read("aws-cloudtrail.json", activity.AWS))
+	if aws.Source != activity.AWS || !aws.From.Equal(day(9, 53, 10)) || !aws.To.Equal(day(10, 44, 0)) || len(aws.Unread) != 0 {
+		t.Errorf("aws: %+v", aws)
+	}
+	// One entry of the GitHub log has no time: it may be of any time.
+	github := LogOf(activity.GitHub, read("github-audit-log.json", activity.GitHub))
+	if !github.From.Equal(day(9, 50, 11)) || !github.To.Equal(day(10, 40, 0)) || len(github.Unread) != 1 || !github.Unread[0].IsZero() {
+		t.Errorf("github: %+v", github)
+	}
+	// The line of another log in the Google file is not an audit entry,
+	// and hides nothing.
+	gcpBatch := read("gcp-audit-log.json", activity.GCP)
+	gcp := LogOf(activity.GCP, gcpBatch)
+	if len(gcpBatch.Unread) != 1 || len(gcp.Unread) != 0 || gcp.From.IsZero() {
+		t.Errorf("gcp: %+v from %+v", gcp, gcpBatch.Unread)
+	}
+	// An entry that says when and not what is unread at its time.
+	batch, err := activity.FromAWS(strings.NewReader(`[
+		{"eventTime":"2026-01-12T11:00:00Z","eventSource":"sts.amazonaws.com","eventName":"GetCallerIdentity"},
+		{"eventTime":"2026-01-12T09:00:00Z","eventSource":"sts.amazonaws.com","eventName":"GetCallerIdentity"},
+		{"eventTime":"2026-01-12T10:00:00Z"}, 17]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if log := LogOf(activity.AWS, batch); !log.From.Equal(day(9, 0, 0)) || !log.To.Equal(day(11, 0, 0)) || len(log.Unread) != 2 || !log.Unread[0].Equal(day(10, 0, 0)) || !log.Unread[1].IsZero() {
+		t.Errorf("got %+v", log)
+	}
+	if empty := LogOf(activity.AWS, activity.Batch{}); !empty.From.IsZero() || !empty.To.IsZero() || empty.Unread != nil {
+		t.Errorf("an empty log: %+v", empty)
+	}
+
+	// A second key of the cloud account, which the made-up log never
+	// shows. The log proves 09:53 to 10:44, and the time to check is
+	// 09:35 to 18:00: not used as far as was read, and UNKNOWN.
+	spare := Key{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: "AKIAI44QH8DHBEXAMPLE"}
+	events := read("aws-cloudtrail.json", activity.AWS).Events
+	report, err := Check(events, []Key{spare}, Options{Since: since, Until: until, Logs: []Log{aws}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := report.Findings[0]
+	if f.State != Unknown || f.Why != PartLog || f.Uses != 0 || len(f.Missing) != 2 ||
+		!f.Missing[0].From.Equal(since) || !f.Missing[0].To.Equal(day(9, 53, 10)) || !f.Missing[1].From.Equal(day(10, 44, 0)) || !f.Missing[1].To.Equal(until) {
+		t.Errorf("got %+v", f)
+	}
+	// Whoever exported the log knows what time was asked for. With that
+	// said, the same log proves the key was not used.
+	aws.From, aws.To = day(0, 0, 0), until
+	report, err = Check(events, []Key{spare}, Options{Since: since, Until: until, Logs: []Log{aws}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := report.Findings[0]; f.State != NotUsed || !f.Complete() {
+		t.Errorf("got %+v", f)
+	}
+	// The GitHub log has an entry that was not read and gives no time.
+	// Saying what time was asked for does not make up for it.
+	github.From, github.To = day(0, 0, 0), until
+	other := Key{Name: "DOCS_TOKEN", Source: activity.GitHub, KeyID: "sha256:f1fc421f9c24e4c55dd2cbc7abdc0459fde29afdc56a1406886d2c3798291d02"}
+	report, err = Check(read("github-audit-log.json", activity.GitHub).Events, []Key{other}, Options{Since: since, Until: until, Logs: []Log{github}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := report.Findings[0]; f.State != Unknown || f.Why != UnreadEntries || f.Unread != 1 || len(f.Missing) != 0 {
+		t.Errorf("got %+v", f)
+	}
 }

@@ -51,7 +51,7 @@ func FromGCP(r io.Reader) (Batch, error) {
 			return Event{}, "is not an entry with fields"
 		}
 		if in.Payload == nil || !(strings.HasSuffix(first(in.Payload.Type), "AuditLog") || strings.Contains(first(in.LogName), "cloudaudit.googleapis.com")) {
-			return Event{}, "is not an entry of an audit log"
+			return Event{}, notAudit
 		}
 		p := in.Payload
 		event := Event{
