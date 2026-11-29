@@ -84,6 +84,21 @@ func TestParseRejectsBrokenJSON(t *testing.T) {
 	}
 }
 
+// A release channel and a catalog entry are answered by the registry, with
+// a version the rule does not name. A path, an address and a workspace are
+// not answered by it at all.
+func TestOnRegistry(t *testing.T) {
+	for spec, want := range map[string]bool{
+		"^1.2.3": true, "1.2.3": true, "*": true, "latest": true, "next": true, "catalog:": true, "": true,
+		"workspace:*": false, "file:../x": false, "link:../x": false, "github:a/b": false, "a/b": false,
+		"https://example.com/x.tgz": false, "git+ssh://git@github.com/a/b.git": false,
+	} {
+		if got := OnRegistry(spec); got != want {
+			t.Errorf("OnRegistry(%q) = %v, want %v", spec, got, want)
+		}
+	}
+}
+
 func TestFromRegistry(t *testing.T) {
 	for spec, want := range map[string]bool{
 		"^1.2.3": true, "1.2.3": true, ">=1.0.0 <2.0.0": true, "~0.4": true, "*": true, "latest": true, "": true,

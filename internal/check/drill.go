@@ -153,7 +153,14 @@ type Recent struct {
 // run it and what those jobs hold. It reads the project's files as they
 // are now, and nothing of their past. recent may be nil.
 func (o Options) Drill(pretend Pretend, p *project.Project, recent *Recent) Exposure {
-	c := &checker{inc: pretend.incident(), p: p, opts: Options{Now: o.Now}, result: Result{Project: p.Name, Path: p.Root}}
+	return o.drill(pretend, p, recent, nil)
+}
+
+// drill is Drill. kept, when it is not nil, holds what the project's files
+// say whichever package is pretended, for the drills of the same project
+// that follow.
+func (o Options) drill(pretend Pretend, p *project.Project, recent *Recent, kept map[string]outOfStep) Exposure {
+	c := &checker{inc: pretend.incident(), p: p, opts: Options{Now: o.Now}, result: Result{Project: p.Name, Path: p.Root}, outOfSteps: kept}
 	c.files(nil)
 	verdict := c.verdict()
 	if verdict >= Possible {

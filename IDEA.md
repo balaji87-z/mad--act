@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill` (see "Stage 4 in steps"). Stage 5 is not started. There are eleven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Stage 5 is not started. There are eleven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -176,7 +176,7 @@ Not checked: developer laptops, build systems other than GitHub.
 **Make it useful every day, not only on attack days**
 
 1. **Replay past attacks.** On first run, check the organisation's history against every known past incident: which ones hit, and which were narrowly missed because versions were pinned. Recent incidents get the full answer with builds and secrets; incidents older than GitHub keeps builds (90 days by default) are answered from lockfile history alone.
-2. **Fire drill.** Ask "what if package X were poisoned today?" and see which builds and secrets would be exposed. Rank the organisation's most dangerous packages: the ones that run inside builds holding the most powerful keys. The first half was built on 2026-11-29 as `mad-act drill`; the ranking is not built.
+2. **Fire drill.** Ask "what if package X were poisoned today?" and see which builds and secrets would be exposed. Rank the organisation's most dangerous packages: the ones that run inside builds holding the most powerful keys. Both halves were built on 2026-11-29: `mad-act drill` for one package, and `mad-act drill --rank` for the ranking.
 
 **Close the gaps**
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill; the other three are not started. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill and its ranking; the other three are not started. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -554,7 +554,7 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 | Step | What is built | State |
 |---|---|---|
 | A | The fire drill (2), first half: `mad-act drill PACKAGE OWNER` pretends the package is poisoned today and shows which projects, builds and secrets would be exposed. | Built on 2026-11-29 |
-| B | The fire drill, second half: rank the packages of an organisation by how much each would expose. | Not started |
+| B | The fire drill, second half: `mad-act drill --rank OWNER` runs the drill for every package the organisation's projects name and puts the packages in order of what each would expose. | Built on 2026-11-29 |
 | C | Trap keys (5), key-use checks (4), signs it already spread (6). | Not started |
 
 How the drill works:
@@ -590,7 +590,40 @@ Choices made:
 
 Tried on 2026-11-29 on three of the planted projects on GitHub, without a token: 3 projects and 7 builds were read in 13 requests. All three came out EXPOSED, with the jobs and secrets that were planted, and the project without a lockfile was the one that would take a new release at its next build. Reading where secrets are stored needs a token and has only been run against the stand-in in the tests.
 
-Not built in step A: the ranking (step B); working out from the registry what a project without a lockfile would install (the drill says UNKNOWN there, as `check` does without `--rebuild-tree`); drilling a build step instead of a package; several packages in one drill; and reading builds from the tool's own record (`--state`).
+Not built in step A: working out from the registry what a project without a lockfile would install (the drill says UNKNOWN there, as `check` does without `--rebuild-tree`); drilling a build step instead of a package; several packages in one drill; and reading builds from the tool's own record (`--state`).
+
+How the ranking works (step B):
+
+- **It is the drill, run once for each package.** The tool lists every npm package the files of a project name: the ones in a lockfile, the ones a `package.json` asks the registry for, and the ones a build command fetches by name. For each it runs the drill of step A, pretending every version of that one package is poisoned. So the ranking and a drill cannot disagree: a test runs the drill of every package in the ranking of the planted organisation and fails when a place and a drill name different projects, jobs or secrets.
+- **Three things are counted for a package.** The projects with a build job that would install it, those build jobs, and the secrets the jobs hold. A secret is counted by name, as the drill counts it: a name that two projects use is one secret with two holders, because the tool cannot tell whether it is one shared secret or two.
+- **The order is by the secrets first.** More secrets of the most powerful kind (cloud accounts, publishing, code, signing, deployment), then more of each kind below it, down to chat webhooks. Then more projects, then more build jobs, and last the package of which a new release would be installed at the next build. The kinds are the five groups of improvement 8, guessed from each name.
+- **Packages that would expose the same share a place.** The packages one lockfile names are installed by the same jobs, and a drill cannot tell them apart. Without this the first twenty lines of a real ranking would be twenty packages picked by the alphabet out of a thousand that tie. A place names the packages somebody asked for by name first.
+- **It reads less than a drill.** The files of the main branch, and the names of the stored secrets for the projects with a job that installs packages: two or three requests for such a project, whatever the number of its packages. It reads no builds. The place of a package says which jobs would install it, and the drill of that package says how often they do; each place ends with the command for that drill.
+
+A made-up example of what it answers:
+
+```
+  1.  fast-cache
+      7 projects, 8 build jobs, 10 secrets in reach
+      Projects: checkout-api (2 jobs), locked-down, mobile-backend, ...
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images), ...
+      A release that came out today would be installed at the next build of mobile-backend and
+        tools-image, and would wait for a lockfile to be updated in the other 5.
+      In full: mad-act drill fast-cache acme
+```
+
+Choices made in step B:
+
+- **An order anyone can check, and no score.** A number such as "risk 87" would hide how it was reached. The order compares counts that the report prints, one after the other, so a reader can see why one package is above another. Its weak side is known: a package that reaches two powerful secrets in one project comes before one that reaches one powerful secret in thirty.
+- **`drill --rank`, and no twelfth command.** The ranking is the drill, so it is asked for where the drill is. With `--rank` no package is named, and `--days` and `--as-of` are refused, because they are about builds.
+- **Worst case for install scripts, as in step A.** A job that installs with install scripts off counts like any other. pnpm runs the install scripts of some packages and not of others in the same job; two packages that differ only in that share a place.
+- **The project's own packages are left out.** A workspace asks for them by name, and they come from the project's folders, not from the registry. So are names that reach a build command through a variable, which the tool cannot follow.
+- **What the ranking cannot know is printed under it.** The packages that the files name where no build job installs them, and the projects whose files do not name every package (no lockfile, or a build command that fetches outside it), where a package may be counted too low.
+- **Fast enough for a large project.** A project with 3,000 packages and 31 `package.json` files took 16 seconds when each drill worked out afresh where `package.json` and the lockfile disagree. That answer is the same for every package, so it is now worked out once for a project, and the same project takes under a tenth of a second.
+
+Tried on 2026-11-29 on three of the planted projects on GitHub, without a token: 3 requests, 4 packages in 4 places, and the package that all three projects install came first, with the cloud key of the one project that holds one. With a token the ranking also reads where the secrets are stored, which has only been run against the stand-in in the tests.
+
+Not built in step B: counting the built-in token of a job, which in some jobs can change code or ask for cloud keys; how often the jobs of a package really run (the drill of one package reads that); how likely a package is to be poisoned, such as how many people look after it; ranking build steps instead of packages; and packages that are not from npm.
 
 ### The test on a real attack
 

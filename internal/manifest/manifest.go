@@ -43,6 +43,11 @@ func FromRegistry(spec string) bool {
 	return notLocal(spec) && Allows(spec, "0.0.0-0") != Maybe
 }
 
+// OnRegistry reports whether a version rule is answered from the registry
+// at all: a range, an exact version or a release channel, and not a path,
+// an address or a workspace.
+func OnRegistry(spec string) bool { return notLocal(spec) }
+
 // notLocal reports whether a rule names something on the registry.
 func notLocal(spec string) bool {
 	spec = strings.TrimSpace(spec)

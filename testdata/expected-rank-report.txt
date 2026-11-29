@@ -1,0 +1,89 @@
+Fire drill: which packages would expose the most if one were poisoned today?
+  This is an exercise. It is not about a real attack, and nothing below says that a package is
+  poisoned or that a project was hit.
+  Pretended, for one package at a time: every version of it is poisoned, the one a project has
+  now and the next one it takes, and the malware steals the secrets of the machine that installs
+  it.
+
+Read 14 projects of acme on GitHub, each as its main branch is now, in 17 requests to GitHub.
+  Builds were not read.
+  Left out: 1 copy of other people's projects (--forks includes them), 1 project with no
+    commits.
+
+  The files name 5 npm packages. A build job would install 4 of them, each in a job that holds a
+    secret.
+  The order: more secrets of the most powerful kind first, then more of each kind below it, then
+    more projects, then more build jobs. The kind of a secret is a guess from its name.
+
+------------------------------------------------------------------------
+  1.  fast-cache
+      7 projects, 8 build jobs, 10 secrets in reach
+      Projects: checkout-api (2 jobs), locked-down, mobile-backend, tools-image, admin-portal,
+        data-pipeline, near-miss
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images),
+        PUSH_KEY (can change code), REGISTRY_PASSWORD (publishes packages or images),
+        VAULT_TOKEN (secret store), DATABASE_URL (database) and 4 more
+      A release that came out today would be installed at the next build of mobile-backend and
+        tools-image, and would wait for a lockfile to be updated in the other 5.
+      In full: mad-act drill fast-cache acme
+
+  2.  web-kit
+      3 projects, 4 build jobs, 5 secrets in reach
+      Projects: checkout-api (2 jobs), mobile-backend, data-pipeline
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images),
+        PUSH_KEY (can change code), STRIPE_API_KEY (payments), WAREHOUSE_PASSWORD (database)
+      A release that came out today would be installed at the next build of mobile-backend, and
+        would wait for a lockfile to be updated in the other 2.
+      In full: mad-act drill web-kit acme
+
+  3.  tiny-queue
+      2 projects, 3 build jobs, 5 secrets in reach
+      Projects: checkout-api (2 jobs), admin-portal
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images),
+        DATABASE_URL (database), STRIPE_API_KEY (payments), SLACK_WEBHOOK (chat or notification)
+      A release that came out today would wait for a lockfile to be updated in both.
+      In full: mad-act drill tiny-queue acme
+
+  4.  some-linter
+      1 project, 1 build job, 1 secret in reach
+      Projects: tools-image
+      Secrets: REGISTRY_PASSWORD (publishes packages or images)
+      A release that came out today would be installed at the next build of that project.
+      In full: mad-act drill some-linter acme
+
+Not in the ranking: 1 package that the files name where the tool found no build job that
+  installs it: markdown-thing.
+May be counted too low: the files of 4 projects do not name every package a build installs, so a
+  package may be installed there without the ranking knowing.
+  docs-site
+    package.json has no lockfile, so the versions of packages that its packages bring in are not
+      recorded
+  legacy-widget
+    package.json has no lockfile, so the versions of packages that its packages bring in are not
+      recorded
+  mobile-backend
+    package.json has no lockfile, so the versions of packages that its packages bring in are not
+      recorded
+  tools-image
+    2 build commands fetch packages outside the lockfile; the tool did not follow what they
+      bring in: "sudo npm install -g fast-cache", "npx some-linter ."
+
+What this ranking did not cover
+  - Builds. The jobs are read from the workflow files, which say what a build would do and not
+    how often one runs. A drill of one package reads the builds of the last days.
+  - Branches and pull requests. The files are read as the main branch has them now.
+  - How likely a package is to be poisoned. The order is by what would be in reach if it were,
+    and a package that few people look after is not ranked above a well-kept one.
+  - The built-in token of a job, which in some jobs may change code or ask for cloud keys. It is
+    not counted in the order; a drill of one package shows it for every job.
+  - Install scripts. A job that installs with install scripts off counts like any other, because
+    malware can also sit in the package's own code. A drill of one package lists the secrets
+    that only such jobs hold.
+  - Packages that no file names. Where a package.json has no lockfile, only the packages it asks
+    for itself are known, and not the ones those bring in.
+  - Packages that are not from npm, and a project's own packages, which come from its folders
+    and not from the registry.
+  - Workflows and build steps kept in another file or repository (reusable workflows, composite
+    steps), and installs inside a Dockerfile.
+  - Developer laptops, and build systems other than GitHub Actions. A poisoned package runs
+    there too.

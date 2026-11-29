@@ -44,13 +44,34 @@ func Drill(ctx context.Context, targets []string, pretend check.Pretend, days in
 		return nil, err
 	}
 
-	s := &scanner{opts: opts}
-	type done struct {
-		exposure check.Exposure
-		repo     *repoScan
-		err      error
+	all, err := readEach(ctx, repos, owners, opts, func(r *repoScan) (check.Exposure, error) {
+		return r.drill(ctx, pretend, days)
+	})
+	if err != nil {
+		return nil, err
 	}
-	all := make([]done, len(repos))
+	for _, d := range covered(all, &out.Summary) {
+		out.Projects = append(out.Projects, d.found)
+		if d.found.StoredUnread != "" {
+			out.Summary.SecretsUnread = append(out.Summary.SecretsUnread, Failure{d.repo.repo.FullName, d.found.StoredUnread})
+		}
+	}
+	out.Summary.Requests = opts.Client.Requests()
+	return out, nil
+}
+
+// reading is what reading one repository for a drill came to.
+type reading[T any] struct {
+	found T
+	repo  *repoScan
+	err   error
+}
+
+// readEach reads every repository with read, several at a time, and gives
+// the answers in the order of the repositories.
+func readEach[T any](ctx context.Context, repos []github.Repo, owners map[string]bool, opts Options, read func(*repoScan) (T, error)) ([]reading[T], error) {
+	s := &scanner{opts: opts}
+	all := make([]reading[T], len(repos))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
 	for w := 0; w < opts.Workers; w++ {
@@ -64,8 +85,8 @@ func Drill(ctx context.Context, targets []string, pretend check.Pretend, days in
 				}
 				opts.Progress("reading %s (%d of %d)", repos[i].FullName, i+1, len(repos))
 				r := &repoScan{scanner: s, repo: repos[i], name: name}
-				exposure, err := r.drill(ctx, pretend, days)
-				all[i] = done{exposure: exposure, repo: r, err: err}
+				found, err := read(r)
+				all[i] = reading[T]{found: found, repo: r, err: err}
 			}
 		}()
 	}
@@ -77,50 +98,60 @@ func Drill(ctx context.Context, targets []string, pretend check.Pretend, days in
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
-	for i, d := range all {
-		full := repos[i].FullName
+	for _, d := range all {
+		// Nothing after the limit was read either; a drill with most of the
+		// organisation missing would look like a small one.
 		var limited *github.RateLimited
-		switch {
-		case errors.Is(d.err, errEmpty):
-			out.Summary.Empty = append(out.Summary.Empty, full)
-			continue
-		case errors.As(d.err, &limited):
-			// Nothing after this point was read either; a drill with most
-			// of the organisation missing would look like a small one.
+		if errors.As(d.err, &limited) {
 			return nil, d.err
-		case d.err != nil:
-			out.Summary.Failed = append(out.Summary.Failed, Failure{full, d.err.Error()})
-			continue
-		}
-		out.Summary.Projects++
-		out.Projects = append(out.Projects, d.exposure)
-		r := d.repo
-		out.Summary.Builds += len(r.builds)
-		if r.recordsProblem != "" {
-			out.Summary.NoRecords = append(out.Summary.NoRecords, Failure{full, r.recordsProblem})
-		}
-		if d.exposure.StoredUnread != "" {
-			out.Summary.SecretsUnread = append(out.Summary.SecretsUnread, Failure{full, d.exposure.StoredUnread})
 		}
 	}
-	out.Summary.Requests = opts.Client.Requests()
-	return out, nil
+	return all, nil
 }
 
-// drill reads one repository for a drill.
-func (r *repoScan) drill(ctx context.Context, pretend check.Pretend, days int) (check.Exposure, error) {
+// covered writes into the summary which repositories were read and which
+// were not, and returns the ones that were.
+func covered[T any](all []reading[T], sum *Summary) []reading[T] {
+	var read []reading[T]
+	for _, d := range all {
+		full := d.repo.repo.FullName
+		switch {
+		case errors.Is(d.err, errEmpty):
+			sum.Empty = append(sum.Empty, full)
+			continue
+		case d.err != nil:
+			sum.Failed = append(sum.Failed, Failure{full, d.err.Error()})
+			continue
+		}
+		sum.Projects++
+		sum.Builds += len(d.repo.builds)
+		if d.repo.recordsProblem != "" {
+			sum.NoRecords = append(sum.NoRecords, Failure{full, d.repo.recordsProblem})
+		}
+		read = append(read, d)
+	}
+	return read
+}
+
+// today reads the files of the repository as its main branch has them now.
+func (r *repoScan) today(ctx context.Context) (*project.Project, error) {
 	r.start()
 	dir, err := r.fetch(ctx)
 	if err != nil {
-		return check.Exposure{}, err
+		return nil, err
 	}
 	r.dir = dir
 	r.commits = project.NewCommits(dir, r.name)
 	p, err := r.commits.At("refs/remotes/origin/" + r.repo.DefaultBranch)
 	if errors.Is(err, project.ErrNoCommit) {
-		return check.Exposure{}, errEmpty
+		return nil, errEmpty
 	}
+	return p, err
+}
+
+// drill reads one repository for a drill.
+func (r *repoScan) drill(ctx context.Context, pretend check.Pretend, days int) (check.Exposure, error) {
+	p, err := r.today(ctx)
 	if err != nil {
 		return check.Exposure{}, err
 	}
@@ -138,25 +169,28 @@ func (r *repoScan) drill(ctx context.Context, pretend check.Pretend, days int) (
 		return ex, nil
 	}
 
-	// Where each secret in reach is stored, and which secrets a job that
-	// is handed all of them gets. Without a token GitHub tells nobody.
+	ex.Stored, ex.StoredRead, ex.StoredUnread, err = r.storedFor(ctx, ex.Jobs)
+	return ex, err
+}
+
+// storedFor asks GitHub where each secret in reach of the jobs is stored,
+// and which secrets a job that is handed all of them gets. Without a token
+// GitHub tells nobody, and unread says so.
+func (r *repoScan) storedFor(ctx context.Context, jobs []check.DrillJob) (stored []check.Stored, read bool, unread string, err error) {
 	switch {
 	case r.opts.PublicOnly:
-		ex.StoredUnread = "the drill was kept to what anyone can read"
+		return nil, false, "the drill was kept to what anyone can read", nil
 	case r.opts.Client.Token == "":
-		ex.StoredUnread = "no token was given"
-	default:
-		holder := check.Result{}
-		for _, job := range ex.Jobs {
-			holder.Jobs = append(holder.Jobs, job.Job)
-		}
-		if err := r.dates(ctx, &holder); err != nil {
-			return check.Exposure{}, err
-		}
-		ex.Stored, ex.StoredUnread = holder.Stored, holder.StoredUnread
-		ex.StoredRead = ex.StoredUnread == ""
+		return nil, false, "no token was given", nil
 	}
-	return ex, nil
+	holder := check.Result{}
+	for _, job := range jobs {
+		holder.Jobs = append(holder.Jobs, job.Job)
+	}
+	if err := r.dates(ctx, &holder); err != nil {
+		return nil, false, "", err
+	}
+	return holder.Stored, holder.StoredUnread == "", holder.StoredUnread, nil
 }
 
 // recent reads the newest builds of the last days, with the jobs of each

@@ -26,6 +26,8 @@ Usage:
   mad-act drill [options] package owner ...
   mad-act drill [options] package owner/project ...
   mad-act drill [options] --folder path package
+  mad-act drill --rank [options] owner ...
+  mad-act drill --rank [options] --folder path
 
 The package is given by name, as in "mad-act drill left-pad acme". Every
 version of it is then pretended to be poisoned: the one a project has now
@@ -49,6 +51,23 @@ now and reports:
     all of them
 
 and, for all projects together, the secrets in reach, most powerful first.
+
+With --rank no package is named. The drill is then run for every npm package
+the files of the projects name, one package at a time, and the packages are
+put in order of what each would expose: the ones whose build jobs hold the
+most powerful secrets first, as in "mad-act drill --rank acme". The order is
+
+  - more secrets of the most powerful kind (cloud accounts, publishing,
+    code, signing, deployment), then more of each kind below it
+  - then more projects with a build job that would install the package
+  - then more build jobs
+
+Packages that the same build jobs would install expose the same and share a
+place. Each place names its packages, projects and secrets, says whether a
+release that came out today would be installed at the next build, and gives
+the command that drills one of its packages in full. A ranking reads the
+files and where the secrets are stored. It reads no builds, so --days and
+--as-of do not go with it.
 
 A drill only reads. Every request to GitHub is a read: it opens no issue,
 changes no file and no setting, and never sees the value of a secret. On
@@ -75,7 +94,13 @@ Options:
   --as-of moment    drill as if it were this day (2026-01-14) or moment
                     (2026-01-14T10:00:00Z): the builds of the days before it
                     are read; the files are still the ones of today
-  --all             also name the clear projects
+  --all             also name the clear projects; with --rank, name every
+                    package, project and secret of a place, where long lists
+                    are otherwise cut short
+  --rank            rank the packages of the projects by what each would
+                    expose, in place of drilling one package
+  --top n           with --rank, print the first n places (default 10; 0
+                    prints every place)
   --json            print the result as JSON
 
 Exit status: 0 when the drill ran, whatever it found, 2 when it could not
@@ -84,6 +109,9 @@ run or a project could not be read.
 
 // drillDays is how many days of builds a drill reads unless told otherwise.
 const drillDays = 14
+
+// rankTop is how many places of a ranking are printed unless told otherwise.
+const rankTop = 10
 
 func runDrill(args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("drill", stderr)
@@ -97,6 +125,8 @@ func runDrill(args []string, stdout, stderr io.Writer) int {
 	asOfText := fs.String("as-of", "", "")
 	all := fs.Bool("all", false, "")
 	asJSON := fs.Bool("json", false, "")
+	rank := fs.Bool("rank", false, "")
+	top := fs.Int("top", rankTop, "")
 	positional, err := parse(fs, args)
 	if errors.Is(err, flag.ErrHelp) {
 		return 0
@@ -107,6 +137,16 @@ func runDrill(args []string, stdout, stderr io.Writer) int {
 	fail := func(err error) int {
 		fmt.Fprintln(stderr, "mad-act:", err)
 		return 2
+	}
+
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	if *rank {
+		return runRank(rankOptions{targets: positional, folders: folders, forks: *forks, cache: *cache, apiURL: *apiURL,
+			top: *top, all: *all, asJSON: *asJSON, given: given}, stdout, stderr)
+	}
+	if given["top"] {
+		return fail(errors.New(`--top goes with --rank, which ranks the packages of the projects, as in "mad-act drill --rank acme"`))
 	}
 
 	const example = `as in "mad-act drill left-pad acme" (see "mad-act drill --help")`
@@ -151,23 +191,12 @@ func runDrill(args []string, stdout, stderr io.Writer) int {
 		}
 		drill = report.NewDrill(pretend, now, 0, exposures)
 	} else {
-		if *cache == "" {
-			dir, err := os.UserCacheDir()
-			if err != nil {
-				return fail(fmt.Errorf("no cache folder to keep the projects' commits in (%v); name one with --cache", err))
-			}
-			*cache = filepath.Join(dir, "mad-act", "repos")
+		options, err := drillOptions(*cache, *apiURL, *forks, now, stderr)
+		if err != nil {
+			return fail(err)
 		}
-		token := githubToken()
-		if token == "" {
-			fmt.Fprintln(stderr, "mad-act: no token in MAD_ACT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN: reading public projects only, without the stored secrets")
-		}
-		client := github.New(*apiURL, token)
-		client.RetryWait = scanRetryWait
 		ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
 		defer cancel()
-		options := scan.Options{Client: client, Cache: *cache, Forks: *forks, Now: now, Progress: progressTo(stderr)}
-		options.Check.Now = now
 		out, err := scan.Drill(ctx, targets, pretend, *days, options)
 		if err != nil {
 			return fail(err)
@@ -191,6 +220,27 @@ func runDrill(args []string, stdout, stderr io.Writer) int {
 	}
 	report.DrillText(stdout, drill, *all)
 	return status
+}
+
+// drillOptions makes ready what a drill needs to read GitHub: the cache
+// folder, and a client with the token of the environment, if there is one.
+func drillOptions(cache, apiURL string, forks bool, now time.Time, stderr io.Writer) (scan.Options, error) {
+	if cache == "" {
+		dir, err := os.UserCacheDir()
+		if err != nil {
+			return scan.Options{}, fmt.Errorf("no cache folder to keep the projects' commits in (%v); name one with --cache", err)
+		}
+		cache = filepath.Join(dir, "mad-act", "repos")
+	}
+	token := githubToken()
+	if token == "" {
+		fmt.Fprintln(stderr, "mad-act: no token in MAD_ACT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN: reading public projects only, without the stored secrets")
+	}
+	client := github.New(apiURL, token)
+	client.RetryWait = scanRetryWait
+	options := scan.Options{Client: client, Cache: cache, Forks: forks, Now: now, Progress: progressTo(stderr)}
+	options.Check.Now = now
+	return options, nil
 }
 
 // parsePretend reads "package" or "package@1.2.3,1.2.4".

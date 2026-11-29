@@ -8,7 +8,8 @@ New: `mad-act drill`, a fire drill.
 - With only a name, every version counts, the one a project has now and the next one it takes, and the report says for how many projects a release that came out today would be installed at the next build and for how many it would wait for a lockfile to be updated. `PACKAGE@1.2.3` pretends only that version is poisoned.
 - It only reads. Every request to GitHub is a read, no build log is read, and no issue, file or setting is changed. `--folder PATH` drills projects on disk without any network.
 - `--days N` sets how many days of builds are read (0 for none), `--json` prints the result as JSON, and `--all` names the clear projects. The exit status is 0 whenever the drill ran.
-- Not built: ranking the packages of an organisation by how much each would expose.
+- `mad-act drill --rank OWNER ...` names no package. It runs the drill for every npm package the files of the projects name, one package at a time, and puts the packages in order of what each would expose: more secrets of the most powerful kind first, then more of each kind below it, then more projects with a build job that would install the package, then more build jobs. Packages that the same build jobs would install share a place. Each place names its packages, projects and secrets, says whether a release that came out today would be installed at the next build, and gives the command that drills one of its packages in full.
+- The ranking reads the files and where the secrets are stored, and no builds, so it costs two or three requests for a project and none for a project where no job installs packages. `--top N` sets how many places are printed (10 unless told otherwise, 0 for all), and `--json` holds every place. `--folder PATH` ranks projects on disk without any network.
 
 Fixed in `mad-act serve`:
 

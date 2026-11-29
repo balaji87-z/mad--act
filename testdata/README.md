@@ -73,6 +73,16 @@ A drill does not ask which version was poisoned on one day in the past. It takes
 
 With a version, as in `mad-act drill fast-cache@6.0.0`, only that version counts: checkout-api, near-miss and monorepo are then CLEAR, and legacy-widget is UNKNOWN.
 
+`expected-rank-report.txt` is `mad-act drill --rank acme` over the same organisation: the drill for each of its five packages, and the packages in order of what each would expose. One test runs the drill of every package in the ranking and fails when a place and a drill name different projects, jobs or secrets.
+
+| Place | Package | Why |
+|---|---|---|
+| 1 | fast-cache | the seven projects of the table above, whose jobs hold five secrets of the most powerful kind |
+| 2 | web-kit | named by three of them (checkout-api, mobile-backend, data-pipeline), with three such secrets |
+| 3 | tiny-queue | named by checkout-api and admin-portal, with two such secrets |
+| 4 | some-linter | only fetched by the `npx` command of tools-image, whose job holds one |
+| not ranked | markdown-thing | asked for by docs-site, which has no workflow |
+
 ## Feed
 
 `feed/osv/` holds made-up OSV records and `feed/registry/` the made-up

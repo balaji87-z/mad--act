@@ -305,6 +305,10 @@ type checker struct {
 	// of the findings that say so.
 	drifts    []drift
 	driftSaid map[string]bool
+	// outOfSteps keeps, by package.json, where each is out of step with its
+	// lockfile, for the checks of the same project that follow this one. It
+	// is nil when no check follows.
+	outOfSteps map[string]outOfStep
 
 	// asks marks, by its place in the findings, a finding that says the
 	// files cannot tell whether a build ran the code.
@@ -638,7 +642,7 @@ func (c *checker) outOfStep() {
 		poisoned[name] = true
 	}
 	for _, mf := range c.p.Manifests {
-		lf, drifts := c.p.OutOfStep(mf)
+		lf, drifts := c.outOfStepOf(mf)
 		if len(drifts) == 0 || c.testFile(mf.Path) {
 			continue
 		}
@@ -702,6 +706,26 @@ func (c *checker) outOfStep() {
 		c.driftSaid[text] = true
 		c.add(Finding{Verdict: Unknown, File: mf.Path, Text: text})
 	}
+}
+
+// outOfStep is where one package.json is out of step with its lockfile.
+type outOfStep struct {
+	lockfile string
+	drifts   []project.Drift
+}
+
+// outOfStepOf is the project's OutOfStep, worked out once for each
+// package.json where the answer is kept.
+func (c *checker) outOfStepOf(mf project.ManifestFile) (string, []project.Drift) {
+	if c.outOfSteps == nil {
+		return c.p.OutOfStep(mf)
+	}
+	found, ok := c.outOfSteps[mf.Path]
+	if !ok {
+		found.lockfile, found.drifts = c.p.OutOfStep(mf)
+		c.outOfSteps[mf.Path] = found
+	}
+	return found.lockfile, found.drifts
 }
 
 // holds says what a lockfile has in place of the version a rule asks for.

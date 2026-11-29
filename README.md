@@ -4,7 +4,7 @@ A free, open-source tool that tells a software team whether a poisoned open-sour
 
 **Check a public project now:** the public checker is online at https://mad-act-checker.onrender.com/. Enter a project on GitHub as `owner/project` and read whether a known attack reached it. Nothing to install, no sign-up.
 
-**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. Before any attack, a [fire drill](#fire-drill-what-if-a-package-were-poisoned-today) pretends a package of your choosing is poisoned today and shows which projects, builds and secrets would be exposed. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The same check is online as [the public checker](https://mad-act-checker.onrender.com/), a web page where anyone names a public project and reads whether a known attack reached it. The page can also run on your own computer, and the repository holds what it takes to [host it](#hosting-the-checker). The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in release 0.2.0. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
+**Status:** early. The tool checks projects on disk, scans a whole GitHub organisation with its build records, picks up new incidents from the public [OSV](https://osv.dev) list by itself, labels every version in use as poisoned, too fresh or fine, and starts the file for a new attack from the public record. Before any attack, a [fire drill](#fire-drill-what-if-a-package-were-poisoned-today) pretends a package of your choosing is poisoned today and shows which projects, builds and secrets would be exposed, and it can [rank every package](#which-package-would-expose-the-most) the organisation uses by what it would expose. After a scan it writes a task for each project that was reached, a report on the incident and a dashboard page that shows how far the response has got, and it says how to replace each kind of secret that was in reach. The same check is online as [the public checker](https://mad-act-checker.onrender.com/), a web page where anyone names a public project and reads whether a known attack reached it. The page can also run on your own computer, and the repository holds what it takes to [host it](#hosting-the-checker). The scan has been tested on GitHub against [a planted organisation](planted/README.md) of 19 public projects in which a made-up attack was played out: it missed none of the planted cases and wrongly flagged none. It has also been run on [90 public projects around a real attack](real-test/README.md), the keyv and cacheable attack of August 2026, with every finding checked by hand: it found the builds that installed the poisoned packages in two projects, and the mistakes it made there (three false alarms, one finding overstated, one exposure missed) are fixed in release 0.2.0. It has not yet been run by an organisation on its own projects during an attack. The full plan is in [IDEA.md](IDEA.md).
 
 ## What it does today
 
@@ -29,7 +29,7 @@ On GitHub it also reads the build records:
 
 After a scan it can write the follow-up: a task with a checklist for every project that was reached, opened as an issue if you ask, a report on the incident for managers and auditors, and a dashboard: one page that shows the open incidents, the projects reached and how many secrets are replaced.
 
-Before an attack it can run a fire drill: `mad-act drill` pretends a package of your choosing is poisoned today, and shows which projects would install it, in which build jobs, how often those jobs really ran in the last two weeks, and which secrets they hold.
+Before an attack it can run a fire drill: `mad-act drill` pretends a package of your choosing is poisoned today, and shows which projects would install it, in which build jobs, how often those jobs really ran in the last two weeks, and which secrets they hold. `mad-act drill --rank` does that for every package the organisation uses, and puts the packages in order: the ones whose build jobs hold the most powerful secrets first.
 
 It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act drill`, `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [drill](#fire-drill-what-if-a-package-were-poisoned-today), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)). With `--folder`, `mad-act drill` reads folders on disk and uses no network either.
 
@@ -639,7 +639,78 @@ Things to know:
 - **`--json`** prints the same as JSON, and `--all` also names the clear projects.
 - **Exit status** is 0 when the drill ran, whatever it found, and 2 when it could not run or a project could not be read. A drill finds no attack, so it has nothing to fail a scheduled job with.
 
-What a drill does not cover: branches and pull requests (the files are the main branch's), builds on systems other than GitHub Actions, developer laptops, workflows kept in another repository, and what a project without a lockfile gets through the packages it asks for. It also does not rank the packages of an organisation by how much each would expose; it answers for the package it is given.
+What a drill does not cover: branches and pull requests (the files are the main branch's), builds on systems other than GitHub Actions, developer laptops, workflows kept in another repository, and what a project without a lockfile gets through the packages it asks for.
+
+### Which package would expose the most?
+
+A drill answers for the package it is given. `--rank` asks the question the other way round: of all the packages these projects use, which would do the most damage if it were the one that got poisoned?
+
+```
+GH_TOKEN=$(gh auth token) ./mad-act drill --rank acme
+```
+
+No package is named. The tool lists every npm package the files of the projects name: the ones in a lockfile, the ones a `package.json` asks for, and the ones a build command fetches by name. It then runs the drill for each of them, one at a time, and puts them in order of what each would expose:
+
+1. **More secrets of the most powerful kind first**: cloud accounts, keys that publish packages or change code, signing and deployment keys. Where two packages reach as many of those, the one that reaches more of the next kind down (customer data and money) comes first, and so on down to chat webhooks. The kind of a secret is a guess from its name, the same guess that orders the to-do list of a scan.
+2. **Then more projects** with a build job that would install the package.
+3. **Then more build jobs.**
+
+For example: a package that only `checkout-api` installs, in the job that holds the AWS key and the npm token, comes before a package that thirty projects install in jobs that hold a Slack webhook each.
+
+This is the ranking of the same made-up organisation of 14 projects as above. The first two of its four places:
+
+```
+Fire drill: which packages would expose the most if one were poisoned today?
+  This is an exercise. It is not about a real attack, and nothing below says that a package is
+  poisoned or that a project was hit.
+  Pretended, for one package at a time: every version of it is poisoned, the one a project has
+  now and the next one it takes, and the malware steals the secrets of the machine that installs
+  it.
+
+Read 14 projects of acme on GitHub, each as its main branch is now, in 17 requests to GitHub.
+  Builds were not read.
+  Left out: 1 copy of other people's projects (--forks includes them), 1 project with no
+    commits.
+
+  The files name 5 npm packages. A build job would install 4 of them, each in a job that holds a
+    secret.
+  The order: more secrets of the most powerful kind first, then more of each kind below it, then
+    more projects, then more build jobs. The kind of a secret is a guess from its name.
+
+------------------------------------------------------------------------
+  1.  fast-cache
+      7 projects, 8 build jobs, 10 secrets in reach
+      Projects: checkout-api (2 jobs), locked-down, mobile-backend, tools-image, admin-portal,
+        data-pipeline, near-miss
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images),
+        PUSH_KEY (can change code), REGISTRY_PASSWORD (publishes packages or images),
+        VAULT_TOKEN (secret store), DATABASE_URL (database) and 4 more
+      A release that came out today would be installed at the next build of mobile-backend and
+        tools-image, and would wait for a lockfile to be updated in the other 5.
+      In full: mad-act drill fast-cache acme
+
+  2.  web-kit
+      3 projects, 4 build jobs, 5 secrets in reach
+      Projects: checkout-api (2 jobs), mobile-backend, data-pipeline
+      Secrets: AWS_DEPLOY_KEY (cloud account), NPM_TOKEN (publishes packages or images),
+        PUSH_KEY (can change code), STRIPE_API_KEY (payments), WAREHOUSE_PASSWORD (database)
+      A release that came out today would be installed at the next build of mobile-backend, and
+        would wait for a lockfile to be updated in the other 2.
+      In full: mad-act drill web-kit acme
+```
+
+The full report is in [testdata/expected-rank-report.txt](testdata/expected-rank-report.txt).
+
+Things to know:
+
+- **It is the same drill.** A place in the ranking names the projects, build jobs and secrets that `mad-act drill` of that package names; a test runs both and fails when they differ. The last line of each place is the command that drills the package in full, with the builds of the last days.
+- **Packages that would expose the same share a place.** A lockfile names hundreds of packages, and the same build jobs install all of them. A drill cannot tell those apart, so they take one place together, which then reads, with made-up numbers, "37 packages, each: 10 projects, 14 build jobs, 6 secrets in reach". The ones a `package.json` or a build command asks for by name come first, because those are the ones somebody chose.
+- **It only reads, and reads less than a drill of one package.** The files of the main branch, and where the secrets are stored: two or three requests for a project with a job that installs packages, and none for the others. It reads no builds, so `--days` and `--as-of` do not go with it.
+- **`--top 20`** prints the first 20 places; without it 10 are printed, and `--top 0` prints them all. **`--all`** names every package, project and secret of a place, where long lists are otherwise cut after six. **`--json`** always holds every place in full.
+- **`--folder ~/code`** ranks the projects in a folder on your computer, without a token and without the network.
+- **What is not in the ranking** is listed under it: the packages that the files name where no build job installs them, and the projects whose files do not name every package, where a package may be installed without the ranking knowing.
+
+What the ranking does not say: how likely a package is to be poisoned. It orders by what would be in reach, so a package kept by one tired volunteer is not ranked above a well-kept one. It does not count the built-in token of a job, which a drill of one package shows. It counts a job with install scripts off like any other. And it leaves out a project's own packages, which come from its folders and not from the registry.
 
 ## What it does not check
 
@@ -734,7 +805,7 @@ go test ./...
 
 To publish a release, add a section for the new version to [CHANGELOG.md](CHANGELOG.md) and push a tag for it, such as `v0.2.0`. The [release workflow](.github/workflows/release.yml) then runs the tests, builds the downloads with `scripts/build-release.sh` and publishes them with that section as the text of the release.
 
-[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml`, `testdata/expected-incident-report.md`, `testdata/expected-dashboard.html` and `testdata/expected-drill-report.txt` before committing.
+[testdata/org](testdata/README.md) is a planted organisation: 14 made-up projects, each built to produce a known verdict. [testdata/feed](testdata/README.md) holds made-up OSV records and registry answers, which the tests serve from a local server in place of the real ones. [testdata/versions](testdata/README.md) holds made-up release times for the safe-version check. [testdata/new](testdata/README.md#new) holds the made-up public record that `mad-act new` is tested against. [planted/](planted/README.md) builds the same kind of organisation on GitHub itself, with real builds, and holds the results of its run. For the scan, the tests turn the planted organisation into git repositories and serve made-up builds, logs and secrets for them from a local server in place of GitHub ([the table](testdata/README.md#scan)). After an intended change to a report, run `go test ./cmd/mad-act -update` and read the difference in `testdata/expected-report.txt`, `testdata/expected-scan-report.txt`, `testdata/expected-feed-report.txt`, `testdata/expected-versions.txt`, `testdata/expected-new-incident.yaml`, `testdata/expected-incident-report.md`, `testdata/expected-dashboard.html`, `testdata/expected-drill-report.txt` and `testdata/expected-rank-report.txt` before committing.
 
 ## Licence
 

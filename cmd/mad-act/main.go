@@ -74,6 +74,10 @@ Usage:
                                          projects, builds and secrets would
                                          be exposed (see "mad-act drill
                                          --help")
+  mad-act drill --rank [options] owner ...
+                                         the same drill for every package
+                                         the projects use, and the packages
+                                         in order of what each would expose
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see

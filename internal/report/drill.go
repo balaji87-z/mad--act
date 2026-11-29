@@ -58,6 +58,16 @@ type Holder struct {
 // NewDrill puts the projects in order, most powerful secrets first, and
 // works out which secrets are in reach.
 func NewDrill(pretend check.Pretend, asOf time.Time, days int, projects []check.Exposure) Drill {
+	byPower(projects)
+	if projects == nil {
+		projects = []check.Exposure{}
+	}
+	return Drill{Pretend: pretend, AsOf: asOf.UTC(), Days: days, Read: len(projects), Projects: projects, Secrets: drillSecrets(projects)}
+}
+
+// byPower puts the projects whose jobs hold the most powerful secrets
+// first, and after them the ones no build job would install the package in.
+func byPower(projects []check.Exposure) {
 	sort.SliceStable(projects, func(i, j int) bool {
 		a, b := projects[i], projects[j]
 		if a.State != b.State {
@@ -73,10 +83,6 @@ func NewDrill(pretend check.Pretend, asOf time.Time, days int, projects []check.
 		}
 		return a.Project < b.Project
 	})
-	if projects == nil {
-		projects = []check.Exposure{}
-	}
-	return Drill{Pretend: pretend, AsOf: asOf.UTC(), Days: days, Read: len(projects), Projects: projects, Secrets: drillSecrets(projects)}
 }
 
 // power is the rank of the most powerful secret the jobs of a project
