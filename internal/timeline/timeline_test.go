@@ -230,6 +230,61 @@ func TestTheTimelineIsInTheOrderThingsHappened(t *testing.T) {
 	}
 }
 
+// Traced makes the timeline Of makes, and says of each line which event
+// of the record it is, however the events were given: also for actions
+// of one moment, and for an event that is in the record twice.
+func TestEachLineIsTracedToItsEvent(t *testing.T) {
+	events := sampleRecord(t)
+	// Two actions of one moment that differ only in what the timeline
+	// does not read, and one event twice.
+	twin := made{at: 30, ip: thief, action: "s3:GetObject"}.event()
+	other := twin
+	twin.ID, other.ID = "made-up-twin-1", "made-up-twin-2"
+	events = append(events, twin, other, events[len(events)-1])
+	opts := keyuse.Options{Since: since, Until: until, Logs: sampleLogs()}
+	want, err := Of(events, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	random := rand.New(rand.NewSource(11))
+	for round := 0; round < 20; round++ {
+		random.Shuffle(len(events), func(i, j int) { events[i], events[j] = events[j], events[i] })
+		got, from, err := Traced(events, opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("the traced timeline is not the timeline")
+		}
+		if len(from) != len(got.Lines) || len(from) != 20 {
+			t.Fatalf("%d lines, %d events", len(got.Lines), len(from))
+		}
+		used := map[int]bool{}
+		for i, line := range got.Lines {
+			if from[i] < 0 || from[i] >= len(events) || used[from[i]] {
+				t.Fatalf("line %d is traced to event %d", i+1, from[i])
+			}
+			used[from[i]] = true
+			e := events[from[i]]
+			resource, _ := place(e.Resource)
+			if !line.At.Equal(e.At) || line.Source != e.Source || line.IP != e.IP || line.Refused != e.Refused ||
+				line.Action != operation(e.Action) || line.Account != identity(e.Account) || line.Resource != resource {
+				t.Fatalf("line %d, %+v, is traced to %+v", i+1, line, e)
+			}
+		}
+	}
+
+	// What cannot be put in a timeline is traced to nothing.
+	events[3].Source = "somewhere"
+	if got, from, err := Traced(events, opts); err == nil || from != nil || !reflect.DeepEqual(got, Report{}) {
+		t.Errorf("an event of no source gave %v, %v and %+v", err, from, got)
+	}
+	if got, from, err := Traced(nil, keyuse.Options{Since: since, Until: until}); err != nil || len(from) != 0 || len(got.Lines) != 0 {
+		t.Errorf("no events gave %v, %v and %+v", err, from, got)
+	}
+}
+
 // The timeline is the same whatever an event says about the key, the
 // program and the entry: it does not read them.
 func TestOnlyWhatAnEventSaysAboutTheActionIsRead(t *testing.T) {

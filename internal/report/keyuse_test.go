@@ -1,0 +1,669 @@
+package report
+
+import (
+	"bytes"
+	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/balaji87-z/mad-act/internal/activity"
+	"github.com/balaji87-z/mad-act/internal/keyuse"
+	"github.com/balaji87-z/mad-act/internal/timeline"
+)
+
+const (
+	keyUseExpectedText = "../../testdata/keyuse-report/expected-report.txt"
+	keyUseExpectedJSON = "../../testdata/keyuse-report/expected-report.json"
+)
+
+// Everything below is made up: the organisation, the keys, the accounts,
+// the addresses and what was done. The IDs are put together here, so
+// that no line of this file holds the form of one whole.
+var (
+	madeUpKeyID  = "AKIA" + "IOSFODNN7EXAMPLE"
+	otherKeyID   = "AKIA" + "I44QH8DHBEXAMPLE"
+	madeUpDigest = strings.Repeat("9c", 32)
+)
+
+const (
+	buildUser    = "arn:aws:iam::123456789012:user/ci-deploy"
+	buildMachine = "198.51.100.7"
+	office       = "198.51.100.31"
+	stranger     = "203.0.113.66"
+)
+
+// exposedKeys are the six exposed keys of the made-up record of
+// testdata/timeline, as the logs name them.
+func exposedKeys() []keyuse.Key {
+	return []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "RELEASE_BOT_TOKEN", Source: activity.GitHub, KeyID: "sha256:KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ=", Account: "acme-build-bot"},
+		{Name: "AZURE_CREDENTIALS", Source: activity.Azure, Account: "3f2a1b0c-0000-4000-8000-0000000000aa"},
+		{Name: "DOCS_TOKEN", Source: activity.GitHub, KeyID: "sha256:f1fc421f9c24e4c55dd2cbc7abdc0459fde29afdc56a1406886d2c3798291d02"},
+		{Name: "GCP_DEPLOY_KEY", Source: activity.GCP, KeyID: "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"},
+		{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID},
+	}
+}
+
+// keyUseOptions are the times of the made-up incident and a log of each
+// source that covers the two weeks up to the end, or up to the time
+// given for it in stops.
+func keyUseOptions(stops map[string]time.Time) keyuse.Options {
+	opts := keyuse.Options{Since: timelineSince, Until: timelineUntil}
+	for _, source := range []string{activity.GitHub, activity.AWS, activity.GCP, activity.Azure} {
+		log := keyuse.Log{Source: source, From: timelineUntil.AddDate(0, 0, -14), To: timelineUntil}
+		if stop, ok := stops[source]; ok {
+			log.To = stop
+		}
+		opts.Logs = append(opts.Logs, log)
+	}
+	return opts
+}
+
+func keyUseOf(t *testing.T, events []activity.Event, keys []keyuse.Key, stops map[string]time.Time) KeyUse {
+	t.Helper()
+	report, err := NewKeyUse(events, keys, keyUseOptions(stops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return report
+}
+
+func keyUseText(r KeyUse) string {
+	var out bytes.Buffer
+	KeyUseText(&out, r)
+	return out.String()
+}
+
+func keyUseJSON(t *testing.T, r KeyUse) string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := KeyUseJSON(&out, r); err != nil {
+		t.Fatal(err)
+	}
+	return out.String()
+}
+
+// did is one made-up event of the cloud account, so many minutes after
+// the incident began. keyID is the key the log names for it, or "".
+func did(minutes int, action, account, ip, keyID string) activity.Event {
+	return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.AWS, Action: action,
+		Account: account, IP: ip, Resource: "account 123456789012", KeyID: keyID}
+}
+
+func findKey(t *testing.T, r KeyUse, name string) KeyFinding {
+	t.Helper()
+	for _, f := range r.Keys {
+		if f.Name == name {
+			return f
+		}
+	}
+	t.Fatalf("the report has no key %s", name)
+	return KeyFinding{}
+}
+
+// TestTheKeyUseReportOfTheMadeUpRecord compares the report on the record
+// of testdata/timeline and its six exposed keys with the two files of
+// testdata/keyuse-report. Run "go test ./internal/report -update" after
+// an intended change, and read the difference.
+func TestTheKeyUseReportOfTheMadeUpRecord(t *testing.T) {
+	events := timelineEvents(t)
+	report := keyUseOf(t, events, exposedKeys(), map[string]time.Time{activity.GCP: noon})
+	text, asJSON := keyUseText(report), keyUseJSON(t, report)
+	for file, got := range map[string]string{keyUseExpectedText: text, keyUseExpectedJSON: asJSON} {
+		if *updateTimeline {
+			if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(want) {
+			t.Errorf("the report differs from %s; run the tests with -update and read the difference\n%s", file, got)
+		}
+	}
+
+	lacking(t, text,
+		// What was found, for the keys and in the logs, comes first.
+		"Exposed keys since 2026-01-12 at 09:35 UTC: 2 of 6 were used from an address or by an account that is new for them. Checked to 2026-01-12 at 18:00 UTC.",
+		"Of the 6 keys: 2 UNFAMILIAR, 1 TRIED, 2 UNKNOWN, 1 NOT USED.",
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.",
+		"2 of the actions listed may have spread the attack: 1 new member and 1 code push.",
+		"Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say which.",
+		"No key and no ID of a key is in this report",
+		// Each key, with how much of it the timeline shows.
+		"UNFAMILIAR AWS_DEPLOY_KEY (aws) Used 12 times since the incident began: 10 from an address or by an account that is new for it, 2 as before. Before the incident: 9 uses from 2 addresses, from 2026-01-05 on.",
+		"- from 203.0.113.66 by arn:aws:iam::123456789012:user/ci-deploy: 9 actions, 1 refused, on 2026-01-12 from 10:31:07 to 10:36:25 UTC; new address for this key; this address used a trap key did: sts:GetCallerIdentity, iam:ListUsers, secretsmanager:GetSecretValue and 2 more",
+		"- from 192.0.2.44 by arn:aws:iam::123456789012:user/ci-deploy: 1 action, refused, on 2026-01-12 at 12:20:00 UTC; new address for this key did: sts:GetCallerIdentity In the timeline: 10 of these 12 uses.",
+		"UNFAMILIAR RELEASE_BOT_TOKEN (github)",
+		"did: git.clone, git.push; of a kind that spreads an attack: code push",
+		"- with no address by acme-build-bot: 1 action, on 2026-01-12 at 10:40:00 UTC; not compared: the log gives no address did: org.add_member; of a kind that spreads an attack: new member In the timeline: 3 of these 4 uses. MAY HAVE SPREAD: 1 new member and 1 code push.",
+		"TRIED AZURE_CREDENTIALS (azure)",
+		"Every action from there was refused. Whoever tried holds the key.",
+		"In the timeline: all 2 uses. Tried, and refused: 1 new member.",
+		"UNKNOWN DOCS_TOKEN (github) Used 1 time since the incident began: 1 that could not be compared. Before the incident, the record shows no use of this key. Not known: the record shows no use of this key before the incident began",
+		"not compared: nothing earlier to compare with did: git.clone In the timeline: this use.",
+		"UNKNOWN GCP_DEPLOY_KEY (gcp) Used 1 time since the incident began: 1 as before.",
+		"No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC. A use of this key then would not show. In the timeline: not this use. It does not stand out there.",
+		"NOT USED AWS_BACKUP_KEY (aws) The record shows no use of this key, before the incident or since. The logs of this source cover all of the time, so it was not used.",
+		// The timeline, each action with its key.
+		"10:30:55 trap the trap key of acme/checkout-api was used from 203.0.113.66 10:31:07 aws",
+		"10:34:52 github git.push on acme/checkout-api by acme-build-bot from 203.0.113.66 this address used a trap key; new address for this account MAY HAVE SPREAD: code push exposed key: RELEASE_BOT_TOKEN",
+		"tried, and refused: new member exposed key: AZURE_CREDENTIALS",
+		"by acme-docs-bot from 192.0.2.80 new address; new account exposed key: DOCS_TOKEN",
+		"(5 times, until 10:36:25) by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66 this address used a trap key; new address for this account exposed key: AWS_DEPLOY_KEY",
+		"UNKNOWN gcp The logs of this source that were read do not cover the whole time",
+	)
+
+	// The record says which key each action was done with, by which
+	// program and under which entry name, and the keys are given by their
+	// IDs. None of that is in the report, and neither are the names of
+	// the secrets and keys that the record's resources hold.
+	hidden := []string{"DEPLOY_WEBHOOK_URL", "payments-db", "0a1b2c3d-1111-4222-8333-444455556666", "key_id", "user_agent", "resources", "sha256", "AKIA"}
+	for _, key := range exposedKeys() {
+		if key.KeyID != "" {
+			hidden = append(hidden, key.KeyID)
+		}
+	}
+	named := 0
+	for _, e := range events {
+		for _, held := range []string{e.KeyID, e.Agent, e.ID} {
+			if held != "" {
+				hidden = append(hidden, held)
+				named++
+			}
+		}
+	}
+	if named < 100 {
+		t.Fatalf("the record names %d keys, programs and entries: the test shows nothing", named)
+	}
+	for _, out := range []string{text, asJSON} {
+		for _, held := range hidden {
+			if strings.Contains(out, held) {
+				t.Errorf("the report holds %q", held)
+			}
+		}
+	}
+}
+
+// The report holds the timeline as package timeline makes it, with every
+// line, reason and kind, and what the key-use check says about each key:
+// its state, its counts, and where it was used from.
+func TestTheKeyUseReportHoldsBothAsTheyAre(t *testing.T) {
+	events := timelineEvents(t)
+	stops := map[string]time.Time{activity.GCP: noon}
+	report := keyUseOf(t, events, exposedKeys(), stops)
+
+	// The timeline.
+	lines, err := timeline.Of(events, keyUseOptions(stops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := report.Activity.report(report.Since, report.Until); !reflect.DeepEqual(got, lines) {
+		t.Errorf("the timeline of the report is not the timeline of the record:\n%+v\n%+v", got, lines)
+	}
+	kinds := 0
+	for i, line := range report.Activity.Lines {
+		if line.Spread != lines.Lines[i].Spread || line.MayHaveSpread() != lines.Lines[i].MayHaveSpread() {
+			t.Errorf("line %d is said to be %q, and the timeline says %q", i+1, line.Spread, lines.Lines[i].Spread)
+		}
+		if line.Spread != "" {
+			kinds++
+		}
+	}
+	if kinds != 3 {
+		t.Errorf("%d lines are of a kind that spreads an attack", kinds)
+	}
+	// As JSON too: without what the report adds, its timeline is the
+	// timeline's own.
+	var whole struct {
+		Since, Until any
+		Activity     map[string]any
+	}
+	if err := json.Unmarshal([]byte(keyUseJSON(t, report)), &whole); err != nil {
+		t.Fatal(err)
+	}
+	delete(whole.Activity, "by_an_exposed_key")
+	delete(whole.Activity, "by_no_exposed_key")
+	for _, line := range whole.Activity["timeline"].([]any) {
+		delete(line.(map[string]any), "exposed_keys")
+	}
+	whole.Activity["since"], whole.Activity["until"] = whole.Since, whole.Until
+	var own map[string]any
+	var out bytes.Buffer
+	if err := TimelineJSON(&out, lines); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(out.Bytes(), &own); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(whole.Activity, own) {
+		t.Errorf("as JSON, the timeline of the report differs from the timeline:\n%v\n%v", whole.Activity, own)
+	}
+
+	// The keys.
+	found, err := keyuse.Check(events, exposedKeys(), keyUseOptions(stops))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Keys) != len(found.Findings) || len(report.Keys) != 6 {
+		t.Fatalf("%d keys in the report, %d findings", len(report.Keys), len(found.Findings))
+	}
+	for i, f := range found.Findings {
+		got := report.Keys[i]
+		if got.Name != f.Key.Name || got.Source != f.Key.Source || got.State != f.State || got.Why != f.Why || got.Uses != f.Uses || got.AsBefore != f.AsBefore ||
+			got.Unread != f.Unread || !reflect.DeepEqual(got.Missing, f.Missing) || got.Before.Span != f.Before.Span || !reflect.DeepEqual(got.Before.Addresses, f.Before.Addresses) {
+			t.Errorf("%s: the report says %+v, and the check %+v", f.Key.Name, got, f)
+		}
+		for _, pair := range []struct {
+			got  []KeyPlace
+			want []keyuse.Place
+		}{{got.Unfamiliar, f.Unfamiliar}, {got.Uncompared, f.Uncompared}} {
+			if len(pair.got) != len(pair.want) {
+				t.Fatalf("%s: %d places in the report, %d in the finding", f.Key.Name, len(pair.got), len(pair.want))
+			}
+			for j, want := range pair.want {
+				place := pair.got[j]
+				if place.IP != want.IP || place.Account != want.Account || place.NewIP != want.NewIP || place.NewAccount != want.NewAccount || place.Trap != want.Trap ||
+					place.Span != want.Span || place.Refused != want.Refused || place.Early != want.Early || !reflect.DeepEqual(place.Actions, want.Actions) {
+					t.Errorf("%s: the report says %+v, and the check %+v", f.Key.Name, place, want)
+				}
+				if place.Listed > place.Events {
+					t.Errorf("%s: %d of %d events of a place are in the timeline", f.Key.Name, place.Listed, place.Events)
+				}
+			}
+		}
+		if got.Listed > got.Uses {
+			t.Errorf("%s: %d of %d uses are in the timeline", f.Key.Name, got.Listed, got.Uses)
+		}
+	}
+
+	// Where the two meet: every line names its key, and the lines of a
+	// key are the ones that name it.
+	byKey := map[string]int{}
+	for _, line := range report.Activity.Lines {
+		for _, name := range line.Keys {
+			byKey[name]++
+		}
+	}
+	want := map[string]int{"AWS_DEPLOY_KEY": 10, "RELEASE_BOT_TOKEN": 3, "AZURE_CREDENTIALS": 2, "DOCS_TOKEN": 1}
+	if !reflect.DeepEqual(byKey, want) {
+		t.Errorf("the lines name %v, expected %v", byKey, want)
+	}
+	for _, f := range report.Keys {
+		if f.Listed != want[f.Name] {
+			t.Errorf("%s: %d uses are said to be in the timeline, and %d lines name it", f.Name, f.Listed, want[f.Name])
+		}
+	}
+	if report.Activity.WithKey != 16 || report.Activity.WithoutKey != 0 || report.Activity.TrapUses != 1 {
+		t.Errorf("%d lines with a key, %d without", report.Activity.WithKey, report.Activity.WithoutKey)
+	}
+	bot := findKey(t, report, "RELEASE_BOT_TOKEN")
+	if !reflect.DeepEqual(bot.Spread, map[timeline.Spread]int{timeline.CodePushed: 1, timeline.MemberAdded: 1}) || bot.Tried != nil {
+		t.Errorf("RELEASE_BOT_TOKEN: may have spread %v, tried %v", bot.Spread, bot.Tried)
+	}
+	if azure := findKey(t, report, "AZURE_CREDENTIALS"); azure.Spread != nil || !reflect.DeepEqual(azure.Tried, map[timeline.Spread]int{timeline.MemberAdded: 1}) {
+		t.Errorf("AZURE_CREDENTIALS: may have spread %v, tried %v", azure.Spread, azure.Tried)
+	}
+}
+
+// A line is put with the key the log names for it; with the keys that
+// sign in as its account when the log names none; and with no key when
+// it is neither. Two actions of one moment, by one account from one
+// address, are told apart.
+func TestALineSaysWhichExposedKeyItWasDoneWith(t *testing.T) {
+	const principal = "3f2a1b0c-0000-4000-8000-0000000000aa"
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID},
+		{Name: "AZURE_CREDENTIALS", Source: activity.Azure, Account: principal},
+		{Name: "AZURE_BACKUP_LOGIN", Source: activity.Azure, Account: principal},
+	}
+	azure := func(minutes int, action, ip string) activity.Event {
+		e := did(minutes, action, principal, ip, "")
+		e.Source, e.Resource = activity.Azure, "/subscriptions/00000000-0000-4000-8000-000000000001"
+		return e
+	}
+	events := []activity.Event{
+		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+		did(-590, "s3:ListBuckets", buildUser, buildMachine, otherKeyID),
+		azure(-580, "Microsoft.Web/sites/read", buildMachine),
+		{At: timelineSince.Add(5 * time.Minute), Source: activity.Trap, Action: activity.TrapKeyUsed, IP: stranger, Resource: "acme/checkout-api, secret DEPLOY_WEBHOOK_URL"},
+		// One moment, one account, one address, two keys.
+		did(10, "iam:ListUsers", buildUser, stranger, madeUpKeyID),
+		did(10, "s3:ListBuckets", buildUser, stranger, otherKeyID),
+		// The same action twice, once with a key that is not on the list;
+		// and an action for which the log names no key.
+		did(11, "s3:GetObject", buildUser, stranger, "AKIA"+"IOSFODNN7OTHER00"),
+		did(12, "s3:GetObject", buildUser, stranger, madeUpKeyID),
+		did(13, "sts:GetCallerIdentity", buildUser, stranger, ""),
+		// The log of Azure names no key: the account is all there is.
+		azure(14, "Microsoft.Storage/storageAccounts/listKeys/action", stranger),
+	}
+	report := keyUseOf(t, events, keys, nil)
+
+	var got []string
+	for _, line := range report.Activity.Lines {
+		got = append(got, line.Action+" = "+strings.Join(line.Keys, " + "))
+	}
+	want := []string{
+		"trap-key.used = ",
+		"iam:ListUsers = AWS_DEPLOY_KEY",
+		"s3:ListBuckets = AWS_BACKUP_KEY",
+		"s3:GetObject = ",
+		"s3:GetObject = AWS_DEPLOY_KEY",
+		"sts:GetCallerIdentity = ",
+		"Microsoft.Storage/storageAccounts/listKeys/action = AZURE_CREDENTIALS + AZURE_BACKUP_LOGIN",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the lines:\n got %q\nwant %q", got, want)
+	}
+	if report.Activity.WithKey != 4 || report.Activity.WithoutKey != 2 {
+		t.Errorf("%d lines with a key, %d without", report.Activity.WithKey, report.Activity.WithoutKey)
+	}
+
+	text := keyUseText(report)
+	lacking(t, text,
+		"Besides the use of the trap key: 4 of the actions listed were done with an exposed key, and say which. 2 were done with none of the keys that were given: it may be a colleague, or a key that is not on the list.",
+		"09:45:00 aws iam:ListUsers on account 123456789012 by "+buildUser+" from 203.0.113.66 this address used a trap key; new address for this account exposed key: AWS_DEPLOY_KEY",
+		"09:45:00 aws s3:ListBuckets on account 123456789012 by "+buildUser+" from 203.0.113.66 this address used a trap key; new address for this account exposed key: AWS_BACKUP_KEY",
+		"09:46:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from 203.0.113.66 this address used a trap key; new address for this account none of the exposed keys",
+		// Two actions that differ only in the key are two entries.
+		"09:47:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from 203.0.113.66 this address used a trap key; new address for this account exposed key: AWS_DEPLOY_KEY",
+		"exposed key: AZURE_CREDENTIALS or AZURE_BACKUP_LOGIN",
+		// The use of a trap key is done with no exposed key, and is not
+		// said to be.
+		"09:40:00 trap the trap key of acme/checkout-api was used from 203.0.113.66 09:45:00 aws",
+	)
+	if n := strings.Count(text, "none of the exposed keys"); n != 2 {
+		t.Errorf("%d entries are said to be done with no exposed key", n)
+	}
+
+	if n := strings.Count(flat(text), " aws s3:GetObject on "); n != 2 {
+		t.Errorf("s3:GetObject is %d entries", n)
+	}
+
+	// The order the events are given in changes nothing.
+	events[4], events[5], events[9] = events[5], events[9], events[4]
+	if again := keyUseOf(t, events, keys, nil); !reflect.DeepEqual(again, report) {
+		t.Errorf("the report depends on the order of the events:\n%+v\n%+v", again, report)
+	}
+
+	// One action done with no key on the list, alone.
+	lone := keyUseText(keyUseOf(t, []activity.Event{events[0], did(11, "s3:GetObject", buildUser, stranger, "")}, keys[:1], nil))
+	lacking(t, lone, "The action listed was not done with an exposed key: it may be a colleague, or a key that is not on the list.")
+}
+
+// A key is compared with its own earlier uses, an action with what its
+// account did before. So a key that is used from an address its account
+// knows, and that the key was never used from, stands out for the key
+// and is no line of the timeline: the report says so, and still says
+// what kind of action it was.
+func TestAUseCanStandOutForTheKeyAndNotForTheAccount(t *testing.T) {
+	events := []activity.Event{
+		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+		// The same account from the office, with another key.
+		did(-500, "s3:ListBuckets", buildUser, office, otherKeyID),
+		did(10, "iam:CreateAccessKey", buildUser, office, madeUpKeyID),
+		did(20, "sts:GetCallerIdentity", buildUser, stranger, madeUpKeyID),
+	}
+	report := keyUseOf(t, events, []keyuse.Key{{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}}, nil)
+	key := findKey(t, report, "AWS_DEPLOY_KEY")
+	if key.State != keyuse.Unfamiliar || key.Uses != 2 || key.Listed != 1 || len(key.Unfamiliar) != 2 || key.Spread != nil {
+		t.Fatalf("the key: %+v", key)
+	}
+	fromOffice, fromStranger := key.Unfamiliar[0], key.Unfamiliar[1]
+	if fromOffice.IP != office || fromOffice.Listed != 0 || !fromOffice.NewIP || !reflect.DeepEqual(fromOffice.Spread, []timeline.Spread{timeline.KeyMade}) {
+		t.Errorf("from the office: %+v", fromOffice)
+	}
+	if fromStranger.IP != stranger || fromStranger.Listed != 1 || fromStranger.Spread != nil {
+		t.Errorf("from the stranger: %+v", fromStranger)
+	}
+	if len(report.Activity.Lines) != 1 || report.Activity.Lines[0].IP != stranger {
+		t.Fatalf("the timeline: %+v", report.Activity.Lines)
+	}
+	lacking(t, keyUseText(report),
+		"Exposed keys since 2026-01-12 at 09:35 UTC: the key was used from an address or by an account that is new for it.",
+		"- from 198.51.100.31 by "+buildUser+": 1 action, on 2026-01-12 at 09:45:00 UTC; new address for this key; not in the timeline did: iam:CreateAccessKey; of a kind that spreads an attack: new key",
+		"- from 203.0.113.66 by "+buildUser+": 1 action, on 2026-01-12 at 09:55:00 UTC; new address for this key did: sts:GetCallerIdentity In the timeline: 1 of these 2 uses.",
+	)
+
+	// The key-use check puts a use with a place by its address and its
+	// account, without regard to capitals: a line is counted in the
+	// place of its own account, also when two accounts share an address.
+	places := findKey(t, keyUseOf(t, []activity.Event{
+		events[0],
+		did(20, "sts:GetCallerIdentity", buildUser, stranger, madeUpKeyID),
+		did(21, "s3:ListBuckets", strings.ToUpper(buildUser), stranger, madeUpKeyID),
+		did(22, "iam:ListUsers", "arn:aws:iam::123456789012:user/someone-else", stranger, madeUpKeyID),
+	}, []keyuse.Key{{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}}, nil), "AWS_DEPLOY_KEY")
+	if places.Listed != 3 || len(places.Unfamiliar) != 2 {
+		t.Fatalf("two accounts from one address: %+v", places)
+	}
+	if own, other := places.Unfamiliar[0], places.Unfamiliar[1]; own.Events != 2 || own.Listed != 2 || other.Events != 1 || other.Listed != 1 || !other.NewAccount {
+		t.Errorf("two accounts from one address: %+v and %+v", own, other)
+	}
+}
+
+// What a timeline keeps out of its texts is kept out of the whole
+// report: the ID of a key, a digest, what a word says is a secret, the
+// names of secrets, the programs and the entry names. Each event here
+// passes the record's check, so it is the report that has to leave them
+// out.
+func TestTheKeyUseReportKeepsWhatATimelineKeeps(t *testing.T) {
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "OPS_LOGIN", Source: activity.AWS, Account: "dana password: PLANTED-hunter2"},
+	}
+	events := []activity.Event{
+		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+		did(-590, "sts:GetCallerIdentity", "dana password: PLANTED-hunter2", buildMachine, ""),
+		{At: timelineSince.Add(time.Minute), Source: activity.AWS, Action: "iam:CreateAccessKey " + otherKeyID, Account: buildUser, IP: stranger,
+			Resource: "user ci-deploy, AccessKey " + otherKeyID, KeyID: madeUpKeyID, Agent: "PLANTED-program/1.0", ID: "PLANTED-entry"},
+		{At: timelineSince.Add(2 * time.Minute), Source: activity.AWS, Action: "secretsmanager:GetSecretValue", Account: buildUser, IP: stranger,
+			Resource: "SecretId prod/PLANTED-db", KeyID: madeUpKeyID, Agent: "PLANTED-program/1.0"},
+		{At: timelineSince.Add(3 * time.Minute), Source: activity.AWS, Action: "s3:GetObject", Account: buildUser + " sha256:" + madeUpDigest, IP: stranger,
+			Resource: "arn:aws:s3:::acme-builds/" + madeUpDigest + "/app.tgz", KeyID: madeUpKeyID},
+		did(4, "sts:GetCallerIdentity", "dana password: PLANTED-hunter2", stranger, ""),
+	}
+	for i, e := range events {
+		if err := e.Check(); err != nil {
+			t.Fatalf("event %d is refused by the record, and tries nothing here: %v", i+1, err)
+		}
+	}
+	report := keyUseOf(t, events, keys, nil)
+	if len(report.Activity.Lines) != 4 || findKey(t, report, "AWS_DEPLOY_KEY").Listed != 3 || findKey(t, report, "OPS_LOGIN").Listed != 1 {
+		t.Fatalf("the report: %+v", report)
+	}
+	text, asJSON := keyUseText(report), keyUseJSON(t, report)
+	for _, out := range []string{text, asJSON} {
+		for _, hidden := range []string{"PLANTED", "hunter2", madeUpKeyID, otherKeyID, "AKIA", madeUpDigest, "prod/", ", AccessKey"} {
+			if strings.Contains(out, hidden) {
+				t.Errorf("the report holds %q:\n%s", hidden, out)
+			}
+		}
+	}
+	lacking(t, text,
+		"UNFAMILIAR AWS_DEPLOY_KEY (aws)",
+		"did: iam:CreateAccessKey [removed], secretsmanager:GetSecretValue; of a kind that spreads an attack: new key",
+		"- from 203.0.113.66 by "+buildUser+" [removed]: 1 action",
+		"UNFAMILIAR OPS_LOGIN (aws)",
+		"- from 203.0.113.66 by dana password:[removed]: 1 action",
+		"iam:CreateAccessKey [removed] on a secret or key of user ci-deploy (name left out) by "+buildUser+" from 203.0.113.66 new address for this account MAY HAVE SPREAD: new key exposed key: AWS_DEPLOY_KEY",
+		"by dana password:[removed] from 203.0.113.66 new address for this account exposed key: OPS_LOGIN",
+	)
+
+	// A record with a token in it gives no report, whichever field holds
+	// it, and the message does not repeat the token.
+	token := "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4)
+	for field, put := range map[string]func(e *activity.Event){
+		"resource":   func(e *activity.Event) { e.Resource = "acme/checkout-api " + token },
+		"account":    func(e *activity.Event) { e.Account += " " + token },
+		"user_agent": func(e *activity.Event) { e.Agent = "curl/8.4.0 " + token },
+		"key_id":     func(e *activity.Event) { e.KeyID = token },
+	} {
+		bad := append([]activity.Event(nil), events...)
+		put(&bad[3])
+		made, err := NewKeyUse(bad, keys, keyUseOptions(nil))
+		if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "event 4") || !strings.Contains(err.Error(), field) {
+			t.Errorf("a record with a token in the %s of an event gave %v", field, err)
+		}
+		if !reflect.DeepEqual(made, KeyUse{}) {
+			t.Errorf("a record with a token in the %s of an event gave a report: %+v", field, made)
+		}
+		if out := keyUseText(made); strings.Contains(out, stranger) || strings.Contains(out, token) || strings.Contains(out, "AWS_DEPLOY_KEY") {
+			t.Errorf("something of the record was printed:\n%s", out)
+		}
+	}
+
+	// A key cannot be given a name that is its ID, a digest or a secret,
+	// and two keys cannot have one name. The message repeats no name.
+	for why, bad := range map[string][]keyuse.Key{
+		"the ID of a key as its name":     {keys[0], {Name: otherKeyID, Source: activity.AWS, KeyID: otherKeyID}},
+		"a digest as its name":            {keys[0], {Name: madeUpDigest, Source: activity.AWS, KeyID: otherKeyID}},
+		"a token as its name":             {keys[0], {Name: token, Source: activity.AWS, KeyID: otherKeyID}},
+		"the name of another key":         {keys[0], {Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: otherKeyID}},
+		"a key in the place of its ID":    {keys[0], {Name: "AWS_OTHER_KEY", Source: activity.AWS, KeyID: "PLANTED-hunter2"}},
+		"a token in the account it signs": {keys[0], {Name: "AWS_OTHER_KEY", Source: activity.AWS, Account: "dana " + token}},
+	} {
+		made, err := NewKeyUse(events, bad, keyUseOptions(nil))
+		if err == nil || !strings.Contains(err.Error(), "2") {
+			t.Errorf("a key with %s gave %v", why, err)
+			continue
+		}
+		for _, hidden := range []string{otherKeyID, madeUpDigest, token, "PLANTED", "AWS_DEPLOY_KEY"} {
+			if strings.Contains(err.Error(), hidden) {
+				t.Errorf("a key with %s: the message repeats it: %v", why, err)
+			}
+		}
+		if !reflect.DeepEqual(made, KeyUse{}) {
+			t.Errorf("a key with %s gave a report: %+v", why, made)
+		}
+	}
+}
+
+// The first sentence says the state that needs attention soonest, for
+// one key and for several, and a report without keys is the timeline.
+func TestTheWordsForTheExposedKeys(t *testing.T) {
+	usual := did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID)
+	backup := did(-590, "s3:ListBuckets", "arn:aws:iam::123456789012:user/backup", buildMachine, otherKeyID)
+	deploy := keyuse.Key{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}
+	other := keyuse.Key{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID}
+	refused := did(10, "iam:CreateUser", buildUser, stranger, madeUpKeyID)
+	refused.Refused = true
+
+	for _, c := range []struct {
+		name   string
+		events []activity.Event
+		keys   []keyuse.Key
+		stops  map[string]time.Time
+		wants  []string
+	}{
+		{name: "one key, used by a stranger",
+			events: []activity.Event{usual, did(10, "sts:GetCallerIdentity", buildUser, stranger, madeUpKeyID)}, keys: []keyuse.Key{deploy},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: the key was used from an address or by an account that is new for it. Checked to 2026-01-12 at 18:00 UTC. Suspicious activity since",
+				"The action listed was done with an exposed key, and says which.",
+				"UNFAMILIAR AWS_DEPLOY_KEY (aws) Used 1 time since the incident began: 1 from an address or by an account that is new for it. Before the incident: 1 use from 1 address, from 2026-01-11 on.",
+				"In the timeline: this use."}},
+		{name: "two keys, both used by a stranger",
+			events: []activity.Event{usual, backup, did(10, "sts:GetCallerIdentity", buildUser, stranger, madeUpKeyID), did(11, "s3:ListBuckets", "arn:aws:iam::123456789012:user/backup", stranger, otherKeyID)},
+			keys:   []keyuse.Key{deploy, other},
+			wants:  []string{"Exposed keys since 2026-01-12 at 09:35 UTC: all 2 were used from an address or by an account that is new for them.", "Of the 2 keys: 2 UNFAMILIAR."}},
+		{name: "one of two tried, and refused",
+			events: []activity.Event{usual, backup, refused}, keys: []keyuse.Key{deploy, other},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: 1 of 2 was tried from an address or by an account that is new for it, and every try was refused.",
+				"Of the 2 keys: 1 TRIED, 1 NOT USED.",
+				"TRIED AWS_DEPLOY_KEY (aws) Used 1 time since the incident began: 1 from an address or by an account that is new for it.",
+				"- from 203.0.113.66 by " + buildUser + ": 1 action, refused, on 2026-01-12 at 09:45:00 UTC; new address for this key did: iam:CreateUser; of a kind that spreads an attack: new member In the timeline: this use. Tried, and refused: 1 new member.",
+				"NOT USED AWS_BACKUP_KEY (aws) The record shows no use of it since the incident began. Before the incident: 1 use from 1 address, from 2026-01-11 on."}},
+		{name: "used as before, on a log that stops at noon",
+			events: []activity.Event{usual, did(10, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID)}, keys: []keyuse.Key{deploy},
+			stops: map[string]time.Time{activity.AWS: noon},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: not known whether the key was used by someone else. The record does not show it, and does not show that it was not: see below.",
+				"Not known whether anything suspicious was done since 2026-01-12 at 09:35 UTC.",
+				"UNKNOWN AWS_DEPLOY_KEY (aws) Used 1 time since the incident began: 1 as before.",
+				"No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC. A use of this key then would not show. In the timeline: not this use. It does not stand out there."}},
+		{name: "two keys, one not settled",
+			events: []activity.Event{usual, backup, did(10, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID), did(11, "s3:ListBuckets", "arn:aws:iam::123456789012:user/backup", "", otherKeyID)},
+			keys:   []keyuse.Key{deploy, other},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: not known for 1 of 2 whether someone else used it.", "Of the 2 keys: 1 UNKNOWN, 1 FAMILIAR.",
+				"FAMILIAR AWS_DEPLOY_KEY (aws) Used 1 time since the incident began: 1 as before. Before the incident: 1 use from 1 address, from 2026-01-11 on. The logs of this source cover all of the time, so nothing else was done with it."}},
+		{name: "two keys, used as before and not used",
+			events: []activity.Event{usual, backup, did(10, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID)}, keys: []keyuse.Key{deploy, other},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: none of the 2 was used from an address or by an account that is new for it, and the logs cover all of that time. Checked to 2026-01-12 at 18:00 UTC.",
+				"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+				"Of the 2 keys: 1 FAMILIAR, 1 NOT USED."}},
+		{name: "one key, not used",
+			events: []activity.Event{usual}, keys: []keyuse.Key{deploy},
+			wants: []string{"Exposed keys since 2026-01-12 at 09:35 UTC: the key was not used from an address or by an account that is new for it, and the logs cover all of that time."}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			text := keyUseText(keyUseOf(t, c.events, c.keys, c.stops))
+			lacking(t, text, c.wants...)
+			if len(c.keys) == 1 && strings.Contains(text, "Of the 1 keys") {
+				t.Errorf("one key is counted by state:\n%s", text)
+			}
+		})
+	}
+
+	// Without keys, the report is the timeline: the same lines, with no
+	// key under any of them.
+	events := []activity.Event{usual, did(10, "sts:GetCallerIdentity", buildUser, stranger, madeUpKeyID)}
+	none := keyUseOf(t, events, nil, nil)
+	text := keyUseText(none)
+	lacking(t, text, "Exposed keys since 2026-01-12 at 09:35 UTC: none was given, so no key was looked for. Checked to 2026-01-12 at 18:00 UTC. Suspicious activity since 2026-01-12 at 09:35 UTC: 1 action stands out.")
+	for _, word := range []string{"exposed key:", "none of the exposed keys", "done with an exposed key", "Of the 0 keys"} {
+		if strings.Contains(text, word) {
+			t.Errorf("a report without keys says %q:\n%s", word, text)
+		}
+	}
+	if asJSON := keyUseJSON(t, none); !strings.Contains(asJSON, `"keys": []`) || strings.Contains(asJSON, "exposed_keys") {
+		t.Errorf("a report without keys, as JSON:\n%s", asJSON)
+	}
+	lines := timelineText(timelineOf(t, events, nil))
+	if body := lines[strings.Index(lines, "SUSPICIOUS"):]; !strings.HasSuffix(text, body) {
+		t.Errorf("a report without keys does not end in the timeline:\n%s\n%s", text, body)
+	}
+}
+
+// The code of the report names no field that holds the ID of a key, the
+// program that used it, the entry of the log or what an action was done
+// to: which key an event was done with, it asks the key-use check.
+func TestTheKeyUseReportReadsNoKey(t *testing.T) {
+	tree, err := parser.ParseFile(token.NewFileSet(), "keyuse.go", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selectors := 0
+	ast.Inspect(tree, func(n ast.Node) bool {
+		if sel, ok := n.(*ast.SelectorExpr); ok {
+			selectors++
+			switch sel.Sel.Name {
+			case "KeyID", "Agent", "ID", "Agents", "Resource", "Resources":
+				t.Errorf("keyuse.go reads .%s", sel.Sel.Name)
+			}
+		}
+		return true
+	})
+	if selectors < 100 {
+		t.Fatalf("only %d names were read: the test shows nothing", selectors)
+	}
+
+	// A finding and a place of the report have no field for them either.
+	for _, kind := range []reflect.Type{reflect.TypeOf(KeyFinding{}), reflect.TypeOf(KeyPlace{}), reflect.TypeOf(KeyLine{}), reflect.TypeOf(KeyBefore{})} {
+		for i := 0; i < kind.NumField(); i++ {
+			switch name := strings.Split(kind.Field(i).Tag.Get("json"), ",")[0]; name {
+			case "key_id", "key", "user_agents", "user_agent", "resources", "id":
+				t.Errorf("%s has a field %s", kind.Name(), name)
+			}
+		}
+	}
+}

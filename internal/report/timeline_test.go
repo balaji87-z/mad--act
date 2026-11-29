@@ -13,7 +13,7 @@ import (
 	"github.com/balaji87-z/mad-act/internal/timeline"
 )
 
-var updateTimeline = flag.Bool("update", false, "rewrite testdata/timeline/expected-timeline.txt from the current output")
+var updateTimeline = flag.Bool("update", false, "rewrite testdata/timeline/expected-timeline.txt and the two files of testdata/keyuse-report from the current output")
 
 const (
 	timelineRecord   = "../../testdata/timeline/activity.jsonl"

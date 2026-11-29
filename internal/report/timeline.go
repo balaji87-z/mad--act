@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/balaji87-z/mad-act/internal/activity"
+	"github.com/balaji87-z/mad-act/internal/keyuse"
 	"github.com/balaji87-z/mad-act/internal/timeline"
 )
 
@@ -32,20 +33,28 @@ type entry struct {
 	last      time.Time
 	times     int
 	resources []string
+	// note is what a report that prints the timeline next to something
+	// else says under the entry.
+	note string
 }
 
 // entries folds the lines of a timeline: a thief's tool that fetches two
-// hundred files is one entry, not two hundred.
-func entries(lines []timeline.Line) []entry {
+// hundred files is one entry, not two hundred. notes holds a note for
+// each line, or is nil; lines with different notes are not one entry.
+func entries(lines []timeline.Line, notes []string) []entry {
 	var out []entry
-	for _, line := range lines {
-		if n := len(out) - 1; n >= 0 && alike(out[n].Line, line) && sameDay(out[n].At, line.At) {
+	for i, line := range lines {
+		note := ""
+		if notes != nil {
+			note = notes[i]
+		}
+		if n := len(out) - 1; n >= 0 && alike(out[n].Line, line) && sameDay(out[n].At, line.At) && out[n].note == note {
 			out[n].last = line.At
 			out[n].times++
 			out[n].name(line.Resource)
 			continue
 		}
-		e := entry{Line: line, last: line.At, times: 1}
+		e := entry{Line: line, last: line.At, times: 1, note: note}
 		e.name(line.Resource)
 		out = append(out, e)
 	}
@@ -83,6 +92,14 @@ func sameDay(a, b time.Time) bool {
 // order they happened.
 func TimelineText(w io.Writer, t timeline.Report) {
 	p := &printer{w: w}
+	p.timelineHead(t)
+	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
+	p.line("")
+	p.timelineBody(t, nil)
+}
+
+// timelineHead says in a few lines what a timeline found.
+func (p *printer) timelineHead(t timeline.Report) {
 	var suspicious, refused, open int
 	addresses, accounts := map[string]bool{}, map[string]bool{}
 	for _, line := range t.Lines {
@@ -135,9 +152,12 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	if text := spreadSummary(t.Lines); text != "" {
 		p.wrapped("  ", "  ", text)
 	}
-	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
-	p.line("")
+}
 
+// timelineBody prints what the logs of each source prove, and then the
+// actions in the order they happened, each with its note when notes are
+// given: one for each line of the timeline.
+func (p *printer) timelineBody(t timeline.Report, notes []string) {
 	if len(t.Sources) == 0 {
 		p.wrapped("", "  ", "No log was read.")
 	}
@@ -146,7 +166,7 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	}
 
 	day := ""
-	for _, e := range entries(t.Lines) {
+	for _, e := range entries(t.Lines, notes) {
 		if d := e.At.UTC().Format("2006-01-02"); d != day {
 			day = d
 			p.line("")
@@ -250,15 +270,20 @@ func (p *printer) timelineSource(s timeline.Source) {
 	}
 	p.wrapped(fmt.Sprintf("%-12s%-8s", s.State, s.Source), sourceColumn, text)
 	if len(s.Missing) > 0 {
-		var parts []string
-		for _, m := range s.Missing {
-			parts = append(parts, fmt.Sprintf("from %s to %s", m.From.UTC().Format(buildTime), m.To.UTC().Format(buildTime)))
-		}
-		p.wrapped(sourceColumn, sourceColumn+"  ", "No log covers: "+strings.Join(parts, "; ")+". What was done then would not show.")
+		p.wrapped(sourceColumn, sourceColumn+"  ", "No log covers: "+notCovered(s.Missing)+". What was done then would not show.")
 	}
 	if s.Unread > 0 {
 		p.wrapped(sourceColumn, sourceColumn+"  ", fmt.Sprintf("%s of its log could not be read and may be an action of that time.", countVerb(s.Unread, "entry", "entries")))
 	}
+}
+
+// notCovered says the stretches of time that no log covers.
+func notCovered(missing []keyuse.Period) string {
+	var parts []string
+	for _, m := range missing {
+		parts = append(parts, fmt.Sprintf("from %s to %s", m.From.UTC().Format(buildTime), m.To.UTC().Format(buildTime)))
+	}
+	return strings.Join(parts, "; ")
 }
 
 // timelineColumn is as wide as a time of day and the longest source, with
@@ -330,6 +355,9 @@ func (p *printer) timelineEntry(e entry) {
 		p.wrapped(timelineColumn, timelineColumn+"  ", "MAY HAVE SPREAD: "+string(e.Spread))
 	case e.Spread != "":
 		p.wrapped(timelineColumn, timelineColumn+"  ", "tried, and refused: "+string(e.Spread))
+	}
+	if e.note != "" {
+		p.wrapped(timelineColumn, timelineColumn+"  ", e.note)
 	}
 }
 

@@ -72,6 +72,24 @@ func unnamed(s string) string {
 	return digest.ReplaceAllString(keyName.ReplaceAllString(s, removed), removed)
 }
 
+// Action, Account and NamesKey are the guard for a report that prints a
+// timeline next to something else it knows about the same record: what
+// it prints beside the lines is held to what the lines are held to.
+
+// Action returns what a timeline keeps of the action of an event: the
+// name of the operation, and nothing after it.
+func Action(action string) string { return operation(action) }
+
+// Account returns what a timeline keeps of the account of an event: who
+// acted, without the name of a key and without what a word says is a
+// secret.
+func Account(account string) string { return identity(account) }
+
+// NamesKey reports whether a text holds something in the form of a key's
+// name: the ID of a key, a digest, a fingerprint, the public half of a
+// key or a long number in hexadecimal.
+func NamesKey(text string) bool { return unnamed(text) != text }
+
 // operationName is the form of an action: one word, as the sources
 // write the names of their operations. "sts:GetCallerIdentity",
 // "org.add_member", "Microsoft.Storage/storageAccounts/listKeys/action".

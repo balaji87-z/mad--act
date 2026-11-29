@@ -498,6 +498,57 @@ func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 	}
 }
 
+// What a report prints beside a timeline goes through the same guard as
+// the lines: the three entrances for it keep what a line keeps.
+func TestTheGuardForWhatStandsBesideATimeline(t *testing.T) {
+	for _, c := range named {
+		for what, kept := range map[string]string{"action": Action("sts:GetCallerIdentity " + c.text), "account": Account(c.text)} {
+			if strings.Contains(kept, c.planted) {
+				t.Errorf("%q as %s keeps %q", c.text, what, kept)
+			}
+		}
+		if Action(c.text) != operation(c.text) || Account(c.text) != identity(c.text) {
+			t.Errorf("%q is not kept as a line keeps it", c.text)
+		}
+	}
+	for _, text := range []string{accessKey, sessionID, "key " + accessKey, hex32, "x" + hex64, "sha256:" + hex64, "MD5:" + pairs, pairs, googleKey} {
+		if !NamesKey(text) {
+			t.Errorf("%q is not taken for the name of a key", text)
+		}
+	}
+	// The names a team gives its keys are names.
+	for _, text := range []string{"", "AWS_DEPLOY_KEY", "RELEASE_BOT_TOKEN", "AZURE_CREDENTIALS", "deploy key 2", "npm token / publish", "prod.db-password", keyUUID} {
+		if NamesKey(text) {
+			t.Errorf("%q is taken for the name of a key", text)
+		}
+	}
+
+	// The kind of an action, as a line of the same action says it.
+	for _, c := range []struct {
+		source, action string
+		want           Spread
+	}{
+		{activity.AWS, "iam:CreateAccessKey", KeyMade},
+		{activity.AWS, "iam:CreateAccessKey " + accessKey, KeyMade},
+		{activity.AWS, "iam:CreateAccessKey/" + accessKey, KeyMade},
+		{activity.GitHub, "git.push (forced)", CodePushed},
+		{activity.Azure, "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE", MemberAdded},
+		{activity.AWS, "sts:GetCallerIdentity", ""},
+		{activity.AWS, "git.push", ""},
+		{activity.AWS, accessKey, ""},
+		{activity.Trap, activity.TrapKeyUsed, ""},
+	} {
+		if got := SpreadOf(c.source, c.action); got != c.want {
+			t.Errorf("%s %q is said to be %q, expected %q", c.source, c.action, got, c.want)
+		}
+		if c.source != activity.Trap {
+			if line := listed(t, stolen(c.source, c.action, thief, false)); line.Spread != SpreadOf(c.source, c.action) {
+				t.Errorf("%s %q: the line says %q", c.source, c.action, line.Spread)
+			}
+		}
+	}
+}
+
 // Whatever a resource holds, what is kept of it is its beginning, and
 // holds neither a word that says a secret or a key is named next nor the
 // name of a key.

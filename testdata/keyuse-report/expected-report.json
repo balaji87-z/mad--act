@@ -1,0 +1,554 @@
+{
+  "since": "2026-01-12T09:35:00Z",
+  "until": "2026-01-12T18:00:00Z",
+  "keys": [
+    {
+      "name": "AWS_DEPLOY_KEY",
+      "source": "aws",
+      "state": "UNFAMILIAR",
+      "before": {
+        "events": 9,
+        "first": "2026-01-05T09:10:10Z",
+        "last": "2026-01-12T09:05:12Z",
+        "addresses": [
+          "198.51.100.7",
+          "198.51.100.8"
+        ],
+        "accounts": [
+          "arn:aws:iam::123456789012:user/ci-deploy"
+        ]
+      },
+      "uses": 12,
+      "as_before": 2,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "arn:aws:iam::123456789012:user/ci-deploy",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 9,
+          "first": "2026-01-12T10:31:07Z",
+          "last": "2026-01-12T10:36:25Z",
+          "refused": 1,
+          "actions": [
+            "sts:GetCallerIdentity",
+            "iam:ListUsers",
+            "secretsmanager:GetSecretValue",
+            "kms:Decrypt",
+            "s3:GetObject"
+          ],
+          "in_timeline": 9
+        },
+        {
+          "ip": "192.0.2.44",
+          "account": "arn:aws:iam::123456789012:user/ci-deploy",
+          "new_ip": true,
+          "events": 1,
+          "first": "2026-01-12T12:20:00Z",
+          "last": "2026-01-12T12:20:00Z",
+          "refused": 1,
+          "actions": [
+            "sts:GetCallerIdentity"
+          ],
+          "in_timeline": 1
+        }
+      ],
+      "in_timeline": 10
+    },
+    {
+      "name": "RELEASE_BOT_TOKEN",
+      "source": "github",
+      "state": "UNFAMILIAR",
+      "before": {
+        "events": 3,
+        "first": "2026-01-06T10:00:00Z",
+        "last": "2026-01-12T09:00:00Z",
+        "addresses": [
+          "198.51.100.7",
+          "198.51.100.8"
+        ],
+        "accounts": [
+          "acme-build-bot"
+        ]
+      },
+      "uses": 4,
+      "as_before": 1,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "acme-build-bot",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 2,
+          "first": "2026-01-12T10:31:40Z",
+          "last": "2026-01-12T10:34:52Z",
+          "actions": [
+            "git.clone",
+            "git.push"
+          ],
+          "could_spread": [
+            "code push"
+          ],
+          "in_timeline": 2
+        }
+      ],
+      "not_compared": [
+        {
+          "ip": "",
+          "account": "acme-build-bot",
+          "events": 1,
+          "first": "2026-01-12T10:40:00Z",
+          "last": "2026-01-12T10:40:00Z",
+          "actions": [
+            "org.add_member"
+          ],
+          "could_spread": [
+            "new member"
+          ],
+          "in_timeline": 1
+        }
+      ],
+      "in_timeline": 3,
+      "may_have_spread": {
+        "code push": 1,
+        "new member": 1
+      }
+    },
+    {
+      "name": "AZURE_CREDENTIALS",
+      "source": "azure",
+      "state": "TRIED",
+      "before": {
+        "events": 2,
+        "first": "2026-01-07T12:00:00Z",
+        "last": "2026-01-11T12:00:00Z",
+        "addresses": [
+          "198.51.100.7"
+        ],
+        "accounts": [
+          "3f2a1b0c-0000-4000-8000-0000000000aa"
+        ]
+      },
+      "uses": 2,
+      "as_before": 0,
+      "unfamiliar": [
+        {
+          "ip": "203.0.113.66",
+          "account": "3f2a1b0c-0000-4000-8000-0000000000aa",
+          "new_ip": true,
+          "used_trap_key": true,
+          "events": 2,
+          "first": "2026-01-12T10:41:10Z",
+          "last": "2026-01-12T10:42:30Z",
+          "refused": 2,
+          "actions": [
+            "Microsoft.Storage/storageAccounts/listKeys/action",
+            "Microsoft.Authorization/roleAssignments/write"
+          ],
+          "could_spread": [
+            "new member"
+          ],
+          "in_timeline": 2
+        }
+      ],
+      "in_timeline": 2,
+      "tried_and_refused": {
+        "new member": 1
+      }
+    },
+    {
+      "name": "DOCS_TOKEN",
+      "source": "github",
+      "state": "UNKNOWN",
+      "why": "the record shows no use of this key before the incident began, so there is nothing to compare its later uses with: read logs that start earlier",
+      "before": {
+        "events": 0,
+        "first": "0001-01-01T00:00:00Z",
+        "last": "0001-01-01T00:00:00Z"
+      },
+      "uses": 1,
+      "as_before": 0,
+      "not_compared": [
+        {
+          "ip": "192.0.2.80",
+          "account": "acme-docs-bot",
+          "events": 1,
+          "first": "2026-01-12T10:45:00Z",
+          "last": "2026-01-12T10:45:00Z",
+          "actions": [
+            "git.clone"
+          ],
+          "in_timeline": 1
+        }
+      ],
+      "in_timeline": 1
+    },
+    {
+      "name": "GCP_DEPLOY_KEY",
+      "source": "gcp",
+      "state": "UNKNOWN",
+      "why": "the logs of this source that were read do not cover the whole time from the start of the incident to its end: a use of this key in the rest would not show",
+      "before": {
+        "events": 2,
+        "first": "2026-01-06T10:05:00Z",
+        "last": "2026-01-10T10:05:00Z",
+        "addresses": [
+          "198.51.100.7"
+        ],
+        "accounts": [
+          "deploy@acme-prod.iam.gserviceaccount.com"
+        ]
+      },
+      "uses": 1,
+      "as_before": 1,
+      "not_covered": [
+        {
+          "from": "2026-01-12T12:00:00Z",
+          "to": "2026-01-12T18:00:00Z"
+        }
+      ],
+      "in_timeline": 0
+    },
+    {
+      "name": "AWS_BACKUP_KEY",
+      "source": "aws",
+      "state": "NOT USED",
+      "before": {
+        "events": 0,
+        "first": "0001-01-01T00:00:00Z",
+        "last": "0001-01-01T00:00:00Z"
+      },
+      "uses": 0,
+      "as_before": 0,
+      "in_timeline": 0
+    }
+  ],
+  "activity": {
+    "state": "SUSPICIOUS",
+    "trap_key_uses": 1,
+    "by_an_exposed_key": 16,
+    "by_no_exposed_key": 0,
+    "timeline": [
+      {
+        "at": "2026-01-12T10:30:55Z",
+        "source": "trap",
+        "action": "trap-key.used",
+        "account": "",
+        "ip": "203.0.113.66",
+        "resource": "acme/checkout-api",
+        "secret_or_key_name_left_out": true,
+        "why": [
+          "trap key used"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:31:07Z",
+        "source": "aws",
+        "action": "sts:GetCallerIdentity",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "account 123456789012",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:31:30Z",
+        "source": "aws",
+        "action": "iam:ListUsers",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "account 123456789012",
+        "refused": true,
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:31:40Z",
+        "source": "github",
+        "action": "git.clone",
+        "account": "acme-build-bot",
+        "ip": "203.0.113.66",
+        "resource": "acme/checkout-api",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "RELEASE_BOT_TOKEN"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:32:12Z",
+        "source": "aws",
+        "action": "secretsmanager:GetSecretValue",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "",
+        "secret_or_key_name_left_out": true,
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:32:40Z",
+        "source": "aws",
+        "action": "kms:Decrypt",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:kms:eu-west-1:123456789012",
+        "secret_or_key_name_left_out": true,
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:34:52Z",
+        "source": "github",
+        "action": "git.push",
+        "account": "acme-build-bot",
+        "ip": "203.0.113.66",
+        "resource": "acme/checkout-api",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "could_spread": "code push",
+        "exposed_keys": [
+          "RELEASE_BOT_TOKEN"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:36:15Z",
+        "source": "aws",
+        "action": "s3:GetObject",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:s3:::acme-builds/releases/checkout-api.tgz",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:36:16Z",
+        "source": "aws",
+        "action": "s3:GetObject",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:s3:::acme-builds/releases/billing-api.tgz",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:36:18Z",
+        "source": "aws",
+        "action": "s3:GetObject",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:s3:::acme-builds/releases/web-shop.tgz",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:36:21Z",
+        "source": "aws",
+        "action": "s3:GetObject",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:s3:::acme-builds/releases/docs-site.tgz",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:36:25Z",
+        "source": "aws",
+        "action": "s3:GetObject",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "203.0.113.66",
+        "resource": "arn:aws:s3:::acme-builds/releases/admin-panel.tgz",
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:40:00Z",
+        "source": "github",
+        "action": "org.add_member",
+        "account": "acme-build-bot",
+        "ip": "",
+        "resource": "acme, user new-helper-9",
+        "why": [
+          "no address"
+        ],
+        "could_spread": "new member",
+        "exposed_keys": [
+          "RELEASE_BOT_TOKEN"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:41:10Z",
+        "source": "azure",
+        "action": "Microsoft.Storage/storageAccounts/listKeys/action",
+        "account": "3f2a1b0c-0000-4000-8000-0000000000aa",
+        "ip": "203.0.113.66",
+        "resource": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles",
+        "refused": true,
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "exposed_keys": [
+          "AZURE_CREDENTIALS"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:42:30Z",
+        "source": "azure",
+        "action": "Microsoft.Authorization/roleAssignments/write",
+        "account": "3f2a1b0c-0000-4000-8000-0000000000aa",
+        "ip": "203.0.113.66",
+        "resource": "/subscriptions/00000000-0000-4000-8000-000000000001",
+        "refused": true,
+        "why": [
+          "address used a trap key",
+          "new address"
+        ],
+        "could_spread": "new member",
+        "exposed_keys": [
+          "AZURE_CREDENTIALS"
+        ]
+      },
+      {
+        "at": "2026-01-12T10:45:00Z",
+        "source": "github",
+        "action": "git.clone",
+        "account": "acme-docs-bot",
+        "ip": "192.0.2.80",
+        "resource": "acme/docs-site",
+        "why": [
+          "new address",
+          "new account"
+        ],
+        "exposed_keys": [
+          "DOCS_TOKEN"
+        ]
+      },
+      {
+        "at": "2026-01-12T12:20:00Z",
+        "source": "aws",
+        "action": "sts:GetCallerIdentity",
+        "account": "arn:aws:iam::123456789012:user/ci-deploy",
+        "ip": "192.0.2.44",
+        "resource": "account 123456789012",
+        "refused": true,
+        "why": [
+          "new address"
+        ],
+        "exposed_keys": [
+          "AWS_DEPLOY_KEY"
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "source": "github",
+        "state": "SUSPICIOUS",
+        "before": {
+          "events": 4,
+          "first": "2026-01-06T10:00:00Z",
+          "last": "2026-01-12T09:00:00Z"
+        },
+        "judged": 5,
+        "suspicious": 3,
+        "as_before": 1,
+        "not_compared": 1
+      },
+      {
+        "source": "aws",
+        "state": "SUSPICIOUS",
+        "before": {
+          "events": 11,
+          "first": "2026-01-05T09:10:10Z",
+          "last": "2026-01-12T09:05:12Z"
+        },
+        "judged": 14,
+        "suspicious": 10,
+        "refused": 2,
+        "as_before": 4,
+        "as_before_by_account_only": 1
+      },
+      {
+        "source": "gcp",
+        "state": "UNKNOWN",
+        "why": "the logs of this source that were read do not cover the whole time from the start of the incident to its end: what was done in the rest would not show",
+        "before": {
+          "events": 2,
+          "first": "2026-01-06T10:05:00Z",
+          "last": "2026-01-10T10:05:00Z"
+        },
+        "judged": 1,
+        "suspicious": 0,
+        "as_before": 1,
+        "not_covered": [
+          {
+            "from": "2026-01-12T12:00:00Z",
+            "to": "2026-01-12T18:00:00Z"
+          }
+        ]
+      },
+      {
+        "source": "azure",
+        "state": "SUSPICIOUS",
+        "before": {
+          "events": 2,
+          "first": "2026-01-07T12:00:00Z",
+          "last": "2026-01-11T12:00:00Z"
+        },
+        "judged": 2,
+        "suspicious": 2,
+        "refused": 2,
+        "as_before": 0
+      }
+    ]
+  }
+}

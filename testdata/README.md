@@ -199,3 +199,15 @@ The record says which key each action was done with, by which program and under 
 What the timeline refuses and what it leaves out is tried in `internal/timeline/guard_test.go` and at the end of `internal/report/timeline_test.go`, with made-up tokens, keys and passwords that are put together in the tests, so that no file here holds the shape of one: an event with one of ten kinds of secret in any of its six texts gives no timeline and a message that does not repeat it, and thirty texts that a record would keep (the ID of an access key, the SHA-256 of a token, `password: ...`, `AccountKey=...`) come out of the timeline without the name or the value, as JSON and as printed.
 
 The cases that the story does not hold (an address or an account that was only ever refused before, the moment the incident began, the team's own addresses, a new account from a known address, actions without an address, a trap key used before the time given, partial logs and unread entries) are small records written out in `internal/timeline/timeline_test.go`.
+
+## Key-use report
+
+`keyuse-report/` holds what `internal/report` prints when it puts the key-use findings and the timeline in one report: `expected-report.txt` for people and `expected-report.json`. No command writes it yet. It is made from the record of `timeline/` (`activity.jsonl`, 42 events) and the six exposed keys of `keyuse/`, with the Google Cloud log stopping at noon as in the tests of the timeline, so `GCP_DEPLOY_KEY` is UNKNOWN here and not FAMILIAR.
+
+| Part of the report | What it holds |
+|---|---|
+| the first lines | 2 of 6 keys used from an address or account that is new for them; 16 actions stand out, 2 may have spread the attack; all 16 listed actions besides the use of the trap key were done with an exposed key |
+| the exposed keys | the six keys with the answers of `keyuse/`, each with how many of its uses are in the timeline: 10 of 12 for AWS_DEPLOY_KEY, 3 of 4 for RELEASE_BOT_TOKEN (a code push and a new member), both uses of AZURE_CREDENTIALS (a new member, refused), the one use of DOCS_TOKEN |
+| the timeline | the 17 lines of `timeline/expected-timeline.txt`, each but the trap key's with the name of its key under it |
+
+The keys are given to the tests by their IDs, and the record names a key, a program and an entry for most events. None of that is in either expected file, and neither is the name of a secret: a test fails if it gets there. What the story does not hold (an action done with a key that is not on the list, two keys used in one second, two keys that sign in as one account, a use that stands out for the key and not for its account, a record with a token in it, a key called by its ID) is in small made-up records in `internal/report/keyuse_test.go`.

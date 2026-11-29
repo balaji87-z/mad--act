@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading have no command yet; three parts under them were built on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), the comparison that tells from such a record whether an exposed key was used from an unfamiliar address or account after an incident began (see "How the key-use check works"), and the timeline that lists what stands out in such a record in the order it happened, without reading which key an action was done with, and says which of those actions are of a kind that spreads an attack: a new key, a new member, a code push, a package release (see "How the activity timeline works"). Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading have no command yet; four parts under them were built on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), the comparison that tells from such a record whether an exposed key was used from an unfamiliar address or account after an incident began (see "How the key-use check works"), the timeline that lists what stands out in such a record in the order it happened, without reading which key an action was done with, and says which of those actions are of a kind that spreads an attack: a new key, a new member, a code push, a package release (see "How the activity timeline works"), and one report that holds the key-use findings and that timeline together and says which exposed key each listed action was done with (see "How the key-use report works"). Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two the common record of activity, the key-use comparison and the timeline of suspicious activity are built, as code with tests; no command runs them yet. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two the common record of activity, the key-use comparison, the timeline of suspicious activity and one report on both are built, as code with tests; no command runs them yet. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -559,7 +559,8 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 | D1 | Groundwork for key-use checks (4) and signs it already spread (6): one common record for what audit logs say was done, with readers for logs exported from GitHub, AWS, Google Cloud and Azure. No command yet, and no connection to any service. | Built on 2026-11-29 |
 | D2 | The key-use check (4) as code: given a record and the exposed keys, it compares what each key did after the incident began with what it did before, and flags a key that was used from an address or by an account it was never used from. Refused requests are told from ones that went through. No command yet, and no connection to any service. | Built on 2026-11-29 |
 | D3 | The timeline of suspicious activity, as code: given a record, it lists the actions that stand out after the incident began, the earliest first, with why each is there, and prints them for people. It goes only by what an event says about the action (when, what, which account, which address, to what) and never by which key it was done with. A record that holds something shaped like a secret gives no timeline, and the name of a secret or a key is left out of every text. Each action it lists is sorted by the name of its operation: a new key, a new member, a code push and a package release are marked as the kinds that spread an attack (6), and the rest are of no kind. No command yet, and no connection to any service. | Built on 2026-11-29 |
-| D, the rest | A command that runs the key-use check and the timeline and prints their answers; which secrets of a build are which keys in the logs; the rest of the signs that the attack spread under the team's name (6): the timeline marks them among the actions it lists, and nothing looks for them among the others or in the package registries; reading the logs from the services directly. | Not started |
+| D4 | The key-use report, as code: one report on a record, with what the key-use check says about each exposed key and the timeline of what stands out, made from the same record, times and logs. Each listed action says which exposed key it was done with, each key says how many of its uses are in the timeline and whether they may have spread the attack, and the whole report is held to what the timeline is held to: no ID of a key, no name of a secret, and no report from a record that holds something shaped like a secret. No command yet, and no connection to any service. | Built on 2026-11-29 |
+| D, the rest | A command that reads the logs and the list of exposed keys and prints the key-use report; which secrets of a build are which keys in the logs; the rest of the signs that the attack spread under the team's name (6): the timeline marks them among the actions it lists, and nothing looks for them among the others or in the package registries; reading the logs from the services directly. | Not started |
 
 How the drill works:
 
@@ -792,7 +793,7 @@ What it cannot tell, by how it works:
 
 Tried on the made-up record only: 32 events, six exposed keys, one of each answer and UNFAMILIAR twice, in `testdata/keyuse/expected-findings.json`. No real log has been judged with it.
 
-Not built in step D2: a command and a report for people; working out which secret of a build is which key in a log (the scan knows a secret by its name, such as `AWS_DEPLOY_KEY`; the logs know it by its ID); following keys made with a stolen key; telling a build machine from a thief by anything but the address and the account, such as the program that made the request or the hour; and the signs that the attack spread.
+Not built in step D2: a command (the report for people is step D4, below); working out which secret of a build is which key in a log (the scan knows a secret by its name, such as `AWS_DEPLOY_KEY`; the logs know it by its ID); following keys made with a stolen key; telling a build machine from a thief by anything but the address and the account, such as the program that made the request or the hour; and the signs that the attack spread.
 
 How the activity timeline works (step D3):
 
@@ -944,7 +945,114 @@ What it cannot tell, by how it works:
 
 Tried on the made-up record only: 42 events give a timeline of 17 lines, in `testdata/timeline/expected-timeline.json` and, as printed, `expected-timeline.txt`. Three of the lines are of a kind: the thief's push, the member added without an address, and the role the thief asked for and was refused. A new key and a package release are tried in small made-up records in the tests. No real log has been read with it: the names of the operations were taken on 2026-11-29 from what GitHub, AWS, Google and Microsoft document for their logs, and none was seen in a log of our own.
 
-Not built in step D3: a command; the timeline and the key-use findings in one report; looking for the four kinds among the actions that are not listed, and for new versions of the team's packages at the registries, which is the rest of what "signs it already spread" needs; following what a new key or a new member did afterwards; telling a build machine from a thief by the program or the hour; and reading the logs from the services directly. For the timeline, the key-use check gained two small entrances to code it already had (are the options valid, what do the logs of a source leave open), and what it answers is unchanged.
+Not built in step D3: a command; looking for the four kinds among the actions that are not listed, and for new versions of the team's packages at the registries, which is the rest of what "signs it already spread" needs; following what a new key or a new member did afterwards; telling a build machine from a thief by the program or the hour; and reading the logs from the services directly. For the timeline, the key-use check gained two small entrances to code it already had (are the options valid, what do the logs of a source leave open), and what it answers is unchanged.
+
+How the key-use report works (step D4):
+
+The key-use check (step D2) answers for one key at a time, and the timeline (step D3) tells what was done in what order. Whoever has to respond needs both on one page, and needs to know how they fit: which of the actions that stand out were done with a key on the list, and which were not. Step D4 is the code that makes that page. It is `NewKeyUse`, `KeyUseText` and `KeyUseJSON` in `internal/report/keyuse.go`, with tests on the made-up record of the timeline and its six exposed keys. No command runs it yet and it asks no service for anything.
+
+It is given what the two are given, once: the record; the exposed keys, as the logs name them; when the incident began and when the time to check ends; which logs were read, with the time each covers; and, if the team wants, its own addresses. The key-use check and the timeline are each run on that, unchanged, so the two parts cannot disagree about the time, the logs or what a trap key means.
+
+The report has three parts, in this order:
+
+| Part | What it says |
+|---|---|
+| The first lines | For the keys: the answer that needs attention soonest ("2 of 6 were used from an address or by an account that is new for them"), and how many keys have each answer. For the logs: the first lines of the timeline as they are, with what may have spread. Then how many of the listed actions were done with an exposed key and how many with none. |
+| Exposed keys | One entry for each key, the one that needs attention soonest first: its answer, how often it was used and how often before, each address and account that is new for it, what was done from there, how many of its uses are in the timeline, and whether those may have spread the attack. |
+| Suspicious activity | The timeline of step D3: what the logs of each source prove, then the actions in the order they happened. Under each action stands the exposed key it was done with, or "none of the exposed keys". |
+
+Where the two meet:
+
+| What | How it is told |
+|---|---|
+| Which exposed key a listed action was done with | The timeline says which event of the record each of its lines is, and the key-use check is asked which keys that event is a use of: the key the log names for it, or, when the log names none, the keys that sign in as its account. Mostly that is one key or none. Azure's log names no key, so two keys that sign in as one account are both named ("A or B"). |
+| An action done with none of the exposed keys | It is marked, and the first lines count such actions: "it may be a colleague, or a key that is not on the list". This is how a key that nobody knew was exposed shows up. |
+| How many uses of a key are in the timeline | Counted for each key and for each address and account it was used from. A use that is new for the key and not for its account (the account acted from that address before, with another key) is not a line of the timeline; the entry says "not in the timeline" and still names what was done. |
+| Whether a key may have spread the attack | From the kinds of its lines in the timeline (step D3): "MAY HAVE SPREAD: 1 new member and 1 code push" under the key, or "Tried, and refused" when every such action was refused. The operations of each address are also named with their kinds, so a new key made from an address that is not in the timeline is still marked. |
+
+What it takes from the key-use findings, and what it leaves behind:
+
+| Of a finding | In the report |
+|---|---|
+| the name the team gave the key, and its source | as given. The name has to be a name: a key called by its own ID, by a digest or by something shaped like a secret gives no report, and neither do two keys with one name |
+| the answer, the reason when it is UNKNOWN, the counts, the times, what the logs do not cover | as they are |
+| the addresses | as they are |
+| the accounts | as a timeline keeps an account: without what a word in it says is a secret or a key |
+| the operations | as a timeline keeps an action: the name, and nothing after it |
+| the ID of the key (`key_id`) | left behind |
+| what the operations were done to (`resources`), which names secrets | left behind; a listed action says where, without the name |
+| the programs that did them (`user_agents`) | left behind |
+
+So the whole report is held to what the timeline is held to. A record with something shaped like a secret in any field of any event gives no report, and the message names the event and the field and does not repeat what was found. As JSON the timeline part is the timeline's own JSON with `exposed_keys` added to a line that has any, and a test fails when the two differ in anything else.
+
+A made-up example, as it is printed (shortened; the whole is `testdata/keyuse-report/expected-report.txt`):
+
+```
+Exposed keys since 2026-01-12 at 09:35 UTC: 2 of 6 were used from an address or by an account
+  that is new for them. Checked to 2026-01-12 at 18:00 UTC.
+  Of the 6 keys: 2 UNFAMILIAR, 1 TRIED, 2 UNKNOWN, 1 NOT USED.
+Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.
+  2 of the actions listed may have spread the attack: 1 new member and 1 code push. What such an
+  action made or changed is still there when the stolen keys have been replaced. 1 more of such
+  a kind was refused: 1 new member.
+  Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say
+  which.
+
+Exposed keys
+
+UNFAMILIAR  RELEASE_BOT_TOKEN (github)
+            Used 4 times since the incident began: 2 from an address or by an account that is
+            new for it, 1 that could not be compared, 1 as before. Before the incident: 3 uses
+            from 2 addresses, from 2026-01-06 on.
+            - from 203.0.113.66 by acme-build-bot: 2 actions, on 2026-01-12 from 10:31:40 to
+                10:34:52 UTC; new address for this key; this address used a trap key
+                did: git.clone, git.push; of a kind that spreads an attack: code push
+            - with no address by acme-build-bot: 1 action, on 2026-01-12 at 10:40:00 UTC; not
+                compared: the log gives no address
+                did: org.add_member; of a kind that spreads an attack: new member
+            In the timeline: 3 of these 4 uses.
+            MAY HAVE SPREAD: 1 new member and 1 code push.
+NOT USED    AWS_BACKUP_KEY (aws)
+            The record shows no use of this key, before the incident or since.
+            The logs of this source cover all of the time, so it was not used.
+
+Suspicious activity
+
+SUSPICIOUS  github  3 of 5 actions stand out; 1 more could not be compared. Compared with 4
+                    actions before the incident, from 2026-01-06 on.
+
+2026-01-12, times in UTC
+
+  10:34:52  github  git.push on acme/checkout-api
+                    by acme-build-bot from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    MAY HAVE SPREAD: code push
+                    exposed key: RELEASE_BOT_TOKEN
+```
+
+Choices made:
+
+- **Both parts are made by the code that makes them alone.** The report runs the key-use check and the timeline and adds nothing of its own to what either decides. A test compares the timeline inside the report with the timeline of the same record, line for line and as JSON, and the keys with the findings of the check; the expected files of steps D2 and D3 did not change.
+- **A line is put with a key by the event it was made of, not by a guess.** The timeline gained one entrance, which says for each line which event of the record it is, and the key-use check one, which says whether an event is a use of a key. The timeline still reads nothing about keys: the report asks the check, with the event. Two actions of one second, by one account from one address, done with two keys, are told apart; a test tries that, and gives the events in another order.
+- **The report itself reads no key.** Its code names no field that holds the ID of a key, a program, an entry of a log or what an action was done to, and its findings have no place for them. A test reads the source and fails if that changes.
+- **Keys are called by the names they were given, and by nothing else.** The report is about the exposed keys, so it has to name them, and the name is what the team calls a key (`AWS_DEPLOY_KEY`). That is the one thing in it that a timeline alone does not have: who must not learn which keys were exposed gets the timeline of step D3.
+- **The stricter rule wins.** The findings of step D2 keep the ID of a key, the programs and the resources; the timeline keeps none. A report that holds both follows the timeline.
+- **The two parts may count differently, and say so.** A key is compared with its own earlier uses, an action with what its account did before. The first lines say that, each key says how many of its uses are in the timeline, and an address whose uses are not there says "not in the timeline". Nothing is moved from one part to the other to make the numbers agree.
+- **The use of a trap key is done with no exposed key, and is not counted as such.** It is a line of the timeline with nothing under it, and the sentence about the keys begins "Besides the use of the trap key".
+- **Without keys the report is the timeline.** With no key given it says so in its first line, and the rest is what step D3 prints, with nothing under the actions.
+- **Actions that differ only in the key are two entries.** The print still folds repeats, and a repeat done with another key is not a repeat.
+
+What it cannot tell, by how it works:
+
+- **Everything the two parts cannot tell.** The limits of the key-use check and of the timeline apply, each to its part.
+- **Which of two keys, where the log names none.** An action that the log gives an account for and no key is put with every exposed key that signs in as that account.
+- **Whether an action "with none of the exposed keys" is a thief.** It may be a colleague on a new network. The report says that a key may be missing from the list; it does not say that one is.
+- **What a key did where its uses are not in the timeline, beyond the names of the operations.** For those the report has the operations and their kinds, not the order, the times of each or which of them were refused.
+- **Which key in the service a name stands for.** The report does not print the ID of a key, so the team has to know from its own list which key `AWS_DEPLOY_KEY` is.
+
+Tried on the made-up record only: the 42 events of `testdata/timeline` and the six exposed keys of step D2 give the report in `testdata/keyuse-report`. All 16 listed actions that are not the use of the trap key were done with an exposed key: 10 with `AWS_DEPLOY_KEY`, 3 with `RELEASE_BOT_TOKEN`, 2 with `AZURE_CREDENTIALS` and 1 with `DOCS_TOKEN`. What the story does not hold (an action with a key that is not on the list, two keys in one second, two keys with one account, a use that stands out for the key and not for the account, a record or a key name that is refused) is in small made-up records in `internal/report/keyuse_test.go`. No real log has been read with it.
+
+Not built in step D4: a command that reads exported logs and a list of exposed keys and prints this report; the report as a page or in Markdown; following what a new key or a new member did afterwards; and leaving the names of the keys out for readers who should not learn them.
 
 ### The test on a real attack
 

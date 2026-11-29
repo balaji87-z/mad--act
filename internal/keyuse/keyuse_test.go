@@ -525,6 +525,54 @@ func TestWhatCannotBeLookedForIsRefused(t *testing.T) {
 	}
 }
 
+// Did is how the check tells which events are uses of a key, and a
+// report can ask it the same: an event that names a key is a use of that
+// key only, an event that names none is found by its account, and the
+// uses a finding counts are the events Did says yes to.
+func TestWhichEventsAreUsesOfAKey(t *testing.T) {
+	event := func(source, keyID, account string) activity.Event {
+		return activity.Event{At: since, Source: source, Action: "sts:GetCallerIdentity", Account: account, KeyID: keyID}
+	}
+	hex := "sha256:f1fc421f9c24e4c55dd2cbc7abdc0459fde29afdc56a1406886d2c3798291d02"
+	byID := Key{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: awsKey}
+	byBoth := Key{Name: "DOCS_TOKEN", Source: activity.GitHub, KeyID: hex, Account: "acme-docs-bot"}
+	byAccount := Key{Name: "AZURE_CREDENTIALS", Source: activity.Azure, Account: "3f2a1b0c-0000-4000-8000-0000000000aa"}
+	for _, c := range []struct {
+		what string
+		key  Key
+		e    activity.Event
+		want bool
+	}{
+		{"the key the event names", byID, event(activity.AWS, awsKey, user), true},
+		{"the same, by another account", byID, event(activity.AWS, awsKey, "someone-else"), true},
+		{"another key of the same account", byID, event(activity.AWS, "AKIAI44QH8DHBEXAMPLE", user), false},
+		{"no key named, and the key has no account", byID, event(activity.AWS, "", user), false},
+		{"the same ID in another log", byID, event(activity.GCP, awsKey, user), false},
+		{"a token named by its SHA-256 in base64", byBoth, event(activity.GitHub, "sha256:8fxCH5wk5MVd0svHq9wEWf3imv3FahQGiG0sN5gpHQI=", "x"), true},
+		{"no key named, by the account of the key", byBoth, event(activity.GitHub, "", "Acme-Docs-Bot"), true},
+		{"another key named, by the account of the key", byBoth, event(activity.GitHub, "sha256:"+strings.Repeat("ab", 32), "acme-docs-bot"), false},
+		{"a log that names no key", byAccount, event(activity.Azure, "", "3F2A1B0C-0000-4000-8000-0000000000AA"), true},
+		{"another account", byAccount, event(activity.Azure, "", "someone-else"), false},
+	} {
+		if got := c.key.Did(c.e); got != c.want {
+			t.Errorf("%s: %v, expected %v", c.what, got, c.want)
+		}
+	}
+
+	events := sampleRecord(t)
+	for _, f := range sampleReport(t).Findings {
+		uses := 0
+		for _, e := range events {
+			if f.Key.Did(e) && !e.At.Before(since) {
+				uses++
+			}
+		}
+		if uses != f.Uses {
+			t.Errorf("%s: %d events since the incident began are uses of it, and the finding counts %d", f.Key.Name, uses, f.Uses)
+		}
+	}
+}
+
 // The findings name keys and never hold one: nothing in them is shaped
 // like a secret, and they are made only of what the record holds.
 func TestTheFindingsHoldNoSecret(t *testing.T) {

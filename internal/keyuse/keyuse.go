@@ -442,7 +442,7 @@ func judge(key Key, events []activity.Event, opts Options, trapped map[string]ti
 	var uses []activity.Event
 	addresses, accounts := map[string]bool{}, map[string]bool{}
 	for _, e := range events {
-		if !key.did(e) {
+		if !key.Did(e) {
 			continue
 		}
 		// A use from an address that had used a trap key is judged also
@@ -513,10 +513,10 @@ func judge(key Key, events []activity.Event, opts Options, trapped map[string]ti
 	return finding
 }
 
-// did reports whether an event is a use of the key. An event that names
+// Did reports whether an event is a use of the key. An event that names
 // a key is a use of that key and of no other, whoever the account is; an
 // event that names none is found by its account.
-func (k Key) did(e activity.Event) bool {
+func (k Key) Did(e activity.Event) bool {
 	switch {
 	case e.Source != k.Source:
 		return false

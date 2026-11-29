@@ -142,3 +142,9 @@ var kinds = func() map[string]map[string]Spread {
 func spread(source, action string) Spread {
 	return kinds[source][strings.ToLower(strings.TrimSuffix(action, " "+removed))]
 }
+
+// SpreadOf returns the way an action of a log carries an attack further,
+// or "", as a line of a timeline would say it of the same action: the
+// action is taken as an event has it, and is sorted by what a timeline
+// keeps of it.
+func SpreadOf(source, action string) Spread { return spread(source, operation(action)) }

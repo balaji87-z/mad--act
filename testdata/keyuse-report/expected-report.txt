@@ -1,0 +1,161 @@
+Exposed keys since 2026-01-12 at 09:35 UTC: 2 of 6 were used from an address or by an account
+  that is new for them. Checked to 2026-01-12 at 18:00 UTC.
+  Of the 6 keys: 2 UNFAMILIAR, 1 TRIED, 2 UNKNOWN, 1 NOT USED.
+Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.
+  From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on
+  2026-01-12 at 12:20:00 UTC. Checked to 2026-01-12 at 18:00 UTC.
+  A trap key was used 1 time. Nobody but a thief has a reason to use one, so nothing from an
+  address that used one is taken as usual.
+  1 action could not be compared, and is listed too: the log gives no address, and the account
+  did nothing like it before.
+  2 of the actions listed may have spread the attack: 1 new member and 1 code push. What such an
+  action made or changed is still there when the stolen keys have been replaced. 1 more of such
+  a kind was refused: 1 new member.
+  Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say
+  which.
+  Both parts are made from one record of what the logs say was done, with the same times and the
+  same logs. A use of a key is compared with the earlier uses of that key, and an action in the
+  timeline with what its account did before, so a use can stand out in one part and not in the
+  other. An action is put with an exposed key when the log names that key for it, or names no
+  key and gives the account the key signs in as.
+  A key is called by the name it was given. No key and no ID of a key is in this report, the
+  name of a secret or a key is left out of every text taken from the logs, and a record that
+  holds something shaped like a secret gives no report.
+
+Exposed keys
+
+UNFAMILIAR  AWS_DEPLOY_KEY (aws)
+            Used 12 times since the incident began: 10 from an address or by an account that is
+            new for it, 2 as before. Before the incident: 9 uses from 2 addresses, from
+            2026-01-05 on.
+            - from 203.0.113.66 by arn:aws:iam::123456789012:user/ci-deploy: 9 actions, 1
+                refused, on 2026-01-12 from 10:31:07 to 10:36:25 UTC; new address for this key;
+                this address used a trap key
+                did: sts:GetCallerIdentity, iam:ListUsers, secretsmanager:GetSecretValue and 2
+                  more
+            - from 192.0.2.44 by arn:aws:iam::123456789012:user/ci-deploy: 1 action, refused, on
+                2026-01-12 at 12:20:00 UTC; new address for this key
+                did: sts:GetCallerIdentity
+            In the timeline: 10 of these 12 uses.
+UNFAMILIAR  RELEASE_BOT_TOKEN (github)
+            Used 4 times since the incident began: 2 from an address or by an account that is
+            new for it, 1 that could not be compared, 1 as before. Before the incident: 3 uses
+            from 2 addresses, from 2026-01-06 on.
+            - from 203.0.113.66 by acme-build-bot: 2 actions, on 2026-01-12 from 10:31:40 to
+                10:34:52 UTC; new address for this key; this address used a trap key
+                did: git.clone, git.push; of a kind that spreads an attack: code push
+            - with no address by acme-build-bot: 1 action, on 2026-01-12 at 10:40:00 UTC; not
+                compared: the log gives no address
+                did: org.add_member; of a kind that spreads an attack: new member
+            In the timeline: 3 of these 4 uses.
+            MAY HAVE SPREAD: 1 new member and 1 code push.
+TRIED       AZURE_CREDENTIALS (azure)
+            Used 2 times since the incident began: 2 from an address or by an account that is
+            new for it. Before the incident: 2 uses from 1 address, from 2026-01-07 on.
+            Every action from there was refused. Whoever tried holds the key.
+            - from 203.0.113.66 by 3f2a1b0c-0000-4000-8000-0000000000aa: 2 actions, all refused,
+                on 2026-01-12 from 10:41:10 to 10:42:30 UTC; new address for this key; this
+                address used a trap key
+                did: Microsoft.Storage/storageAccounts/listKeys/action,
+                  Microsoft.Authorization/roleAssignments/write; of a kind that spreads an
+                  attack: new member
+            In the timeline: all 2 uses.
+            Tried, and refused: 1 new member.
+UNKNOWN     DOCS_TOKEN (github)
+            Used 1 time since the incident began: 1 that could not be compared. Before the
+            incident, the record shows no use of this key.
+            Not known: the record shows no use of this key before the incident began, so there
+            is nothing to compare its later uses with: read logs that start earlier.
+            - from 192.0.2.80 by acme-docs-bot: 1 action, on 2026-01-12 at 10:45:00 UTC; not
+                compared: nothing earlier to compare with
+                did: git.clone
+            In the timeline: this use.
+UNKNOWN     GCP_DEPLOY_KEY (gcp)
+            Used 1 time since the incident began: 1 as before. Before the incident: 2 uses from
+            1 address, from 2026-01-06 on.
+            Not known: the logs of this source that were read do not cover the whole time from
+            the start of the incident to its end: a use of this key in the rest would not show.
+            No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC. A use of
+              this key then would not show.
+            In the timeline: not this use. It does not stand out there.
+NOT USED    AWS_BACKUP_KEY (aws)
+            The record shows no use of this key, before the incident or since.
+            The logs of this source cover all of the time, so it was not used.
+
+Suspicious activity
+
+SUSPICIOUS  github  3 of 5 actions stand out; 1 more could not be compared. Compared with 4
+                    actions before the incident, from 2026-01-06 on.
+SUSPICIOUS  aws     10 of 14 actions stand out, 2 refused. Compared with 11 actions before the
+                    incident, from 2026-01-05 on.
+UNKNOWN     gcp     The logs of this source that were read do not cover the whole time from the
+                    start of the incident to its end: what was done in the rest would not show.
+                    Nothing stands out in the 1 action that was read. Compared with 2 actions
+                    before the incident, from 2026-01-06 on.
+                    No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC. What
+                      was done then would not show.
+SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions before the
+                    incident, from 2026-01-07 on.
+
+2026-01-12, times in UTC
+
+  10:30:55  trap    the trap key of acme/checkout-api was used
+                    from 203.0.113.66
+  10:31:07  aws     sts:GetCallerIdentity on account 123456789012
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AWS_DEPLOY_KEY
+  10:31:30  aws     iam:ListUsers on account 123456789012 (REFUSED)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AWS_DEPLOY_KEY
+  10:31:40  github  git.clone on acme/checkout-api
+                    by acme-build-bot from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: RELEASE_BOT_TOKEN
+  10:32:12  aws     secretsmanager:GetSecretValue on a secret or key (name left out)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AWS_DEPLOY_KEY
+  10:32:40  aws     kms:Decrypt on a secret or key of arn:aws:kms:eu-west-1:123456789012 (name
+                      left out)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AWS_DEPLOY_KEY
+  10:34:52  github  git.push on acme/checkout-api
+                    by acme-build-bot from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    MAY HAVE SPREAD: code push
+                    exposed key: RELEASE_BOT_TOKEN
+  10:36:15  aws     s3:GetObject on arn:aws:s3:::acme-builds/releases/checkout-api.tgz,
+                      arn:aws:s3:::acme-builds/releases/billing-api.tgz,
+                      arn:aws:s3:::acme-builds/releases/web-shop.tgz and 2 more (5 times, until
+                      10:36:25)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AWS_DEPLOY_KEY
+  10:40:00  github  org.add_member on acme, user new-helper-9
+                    by acme-build-bot
+                    not compared: no address, and this account did nothing like it before
+                    MAY HAVE SPREAD: new member
+                    exposed key: RELEASE_BOT_TOKEN
+  10:41:10  azure   Microsoft.Storage/storageAccounts/listKeys/action on
+                      /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles
+                      (REFUSED)
+                    by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    exposed key: AZURE_CREDENTIALS
+  10:42:30  azure   Microsoft.Authorization/roleAssignments/write on
+                      /subscriptions/00000000-0000-4000-8000-000000000001 (REFUSED)
+                    by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66
+                    this address used a trap key; new address for this account
+                    tried, and refused: new member
+                    exposed key: AZURE_CREDENTIALS
+  10:45:00  github  git.clone on acme/docs-site
+                    by acme-docs-bot from 192.0.2.80
+                    new address; new account
+                    exposed key: DOCS_TOKEN
+  12:20:00  aws     sts:GetCallerIdentity on account 123456789012 (REFUSED)
+                    by arn:aws:iam::123456789012:user/ci-deploy from 192.0.2.44
+                    new address for this account
+                    exposed key: AWS_DEPLOY_KEY

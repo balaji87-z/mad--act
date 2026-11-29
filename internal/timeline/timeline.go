@@ -201,8 +201,10 @@ type Report struct {
 	Sources []Source `json:"sources"`
 }
 
-// seen is all that the timeline takes from an event.
+// seen is all that the timeline takes from an event, with the place of
+// the event in the record it came in.
 type seen struct {
+	event    int
 	at       time.Time
 	source   string
 	action   string
@@ -285,21 +287,38 @@ func (u *usual) add(e seen) {
 // the key-use check: when the incident began, the end of the time to
 // check, the logs that were read and the team's own addresses.
 func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
+	report, _, err := Traced(events, opts)
+	return report, err
+}
+
+// Traced makes the timeline of a record as Of does, and says which event
+// each line was made of: from[i] is the place in events of the event
+// that is line i. The timeline itself is the same. With it, a report
+// that is told more about the events than a timeline reads, such as
+// which exposed key an action was done with, can say so beside the line
+// it belongs to, and the timeline still reads nothing of it.
+func Traced(events []activity.Event, opts keyuse.Options) (report Report, from []int, err error) {
 	if err := opts.Valid(); err != nil {
-		return Report{}, err
+		return Report{}, nil, err
 	}
 	all := make([]seen, 0, len(events))
 	for i, e := range events {
 		s, err := take(e)
 		if err != nil {
-			return Report{}, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
+			return Report{}, nil, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
 		}
+		s.event = i
 		all = append(all, s)
 	}
 	sort.SliceStable(all, func(i, j int) bool { return earlier(all[i], all[j]) })
 
 	since := opts.Since.UTC()
-	report := Report{Since: since, Until: opts.Until.UTC(), Lines: []Line{}}
+	report = Report{Since: since, Until: opts.Until.UTC(), Lines: []Line{}}
+	from = []int{}
+	list := func(line Line, e seen) {
+		report.Lines = append(report.Lines, line)
+		from = append(from, e.event)
+	}
 
 	// trapped are the addresses that used a trap key, with the first time
 	// each did.
@@ -346,7 +365,7 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 		if e.source == activity.Trap {
 			if e.trapUse() {
 				line.Why = []Reason{TrapKey}
-				report.Lines = append(report.Lines, line)
+				list(line, e)
 				report.TrapUses++
 			}
 			continue
@@ -382,7 +401,7 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 			if e.refused {
 				source.Refused++
 			}
-			report.Lines = append(report.Lines, line)
+			list(line, e)
 		case ours || (compared && e.ip != ""):
 			source.AsBefore++
 		case !compared:
@@ -393,7 +412,7 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 		default:
 			source.NotCompared++
 			line.Why = []Reason{NoAddress}
-			report.Lines = append(report.Lines, line)
+			list(line, e)
 		}
 	}
 
@@ -439,7 +458,7 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 		}
 		report.Sources = append(report.Sources, *source)
 	}
-	return report, nil
+	return report, from, nil
 }
 
 // usual0 stands for a source of which a log was read and no event.
