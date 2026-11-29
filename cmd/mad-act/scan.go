@@ -200,12 +200,7 @@ func scanFor(name, usage string, args []string, stderr io.Writer, more func(*fla
 		return fail(err)
 	}
 
-	token := ""
-	for _, name := range []string{"MAD_ACT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
-		if token = os.Getenv(name); token != "" {
-			break
-		}
-	}
+	token := githubToken()
 	logs := !*noLogs
 	if token == "" {
 		fmt.Fprintln(stderr, "mad-act: no token in MAD_ACT_GITHUB_TOKEN, GH_TOKEN or GITHUB_TOKEN: reading public projects only, without build logs or secret dates")
@@ -214,19 +209,7 @@ func scanFor(name, usage string, args []string, stderr io.Writer, more func(*fla
 	client := github.New(*apiURL, token)
 	client.RetryWait = scanRetryWait
 
-	// What the scan is doing is shown to a person at a terminal, and not
-	// written into the output of a scheduled job.
-	var progress func(string, ...any)
-	if f, ok := stderr.(*os.File); ok {
-		if info, err := f.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
-			var mu sync.Mutex
-			progress = func(format string, args ...any) {
-				mu.Lock()
-				defer mu.Unlock()
-				fmt.Fprintf(f, "mad-act: "+format+"\n", args...)
-			}
-		}
-	}
+	progress := progressTo(stderr)
 
 	// The time limit covers what the command does after the scan as well.
 	ctx, cancel := context.WithTimeout(context.Background(), scanTimeout)
@@ -259,4 +242,34 @@ func scanFor(name, usage string, args []string, stderr io.Writer, more func(*fla
 		run.Incidents = append(run.Incidents, in)
 	}
 	return &scanned{run: run, outcome: outcome, incidents: incidents, client: client, now: now, ctx: ctx, done: cancel}, 0
+}
+
+// githubToken takes the token for GitHub from the environment, or returns
+// "" when there is none.
+func githubToken() string {
+	for _, name := range []string{"MAD_ACT_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN"} {
+		if token := os.Getenv(name); token != "" {
+			return token
+		}
+	}
+	return ""
+}
+
+// progressTo returns what tells a person at a terminal what a scan is
+// doing, or nil when stderr is not a terminal: it is not written into the
+// output of a scheduled job.
+func progressTo(stderr io.Writer) func(string, ...any) {
+	f, ok := stderr.(*os.File)
+	if !ok {
+		return nil
+	}
+	if info, err := f.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+		return nil
+	}
+	var mu sync.Mutex
+	return func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fmt.Fprintf(f, "mad-act: "+format+"\n", args...)
+	}
 }

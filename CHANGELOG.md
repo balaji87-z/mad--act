@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+New: `mad-act drill`, a fire drill.
+
+- `mad-act drill PACKAGE OWNER ...` pretends an npm package is poisoned today and shows what it would reach in a GitHub organisation: the projects that install it and how it comes in, the build jobs that would run it with the secrets each holds, how many builds of the last 14 days really ran an install of it, and the secrets in reach, most powerful first, with where each is stored. Nothing in it is about a real attack.
+- With only a name, every version counts, the one a project has now and the next one it takes, and the report says for how many projects a release that came out today would be installed at the next build and for how many it would wait for a lockfile to be updated. `PACKAGE@1.2.3` pretends only that version is poisoned.
+- It only reads. Every request to GitHub is a read, no build log is read, and no issue, file or setting is changed. `--folder PATH` drills projects on disk without any network.
+- `--days N` sets how many days of builds are read (0 for none), `--json` prints the result as JSON, and `--all` names the clear projects. The exit status is 0 whenever the drill ran.
+- Not built: ranking the packages of an organisation by how much each would expose.
+
 Fixed in `mad-act serve`:
 
 - Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.

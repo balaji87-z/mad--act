@@ -54,6 +54,25 @@ The same stand-in serves the tests of the parts that follow a scan:
 - For the lists of installed packages, the log of a build gets the output of `npm ls --all`. The lists in `internal/scan/lists_test.go` are cut from the logs of real builds.
 - For `--rebuild-tree`, a made-up registry in `cmd/mad-act/tree_test.go` says when each version of web-kit, fast-cache and markdown-thing was published and what it asks for. With it docs-site comes out CLEAR, and legacy-widget POSSIBLE through web-kit.
 
+## Drill
+
+The tests of `mad-act drill` use the same stand-in for GitHub. `expected-drill-report.txt` is the fire drill of `fast-cache` over the planted organisation, run as of 16 January 2026, so the 14 days of builds it reads hold the builds of 12 and 15 January and not the ones of 1 December. The stand-in fails any test in which a drill sends a request that is not a read.
+
+A drill does not ask which version was poisoned on one day in the past. It takes every version of the package as poisoned and reads the main branch as it is now, so its answers differ from the scan's:
+
+| Project | Drill of fast-cache | Why |
+|---|---|---|
+| checkout-api | EXPOSED | the main branch went back to fast-cache 5.2.0, which counts as well; both builds installed fast-cache, each the version its own commit named. The job that installs nothing is not listed, and neither is its secret |
+| admin-portal | EXPOSED | the install step of its one build failed, which still counts as a build that ran the install |
+| data-pipeline, locked-down | EXPOSED | install scripts are off, so their secrets are listed apart; locked-down has no build in the 14 days and its job is listed all the same |
+| mobile-backend, tools-image | EXPOSED | no lockfile, and a build command that fetches the package by name: both would take a new release at the next build |
+| near-miss | EXPOSED | its lockfile names 4.5.4, a version the real incident did not name |
+| monorepo, legacy-widget | USES IT | the files name it or ask for it, and neither has a workflow |
+| docs-site | UNKNOWN | no lockfile, package not asked for directly |
+| python-service, release-tools, infra-scripts, careful-app | CLEAR | no file names the package |
+
+With a version, as in `mad-act drill fast-cache@6.0.0`, only that version counts: checkout-api, near-miss and monorepo are then CLEAR, and legacy-widget is UNKNOWN.
+
 ## Feed
 
 `feed/osv/` holds made-up OSV records and `feed/registry/` the made-up

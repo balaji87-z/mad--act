@@ -480,7 +480,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
-					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path})
+					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path, spec: rule.Spec})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
 						Text: fmt.Sprintf("%s asks for %s %q, and every version of %s is malicious; there is no lockfile to say which version was installed",
 							mf.Path, name, rule.Spec, name)})
@@ -492,7 +492,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
-					c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path})
+					c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path, spec: rule.Spec})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name, Version: version,
 						Text: fmt.Sprintf("%s asks for %s %q, which accepts the poisoned %s, and there is no lockfile to say which version was installed",
 							mf.Path, name, rule.Spec, version)})
@@ -500,7 +500,7 @@ func (c *checker) rulesWithoutLockfile() {
 					direct = true
 					c.packageHit = true
 					c.noLockfile = true
-					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path})
+					c.rules = append(c.rules, ruleHit{pkg: name, path: mf.Path, spec: rule.Spec})
 					c.add(Finding{Verdict: Possible, File: mf.Path, Package: name,
 						Text: fmt.Sprintf("%s asks for %s %q; the tool cannot work out which versions that accepts, and there is no lockfile",
 							mf.Path, name, rule.Spec)})
@@ -598,7 +598,7 @@ func (c *checker) walk(u unlocked, rules []manifest.Rule) (why string, settled b
 		} else {
 			c.loose = appendNew(c.loose, u.command)
 		}
-		c.rules = append(c.rules, ruleHit{pkg: edge.Name, version: version, path: path, loose: u.command})
+		c.rules = append(c.rules, ruleHit{pkg: edge.Name, version: version, path: path, spec: edge.Rule, loose: u.command})
 		c.add(Finding{Verdict: Possible, File: path, Package: edge.Name, Version: version,
 			Text: fmt.Sprintf("%s, and %s, which %s%s, %s (worked out from the registry as it was on %s)",
 				u.lead, asker, u.installs, through(edge.Via), text, at.UTC().Format("2006-01-02 at 15:04 UTC"))})
@@ -669,7 +669,7 @@ func (c *checker) outOfStep() {
 			}
 			c.packageHit = true
 			c.loose = appendNew(c.loose, command)
-			c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path, loose: command})
+			c.rules = append(c.rules, ruleHit{pkg: name, version: version, path: mf.Path, spec: d.Rule.Spec, loose: command})
 			c.add(Finding{Verdict: Possible, File: mf.Path, Package: name, Version: version,
 				Text: fmt.Sprintf("%s asks for %s %q, %s; %s, and %q does not keep to the lockfile when the two disagree",
 					mf.Path, name, d.Rule.Spec, accepts, holds(lf, d), command)})

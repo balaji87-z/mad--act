@@ -68,6 +68,12 @@ Usage:
                                          this computer where a public
                                          project on GitHub is named and
                                          checked (see "mad-act serve --help")
+  mad-act drill [options] package owner ...
+                                         a fire drill: pretend the package
+                                         is poisoned today and show which
+                                         projects, builds and secrets would
+                                         be exposed (see "mad-act drill
+                                         --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -147,6 +153,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDashboard(args[1:], stdout, stderr)
 	case "serve":
 		return runServe(args[1:], stdout, stderr)
+	case "drill":
+		return runDrill(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "new":

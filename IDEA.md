@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stages 4 and 5 are not started. There are ten commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill` (see "Stage 4 in steps"). Stage 5 is not started. There are eleven commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -176,7 +176,7 @@ Not checked: developer laptops, build systems other than GitHub.
 **Make it useful every day, not only on attack days**
 
 1. **Replay past attacks.** On first run, check the organisation's history against every known past incident: which ones hit, and which were narrowly missed because versions were pinned. Recent incidents get the full answer with builds and secrets; incidents older than GitHub keeps builds (90 days by default) are answered from lockfile history alone.
-2. **Fire drill.** Ask "what if package X were poisoned today?" and see which builds and secrets would be exposed. Rank the organisation's most dangerous packages: the ones that run inside builds holding the most powerful keys.
+2. **Fire drill.** Ask "what if package X were poisoned today?" and see which builds and secrets would be exposed. Rank the organisation's most dangerous packages: the ones that run inside builds holding the most powerful keys. The first half was built on 2026-11-29 as `mad-act drill`; the ranking is not built.
 
 **Close the gaps**
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill; the other three are not started. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -548,6 +548,49 @@ Choices made for the hosting:
 Tried on 2026-11-29 in a container held to the free plan's size, with a real token: a small project was answered in about 1 minute, a middle-sized one in 2 minutes, one with many builds in 4 and a half minutes and 471 requests to GitHub, and a project of 76 MB was stopped at the five minutes. That is why the container stops at 50 MB. Tried on the service itself on 2026-11-29, the day it went online: the first page came in under a second, a small test project was answered in 3 seconds, the sixth check from one address was refused with the time to wait, and a request that wrote the visitor's header itself was refused in front of the checker, with a status the checker never sends. Not yet shown: that two visitors with different addresses are counted apart, which takes a second address to ask from.
 
 Not built in step D so far: a limit on the requests one check may spend at GitHub; answers that outlive a restart (the free plan restarts often, and every restart forgets them); a cheaper fetch for large projects; a limit on checks in a day for all visitors together; and anything that tells a person from a program.
+
+### Stage 4 in steps
+
+| Step | What is built | State |
+|---|---|---|
+| A | The fire drill (2), first half: `mad-act drill PACKAGE OWNER` pretends the package is poisoned today and shows which projects, builds and secrets would be exposed. | Built on 2026-11-29 |
+| B | The fire drill, second half: rank the packages of an organisation by how much each would expose. | Not started |
+| C | Trap keys (5), key-use checks (4), signs it already spread (6). | Not started |
+
+How the drill works:
+
+- **The pretended attack is one package.** With only a name, every version of it counts as poisoned: the one a project has now and the next one it takes. With versions after the name (`fast-cache@6.0.0`), only those count.
+- **It is the check of a real attack, run on a made-up one.** The drill makes an incident for the package in memory and puts each project through the same code that checks a real incident: which file names the package, which install command of which job installs from that file, what the job holds. So a drill and a real incident cannot disagree about which jobs install what. Only the words differ: the drill writes its own, and a test fails if a word of a real attack ("poisoned version", "was installed") gets into them.
+- **The files are the main branch's, as they are now.** A real incident is about a past day, so the scan reads every earlier commit. A drill is about today, so it reads no history: a version a lockfile named last year exposes nothing now.
+- **It says how the package comes in, because that decides how fast a bad release arrives.** A lockfile and an install that keeps to it: only once someone updates the lockfile. No lockfile, a `package.json` that has moved on from its lockfile under `npm install`, or a command that fetches the package by name: at the next build. The first lines of the report count the projects of each kind.
+- **Builds show how often the exposure really happens.** For the projects with a job that would install the package, the drill reads the newest builds of the last 14 days, at most 50 for one project, with the jobs of each and how their steps ended, and counts the builds in which each job ran an install of it. Each build is read with the files of its own commit, as in the scan. A job that did not run in that time stays on the list: the workflow file says it would.
+- **Secrets come with where they are stored.** The names come from the workflow files. GitHub is asked which of them exist and where: in the project, in the organisation or in a deployment environment. For a job that is handed every secret, the names GitHub gives are listed.
+
+A made-up example of what it answers:
+
+```
+EXPOSED   checkout-api
+          package-lock.json names fast-cache 5.2.0; an install from it gets that version, and a
+            newer one only once the lockfile is updated
+          Builds of the last 14 days: 2 read, 2 ran an install of it, the last on 2026-01-12
+          Build jobs that would run it:
+            ci.yml, job deploy (installs packages; in every one of those builds)
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+```
+
+Choices made:
+
+- **It only reads.** Every request to GitHub is a read, of the kinds the scan already sends, and build logs are left out altogether. The stand-in for GitHub in the tests fails a test when a drill sends anything else, and another test compares the repositories before and after. On disk it writes the projects' commits into the scan's cache folder and nothing else.
+- **The scan is left as it was.** The drill has its own entry into the scan's code and its own report; the scan's report for the planted organisation is the same file, byte for byte, as before.
+- **Its own four words, not the five verdicts.** CONFIRMED and LISTED say that something happened. A drill says EXPOSED (a build job would install it), USES IT (the files name it, and no build job that the tool can read installs it), UNKNOWN and CLEAR.
+- **The worst case for install scripts.** Nobody knows how pretended malware starts. So a job that installs with install scripts off stays on the list, its line says what that setting stops and what it does not, and the secrets that only such jobs hold are listed apart.
+- **Builds are read only where they matter.** A project that does not install the package costs no request beyond fetching it. A project that does costs one request for the list of builds, one for each build read, and two or three for the stored secrets.
+- **It exits with 0.** A drill finds no attack, so there is nothing for a scheduled job to fail on. It exits with 2 when it could not run or a project could not be read.
+- **`--folder` for projects on disk.** The same drill without GitHub: no token, no network, and so no builds and nothing about where secrets are stored.
+
+Tried on 2026-11-29 on three of the planted projects on GitHub, without a token: 3 projects and 7 builds were read in 13 requests. All three came out EXPOSED, with the jobs and secrets that were planted, and the project without a lockfile was the one that would take a new release at its next build. Reading where secrets are stored needs a token and has only been run against the stand-in in the tests.
+
+Not built in step A: the ranking (step B); working out from the registry what a project without a lockfile would install (the drill says UNKNOWN there, as `check` does without `--rebuild-tree`); drilling a build step instead of a package; several packages in one drill; and reading builds from the tool's own record (`--state`).
 
 ### The test on a real attack
 

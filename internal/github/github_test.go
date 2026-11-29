@@ -362,3 +362,63 @@ func TestRunsOfAsksForOneCommit(t *testing.T) {
 		t.Errorf("runs = %+v, err = %v", runs, err)
 	}
 }
+
+// A drill wants the newest builds only. GitHub hands the newest out first,
+// so no page past the ones that hold them is asked for.
+func TestRunsNewestStopsAtTheNumberAskedFor(t *testing.T) {
+	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	const total = 730
+	var pages []string
+	c, _ := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("created"); got != "2026-01-01T00:00:00Z..2026-01-02T00:00:00Z" {
+			t.Errorf("created = %q", got)
+		}
+		size, page := 0, 1
+		fmt.Sscan(r.URL.Query().Get("per_page"), &size)
+		fmt.Sscan(r.URL.Query().Get("page"), &page)
+		pages = append(pages, fmt.Sprintf("%d of %d", page, size))
+		first := (page - 1) * size
+		if first+size < total {
+			q := r.URL.Query()
+			q.Set("page", fmt.Sprint(page+1))
+			w.Header().Set("Link", fmt.Sprintf(`<http://%s%s?%s>; rel="next"`, r.Host, r.URL.Path, q.Encode()))
+		}
+		fmt.Fprintf(w, `{"total_count":%d,"workflow_runs":[`, total)
+		// Newest first: build 730 is the newest.
+		for n := first; n < total && n < first+size; n++ {
+			if n > first {
+				fmt.Fprint(w, ",")
+			}
+			id := total - n
+			fmt.Fprintf(w, `{"id":%d,"created_at":%q}`, id, start.Add(time.Duration(id)*time.Minute).Format(time.RFC3339))
+		}
+		fmt.Fprint(w, `]}`)
+	})
+
+	runs, held, err := c.RunsNewest(context.Background(), "acme/busy", start, start.Add(24*time.Hour), 150)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if held != total || len(runs) != 150 || runs[0].ID != total-149 || runs[149].ID != total {
+		t.Fatalf("held %d, got %d builds, from %d to %d", held, len(runs), runs[0].ID, runs[len(runs)-1].ID)
+	}
+	if got := strings.Join(pages, "; "); got != "1 of 100; 2 of 100" {
+		t.Errorf("pages asked for: %s", got)
+	}
+
+	// Fewer than a page is asked for as a smaller page.
+	pages = nil
+	runs, held, err = c.RunsNewest(context.Background(), "acme/busy", start, start.Add(24*time.Hour), 50)
+	if err != nil || held != total || len(runs) != 50 || runs[0].ID != total-49 {
+		t.Fatalf("held %d, got %d builds, err %v", held, len(runs), err)
+	}
+	if got := strings.Join(pages, "; "); got != "1 of 50" {
+		t.Errorf("pages asked for: %s", got)
+	}
+
+	// Nothing is asked for a stretch of time that ends before it begins.
+	pages = nil
+	if runs, _, err := c.RunsNewest(context.Background(), "acme/busy", start, start.Add(-time.Hour), 50); err != nil || len(runs) != 0 || len(pages) != 0 {
+		t.Errorf("got %d builds in %d requests, err %v", len(runs), len(pages), err)
+	}
+}

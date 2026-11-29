@@ -161,39 +161,9 @@ func Run(ctx context.Context, targets []string, incidents []*incident.Incident, 
 	}
 	out := &Outcome{Results: map[string][]check.Result{}, Summary: Summary{Targets: targets, LogsOff: !opts.Logs}}
 
-	var repos []github.Repo
-	seen := map[string]bool{}
-	owners := map[string]bool{}
-	for _, target := range targets {
-		var found []github.Repo
-		if strings.Contains(target, "/") {
-			repo, err := opts.Client.Repo(ctx, target)
-			if err != nil {
-				return nil, err
-			}
-			found = []github.Repo{repo}
-		} else {
-			opts.Progress("listing the projects of %s", target)
-			list, err := opts.Client.Repos(ctx, target)
-			if err != nil {
-				return nil, err
-			}
-			for _, repo := range list {
-				if repo.Fork && !opts.Forks {
-					out.Summary.Forks = append(out.Summary.Forks, repo.FullName)
-					continue
-				}
-				found = append(found, repo)
-			}
-		}
-		for _, repo := range found {
-			if key := strings.ToLower(repo.FullName); !seen[key] {
-				seen[key] = true
-				repos = append(repos, repo)
-				owner, _, _ := strings.Cut(key, "/")
-				owners[owner] = true
-			}
-		}
+	repos, owners, err := repositories(ctx, targets, opts, &out.Summary)
+	if err != nil {
+		return nil, err
 	}
 
 	s := &scanner{opts: opts, incidents: incidents, wanted: wantedIn(incidents), names: map[string]bool{}}
@@ -287,6 +257,47 @@ func Run(ctx context.Context, targets []string, incidents []*incident.Incident, 
 	return out, nil
 }
 
+// repositories lists the repositories the targets name, each once, and the
+// owners they belong to. The copies of other people's projects that are
+// left out are written into the summary.
+func repositories(ctx context.Context, targets []string, opts Options, sum *Summary) ([]github.Repo, map[string]bool, error) {
+	var repos []github.Repo
+	seen := map[string]bool{}
+	owners := map[string]bool{}
+	for _, target := range targets {
+		var found []github.Repo
+		if strings.Contains(target, "/") {
+			repo, err := opts.Client.Repo(ctx, target)
+			if err != nil {
+				return nil, nil, err
+			}
+			found = []github.Repo{repo}
+		} else {
+			opts.Progress("listing the projects of %s", target)
+			list, err := opts.Client.Repos(ctx, target)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, repo := range list {
+				if repo.Fork && !opts.Forks {
+					sum.Forks = append(sum.Forks, repo.FullName)
+					continue
+				}
+				found = append(found, repo)
+			}
+		}
+		for _, repo := range found {
+			if key := strings.ToLower(repo.FullName); !seen[key] {
+				seen[key] = true
+				repos = append(repos, repo)
+				owner, _, _ := strings.Cut(key, "/")
+				owners[owner] = true
+			}
+		}
+	}
+	return repos, owners, nil
+}
+
 // scanner holds what every project of one scan shares.
 type scanner struct {
 	opts      Options
@@ -362,7 +373,8 @@ type repoScan struct {
 	recordsProblem                               string
 }
 
-func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
+// start makes ready what is kept of GitHub's answers about the repository.
+func (r *repoScan) start() {
 	r.missing = map[string]bool{}
 	r.runs = map[[2]int64][]github.Run{}
 	r.before = map[int64]int{}
@@ -373,6 +385,10 @@ func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
 	r.logs = map[int64]*check.Log{}
 	r.builds = map[int64]bool{}
 	r.fromRecord = map[int64]*history.Build{}
+}
+
+func (r *repoScan) scan(ctx context.Context) ([]check.Result, error) {
+	r.start()
 
 	dir, err := r.fetch(ctx)
 	if err != nil {

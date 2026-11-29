@@ -43,6 +43,9 @@ type fakeGitHub struct {
 	refuse string
 	// limited answers every request with a used-up request limit.
 	limited bool
+	// anonymous answers requests that carry no token, as GitHub does for
+	// public projects.
+	anonymous bool
 	// writes lets a command open and change issues, which only "mad-act
 	// tasks --open" may; written counts those requests.
 	writes  bool
@@ -202,21 +205,23 @@ func newFakeGitHub(t *testing.T) *fakeGitHub {
 
 	// CLEAR, where the files alone say POSSIBLE: its only build since the
 	// attack began ran three days after the poisoned version was removed.
-	plant("tools-image", "2025-12-10T09:00:00Z",
+	r = plant("tools-image", "2025-12-10T09:00:00Z",
 		before(1501, ".github/workflows/image.yml"),
 		fakeRun{id: 1502, number: 5, path: ".github/workflows/image.yml", commit: "project", created: "2026-01-15T08:00:00Z",
 			jobs: []fakeJob{ok("image", "Run sudo npm install -g fast-cache=success", "Run npx some-linter .=success",
 				"Run docker build -t tools .=success")}})
+	r.orgSecrets = [][2]string{{"REGISTRY_PASSWORD", "2025-05-05"}}
 
 	// UNKNOWN: no lockfile, no builds.
 	plant("docs-site", "2025-12-10T09:00:00Z")
 	plant("legacy-widget", "2025-12-10T09:00:00Z")
 
 	// CLEAR, with a build during the attack that installed a safe version.
-	plant("near-miss", "2025-12-10T09:00:00Z",
+	r = plant("near-miss", "2025-12-10T09:00:00Z",
 		before(1701, ci),
 		fakeRun{id: 1702, number: 9, path: ci, commit: "project", created: "2026-01-12T10:10:00Z", jobs: []fakeJob{
 			ok("build", "Run npm ci=success")}})
+	r.secrets = [][2]string{{"API_KEY", "2025-07-07"}}
 	plant("monorepo", "2025-12-10T09:00:00Z")
 	plant("python-service", "2025-12-10T09:00:00Z",
 		before(1901, ci),
@@ -347,7 +352,7 @@ func (g *fakeGitHub) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
 		return
 	}
-	if req.Header.Get("Authorization") != "Bearer test-token" {
+	if auth := req.Header.Get("Authorization"); auth != "Bearer test-token" && !(g.anonymous && auth == "") {
 		http.Error(w, `{"message":"Requires authentication"}`, http.StatusUnauthorized)
 		return
 	}

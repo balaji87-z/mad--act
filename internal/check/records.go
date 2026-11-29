@@ -223,6 +223,8 @@ type exposure struct {
 // lockfile records what was installed.
 type ruleHit struct {
 	pkg, version, path string
+	// spec is the version rule as the file writes it.
+	spec string
 	// loose is the build command that does not keep to the lockfile, when
 	// the project has a lockfile and package.json has moved on from it.
 	loose string

@@ -1,0 +1,206 @@
+Fire drill: what if fast-cache were poisoned today?
+  This is an exercise. It is not about a real attack on fast-cache, and nothing below says that
+  a project was hit.
+  Pretended: every version of fast-cache is poisoned, the one a project has now and the next one
+  it takes, and the malware steals the secrets of the machine that installs it.
+
+Read 14 projects of acme on GitHub, each as its main branch is now, and 7 builds of the last 14
+  days from the 7 with a build job that would install it, in 31 requests to GitHub.
+  Left out: 1 copy of other people's projects (--forks includes them), 1 project with no
+    commits.
+
+  7 projects have a build job that would install it, with 10 secrets in reach.
+    A release that came out today would be installed at the next build of 2 of them, and would
+    wait for a lockfile to be updated in the other 5.
+  2 projects use it where the tool found no build job that installs it.
+  1 project does not record enough to say, 4 projects are clear.
+
+------------------------------------------------------------------------
+EXPOSED   checkout-api
+          package-lock.json names fast-cache 5.2.0 (at node_modules/fast-cache); an install from
+            it gets that version, and a newer one only once the lockfile is updated
+          Builds of the last 14 days: 2 read, 2 ran an install of it, the last on 2026-01-12 at
+            15:01 UTC
+            https://github.example/acme/checkout-api/actions/runs/1003
+          Build jobs that would run it:
+            ci.yml, job test (installs packages; in every one of those builds)
+              install scripts: not switched off
+              secrets in reach: none named in the workflow
+              built-in token: read only
+            ci.yml, job deploy (installs packages; in every one of those builds)
+              install scripts: not switched off
+              secrets in reach: AWS_DEPLOY_KEY, NPM_TOKEN, STRIPE_API_KEY
+              built-in token: could change code, publish packages
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. Most malware of this
+              kind starts from one.
+            - Keep secrets out of jobs that install packages: job deploy holds 3.
+
+EXPOSED   locked-down
+          package-lock.json names fast-cache 6.0.0 (at node_modules/fast-cache); an install from
+            it gets that version, and a newer one only once the lockfile is updated
+          Builds of the last 14 days: none
+          Build jobs that would run it:
+            ci.yml, job build (installs packages; in no build of the last 14 days)
+              install scripts: switched off. That stops malware that starts from an install
+                script, and not malware in the package's own code
+              secrets in reach: VAULT_TOKEN
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+            - Set "permissions:" in ci.yml, so the built-in token is read-only unless a job
+              needs more.
+
+EXPOSED   mobile-backend
+          package.json asks for fast-cache "^6.0.0" and has no lockfile, so every build installs
+            the newest version that rule accepts
+          Builds of the last 14 days: 1 read, 1 ran an install of it, the last on 2026-01-12 at
+            11:20 UTC
+            https://github.example/acme/mobile-backend/actions/runs/1402
+          Build jobs that would run it:
+            ci.yml, job build (installs packages; in that build)
+              install scripts: not switched off
+              secrets in reach: PUSH_KEY
+              built-in token: could request short-lived cloud keys
+          To make this smaller:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. Most malware of this
+              kind starts from one.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+EXPOSED   tools-image
+          .github/workflows/image.yml, job image, runs "sudo npm install -g fast-cache", which
+            fetches fast-cache from the registry in every build, outside the lockfile
+          Builds of the last 14 days: 1 read, 1 ran an install of it, the last on 2026-01-15 at
+            08:00 UTC
+            https://github.example/acme/tools-image/actions/runs/1502
+          Build jobs that would run it:
+            image.yml, job image (installs packages; in that build)
+              install scripts: not switched off
+              secrets in reach: REGISTRY_PASSWORD
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To make this smaller:
+            - Give "sudo npm install -g fast-cache" an exact version, or add the package to
+              devDependencies so the lockfile records it.
+            - Keep secrets out of jobs that install packages: job image holds 1.
+            - Set "permissions:" in image.yml, so the built-in token is read-only unless a job
+              needs more.
+          Note: 1 build command fetches packages outside the lockfile; the tool did not follow
+            what they bring in: "npx some-linter ."
+
+EXPOSED   admin-portal
+          yarn.lock names fast-cache 6.0.0; an install from it gets that version, and a newer
+            one only once the lockfile is updated
+          Builds of the last 14 days: 1 read, 1 ran an install of it, the last on 2026-01-12 at
+            10:31 UTC
+            https://github.example/acme/admin-portal/actions/runs/1102
+          Build jobs that would run it:
+            build.yml, job test (installs packages; in that build)
+              install scripts: not switched off
+              secrets in reach: DATABASE_URL, SLACK_WEBHOOK
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: npmMinimalAgeGate in
+              .yarnrc.yml (Yarn 4).
+            - Switch install scripts off: enableScripts: false in .yarnrc.yml. Most malware of
+              this kind starts from one.
+            - Keep secrets out of jobs that install packages: job test holds 2.
+            - Set "permissions:" in build.yml, so the built-in token is read-only unless a job
+              needs more.
+
+EXPOSED   data-pipeline
+          pnpm-lock.yaml names fast-cache 6.0.0; an install from it gets that version, and a
+            newer one only once the lockfile is updated
+          Builds of the last 14 days: 1 read, 1 ran an install of it, the last on 2026-01-12 at
+            11:01 UTC
+            https://github.example/acme/data-pipeline/actions/runs/1202
+          Build jobs that would run it:
+            ci.yml, job build (installs packages; in that build)
+              install scripts: switched off. That stops malware that starts from an install
+                script, and not malware in the package's own code
+              secrets in reach: WAREHOUSE_PASSWORD
+              built-in token: read only
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: minimumReleaseAge in
+              pnpm's settings.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+
+EXPOSED   near-miss
+          package-lock.json names fast-cache 4.5.4 (at node_modules/fast-cache); an install from
+            it gets that version, and a newer one only once the lockfile is updated
+          Builds of the last 14 days: 1 read, 1 ran an install of it, the last on 2026-01-12 at
+            10:10 UTC
+            https://github.example/acme/near-miss/actions/runs/1702
+          Build jobs that would run it:
+            ci.yml, job build (installs packages; in that build)
+              install scripts: not switched off
+              secrets in reach: API_KEY
+              built-in token: not set in the workflow, so the repository's default applies
+                (read-only, or read and write)
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+            - Switch install scripts off: ignore-scripts=true in .npmrc. Most malware of this
+              kind starts from one.
+            - Keep secrets out of jobs that install packages: job build holds 1.
+            - Set "permissions:" in ci.yml, so the built-in token is read-only unless a job
+              needs more.
+
+Secrets that would be in reach, most powerful first:
+   1. AWS_DEPLOY_KEY     cloud account                 checkout-api
+   2. NPM_TOKEN          publishes packages or images  checkout-api
+   3. PUSH_KEY           can change code               mobile-backend (GitHub has no secret of
+                                                       this name for the project now)
+   4. REGISTRY_PASSWORD  publishes packages or images  tools-image (organisation secret)
+   5. DATABASE_URL       database                      admin-portal
+   6. STRIPE_API_KEY     payments                      checkout-api (organisation secret)
+   7. API_KEY            not recognised                near-miss
+   8. SLACK_WEBHOOK      chat or notification          admin-portal
+  The order is a guess from each name; the tool cannot see what a secret gives access to.
+In reach only of malware in the package's own code, because the jobs that hold them install with
+  install scripts off: VAULT_TOKEN in locked-down (GitHub has no secret of this name for the
+  project now), WAREHOUSE_PASSWORD in data-pipeline.
+
+USES IT   legacy-widget
+          package.json asks for fast-cache "^4.5.0" and has no lockfile, so every build installs
+            the newest version that rule accepts
+          To make this smaller:
+            - Commit a lockfile and install with "npm ci" (or the same in Yarn or pnpm), so
+              builds install the recorded versions and not whatever is newest that day.
+          Note: the project has no GitHub Actions workflows, so no build secrets are listed
+
+USES IT   monorepo
+          package-lock.json names fast-cache 5.2.0 (at node_modules/fast-cache); an install from
+            it gets that version, and a newer one only once the lockfile is updated
+          To make this smaller:
+            - Make installs wait a few days before taking a new version: min-release-age in
+              .npmrc.
+          Note: the project has no GitHub Actions workflows, so no build secrets are listed
+
+UNKNOWN   1 project: the files do not record enough to say whether a build would install it
+          docs-site
+            package.json has no lockfile, so the versions of packages that its packages bring in
+              are not recorded
+CLEAR     4 projects
+
+What this drill did not cover
+  - Branches and pull requests. The files are read as the main branch has them now. A build is
+    read with the files of its own commit.
+  - Builds older than 14 days, more than the newest 50 of one project, and every build log. A
+    job that did not run in that time is still listed, from the workflow file.
+  - Packages that no file names. Where a package.json has no lockfile, only the packages it asks
+    for itself are known, and not the ones those bring in.
+  - Workflows and build steps kept in another file or repository (reusable workflows, composite
+    steps), and installs inside a Dockerfile.
+  - Developer laptops, and build systems other than GitHub Actions. A poisoned package runs
+    there too.
+  - What the malware would do. The drill takes it that the malware reads every secret its job
+    holds, which is what this kind of malware is written to do.

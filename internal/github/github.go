@@ -515,6 +515,43 @@ func (c *Client) RunsOf(ctx context.Context, repo, commit string) ([]Run, error)
 	return runs, nil
 }
 
+// RunsNewest lists the newest builds of a repository that were created from
+// one moment to another, at most a given number of them, oldest first, and
+// says how many GitHub holds for that time. GitHub hands the newest out
+// first, so only as many pages are asked for as the number needs.
+func (c *Client) RunsNewest(ctx context.Context, repo string, from, to time.Time, most int) (runs []Run, total int, err error) {
+	from, to = from.UTC().Truncate(time.Second), to.UTC().Truncate(time.Second)
+	if to.Before(from) || most < 1 {
+		return nil, 0, nil
+	}
+	query := url.Values{"per_page": {strconv.Itoa(min(most, 100))}, "created": {from.Format(stamp) + ".." + to.Format(stamp)}}
+	address := "/repos/" + repo + "/actions/runs?" + query.Encode()
+	seen := map[int64]bool{}
+	for address != "" && len(runs) < most {
+		var list struct {
+			Total int   `json:"total_count"`
+			Runs  []Run `json:"workflow_runs"`
+		}
+		next, err := c.page(ctx, "listing the builds of "+repo, address, &list)
+		if err != nil {
+			return nil, 0, err
+		}
+		total = list.Total
+		for _, run := range list.Runs {
+			if !seen[run.ID] {
+				seen[run.ID] = true
+				runs = append(runs, run)
+			}
+		}
+		address = next
+	}
+	sort.SliceStable(runs, func(i, j int) bool { return runs[i].Created.Before(runs[j].Created) })
+	if len(runs) > most {
+		runs = runs[len(runs)-most:]
+	}
+	return runs, max(total, len(runs)), nil
+}
+
 // RunsBefore counts the builds of a repository that GitHub still holds from
 // before a moment.
 func (c *Client) RunsBefore(ctx context.Context, repo string, before time.Time) (int, error) {
