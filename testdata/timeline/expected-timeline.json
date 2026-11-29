@@ -89,7 +89,8 @@
       "why": [
         "address used a trap key",
         "new address"
-      ]
+      ],
+      "could_spread": "code push"
     },
     {
       "at": "2026-01-12T10:36:15Z",
@@ -160,7 +161,8 @@
       "resource": "acme, user new-helper-9",
       "why": [
         "no address"
-      ]
+      ],
+      "could_spread": "new member"
     },
     {
       "at": "2026-01-12T10:41:10Z",
@@ -186,7 +188,8 @@
       "why": [
         "address used a trap key",
         "new address"
-      ]
+      ],
+      "could_spread": "new member"
     },
     {
       "at": "2026-01-12T10:45:00Z",

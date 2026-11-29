@@ -295,7 +295,7 @@ func TestTheCodeReadsNoKey(t *testing.T) {
 	}
 	files = append(files, "../report/timeline.go")
 	allowed := map[string]map[string]bool{
-		"activity": {"Event": true, "Sources": true, "AWS": true, "Trap": true, "TrapKeyUsed": true},
+		"activity": {"Event": true, "Sources": true, "GitHub": true, "AWS": true, "GCP": true, "Azure": true, "Trap": true, "TrapKeyUsed": true},
 		"keyuse":   {"Options": true, "Period": true},
 	}
 	read, takes := 0, 0
@@ -388,13 +388,14 @@ func TestEveryFieldOfAnEventIsApprovedOrLeftAlone(t *testing.T) {
 	}
 
 	// A line of the timeline has a place for what the seven say, for why
-	// it is listed, and for nothing else.
+	// it is listed, for the kind of action that spreads an attack (which
+	// is told from two of the seven), and for nothing else.
 	var got []string
 	line := reflect.TypeOf(Line{})
 	for i := 0; i < line.NumField(); i++ {
 		got = append(got, strings.Split(line.Field(i).Tag.Get("json"), ",")[0])
 	}
-	want := []string{"at", "source", "action", "account", "ip", "resource", "secret_or_key_name_left_out", "refused", "before_the_incident", "why"}
+	want := []string{"at", "source", "action", "account", "ip", "resource", "secret_or_key_name_left_out", "refused", "before_the_incident", "why", "could_spread"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("a line holds %v", got)
 	}

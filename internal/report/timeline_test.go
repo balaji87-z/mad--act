@@ -93,6 +93,11 @@ func TestTheTimelineOfTheMadeUpRecord(t *testing.T) {
 		"From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on 2026-01-12 at 12:20:00 UTC.",
 		"A trap key was used 1 time.",
 		"1 action could not be compared, and is listed too",
+		"2 of the actions listed may have spread the attack: 1 new member and 1 code push.",
+		"1 more of such a kind was refused: 1 new member.",
+		"10:34:52 github git.push on acme/checkout-api by acme-build-bot from 203.0.113.66 this address used a trap key; new address for this account MAY HAVE SPREAD: code push",
+		"not compared: no address, and this account did nothing like it before MAY HAVE SPREAD: new member",
+		"10:42:30 azure Microsoft.Authorization/roleAssignments/write on /subscriptions/00000000-0000-4000-8000-000000000001 (REFUSED) by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66 this address used a trap key; new address for this account tried, and refused: new member",
 		"Which key an action was done with is not used and is not in it.",
 		"a record that holds something shaped like a secret gives no timeline.",
 		"10:30:55 trap the trap key of acme/checkout-api was used from 203.0.113.66",
@@ -257,6 +262,65 @@ func TestTheWordsOfASmallTimeline(t *testing.T) {
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
 		"AS BEFORE github Nothing was done there from the start of the incident to its end.",
 	)
+}
+
+// The words for the actions that carry an attack further: how many of
+// each kind went through, how many were refused, and the kind under each
+// entry. An action of no kind has no such line, and a timeline without
+// one says nothing about it. Everything here is made up.
+func TestTheWordsForWhatMayHaveSpread(t *testing.T) {
+	const bot, thief = "acme-build-bot", "203.0.113.66"
+	at := func(minutes int) time.Time { return timelineSince.Add(time.Duration(minutes) * time.Minute) }
+	did := func(minute int, source, account, action string, refused bool) activity.Event {
+		return activity.Event{At: at(minute), Source: source, Action: action, Account: account, IP: thief, Resource: "acme/checkout-api", Refused: refused}
+	}
+	const user = "arn:aws:iam::123456789012:user/ci-deploy"
+	usual := []activity.Event{
+		{At: at(-600), Source: activity.GitHub, Action: "git.clone", Account: bot, IP: "198.51.100.7", Resource: "acme/checkout-api"},
+		{At: at(-590), Source: activity.AWS, Action: "sts:GetCallerIdentity", Account: user, IP: "198.51.100.7", Resource: "account 123456789012"},
+	}
+
+	got := timelineText(timelineOf(t, append(usual,
+		did(1, activity.GitHub, bot, "git.clone", false),
+		did(2, activity.AWS, user, "iam:CreateAccessKey", false),
+		did(3, activity.GitHub, bot, "org.add_member", false),
+		did(4, activity.GitHub, bot, "git.push", false),
+		did(5, activity.GitHub, bot, "git.push", false),
+		did(6, activity.GitHub, bot, "packages.package_version_published", false),
+		did(7, activity.AWS, user, "iam:CreateUser", true),
+		did(8, activity.AWS, user, "ecr:PutImage", true),
+	), nil))
+	lacking(t, got,
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 8 actions stand out, 2 of them refused.",
+		"5 of the actions listed may have spread the attack: 1 new key, 1 new member, 2 code pushes and 1 package release. What such an action made or changed is still there when the stolen keys have been replaced. 2 more of such a kind were refused: 1 new member and 1 package release.",
+		"09:37:00 aws iam:CreateAccessKey on acme/checkout-api by "+user+" from 203.0.113.66 new address for this account MAY HAVE SPREAD: new key",
+		"09:38:00 github org.add_member on acme/checkout-api by acme-build-bot from 203.0.113.66 new address for this account MAY HAVE SPREAD: new member",
+		"09:39:00 github git.push on acme/checkout-api (2 times, until 09:40:00) by acme-build-bot from 203.0.113.66 new address for this account MAY HAVE SPREAD: code push",
+		"09:41:00 github packages.package_version_published on acme/checkout-api by acme-build-bot from 203.0.113.66 new address for this account MAY HAVE SPREAD: package release",
+		"09:42:00 aws iam:CreateUser on acme/checkout-api (REFUSED) by "+user+" from 203.0.113.66 new address for this account tried, and refused: new member",
+		"09:43:00 aws ecr:PutImage on acme/checkout-api (REFUSED) by "+user+" from 203.0.113.66 new address for this account tried, and refused: package release",
+		// The clone is of no kind: the next entry follows its reason.
+		"09:36:00 github git.clone on acme/checkout-api by acme-build-bot from 203.0.113.66 new address for this account 09:37:00 aws",
+	)
+	if n := strings.Count(got, "MAY HAVE SPREAD"); n != 4 {
+		t.Errorf("%d entries are said to have spread the attack", n)
+	}
+
+	// Only refused ones.
+	got = timelineText(timelineOf(t, append(usual[:2:2], did(1, activity.GitHub, bot, "git.clone", false), did(2, activity.AWS, user, "iam:CreateAccessKey", true)), nil))
+	lacking(t, got, "1 action of a kind that spreads an attack was tried, and refused: 1 new key.", "tried, and refused: new key")
+	if strings.Contains(got, "may have spread") || strings.Contains(got, "MAY HAVE SPREAD") {
+		t.Errorf("a refused action is said to have spread the attack:\n%s", got)
+	}
+
+	// None of any kind: nothing is said, and nothing is said to be safe.
+	got = timelineText(timelineOf(t, append(usual[:2:2], did(1, activity.GitHub, bot, "git.clone", false), did(2, activity.AWS, user, "iam:ListUsers", false)), nil))
+	lacking(t, got, "Suspicious activity since 2026-01-12 at 09:35 UTC: 2 actions stand out.")
+	for _, word := range []string{"spread", "SPREAD", "tried"} {
+		if strings.Contains(got, word) {
+			t.Errorf("a timeline of actions of no kind says %q:\n%s", word, got)
+		}
+	}
 }
 
 // What a record keeps of the names of keys and secrets, and what a word

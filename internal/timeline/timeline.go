@@ -19,6 +19,11 @@
 // learn the names of the team's secrets, and nothing in it helps to find
 // a key.
 //
+// Of each action it lists, it says whether it is of a kind that carries
+// an attack further: a new key, a new member, a code push, a package
+// release (see Spread). That is told from the name of the operation, and
+// changes nothing about which actions are listed or why.
+//
 // Like the key-use check, it says that nothing stands out only when the
 // logs that were read cover the whole time from the start of the incident
 // to its end. It asks no service for anything.
@@ -79,7 +84,15 @@ type Line struct {
 	// earlier than the time given.
 	Early bool     `json:"before_the_incident,omitempty"`
 	Why   []Reason `json:"why"`
+	// Spread is set when the action is of a kind that carries an attack
+	// further, and says which. A refused action of such a kind was tried
+	// and made nothing: see MayHaveSpread.
+	Spread Spread `json:"could_spread,omitempty"`
 }
+
+// MayHaveSpread reports whether the action may have carried the attack
+// further: it is of a kind that does, and it was not refused.
+func (l Line) MayHaveSpread() bool { return l.Spread != "" && !l.Refused }
 
 // Compared reports whether the action could be compared with what was
 // done before, and stands out from it. The other lines are those with no
@@ -328,7 +341,8 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 
 	for _, e := range all {
 		line := Line{At: e.at, Source: e.source, Action: e.action, Account: e.account, IP: e.ip,
-			Resource: e.resource, NameLeftOut: e.leftOut, Refused: e.refused, Early: e.at.Before(since)}
+			Resource: e.resource, NameLeftOut: e.leftOut, Refused: e.refused, Early: e.at.Before(since),
+			Spread: spread(e.source, e.action)}
 		if e.source == activity.Trap {
 			if e.trapUse() {
 				line.Why = []Reason{TrapKey}

@@ -5,6 +5,9 @@ Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of th
   address that used one is taken as usual.
   1 action could not be compared, and is listed too: the log gives no address, and the account
   did nothing like it before.
+  2 of the actions listed may have spread the attack: 1 new member and 1 code push. What such an
+  action made or changed is still there when the stolen keys have been replaced. 1 more of such
+  a kind was refused: 1 new member.
   This is made from what the logs say about each action: when it was done, what, by which
   account, from which address and to what. Which key an action was done with is not used and is
   not in it. The name of a secret or a key is left out wherever a text holds one, and a record
@@ -46,6 +49,7 @@ SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions
   10:34:52  github  git.push on acme/checkout-api
                     by acme-build-bot from 203.0.113.66
                     this address used a trap key; new address for this account
+                    MAY HAVE SPREAD: code push
   10:36:15  aws     s3:GetObject on arn:aws:s3:::acme-builds/releases/checkout-api.tgz,
                       arn:aws:s3:::acme-builds/releases/billing-api.tgz,
                       arn:aws:s3:::acme-builds/releases/web-shop.tgz and 2 more (5 times, until
@@ -55,6 +59,7 @@ SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions
   10:40:00  github  org.add_member on acme, user new-helper-9
                     by acme-build-bot
                     not compared: no address, and this account did nothing like it before
+                    MAY HAVE SPREAD: new member
   10:41:10  azure   Microsoft.Storage/storageAccounts/listKeys/action on
                       /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod/providers/Microsoft.Storage/storageAccounts/acmeprodfiles
                       (REFUSED)
@@ -64,6 +69,7 @@ SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions
                       /subscriptions/00000000-0000-4000-8000-000000000001 (REFUSED)
                     by 3f2a1b0c-0000-4000-8000-0000000000aa from 203.0.113.66
                     this address used a trap key; new address for this account
+                    tried, and refused: new member
   10:45:00  github  git.clone on acme/docs-site
                     by acme-docs-bot from 192.0.2.80
                     new address; new account

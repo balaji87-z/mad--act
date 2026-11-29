@@ -132,6 +132,9 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	if open > 0 {
 		p.wrapped("  ", "  ", fmt.Sprintf("%s could not be compared, and %s listed too: the log gives no address, and the account did nothing like it before.", countVerb(open, "action", "actions"), plural(open, "is", "are")))
 	}
+	if text := spreadSummary(t.Lines); text != "" {
+		p.wrapped("  ", "  ", text)
+	}
 	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
 	p.line("")
 
@@ -152,6 +155,54 @@ func TimelineText(w io.Writer, t timeline.Report) {
 		}
 		p.timelineEntry(e)
 	}
+}
+
+// spreadSummary says how many of the actions listed are of a kind that
+// carries an attack further, and of which kinds: those that went through
+// first, and then how many were refused. It says nothing when there is
+// none: the kinds are told from a list of operations, and an operation
+// that is not on it may spread an attack all the same.
+func spreadSummary(lines []timeline.Line) string {
+	through, tried := map[timeline.Spread]int{}, map[timeline.Spread]int{}
+	for _, line := range lines {
+		switch {
+		case line.MayHaveSpread():
+			through[line.Spread]++
+		case line.Spread != "":
+			tried[line.Spread]++
+		}
+	}
+	spread, kinds := spreadCounts(through)
+	refused, refusedKinds := spreadCounts(tried)
+	switch {
+	case spread > 0:
+		text := fmt.Sprintf("%d of the actions listed may have spread the attack: %s. What such an action made or changed is still there when the stolen keys have been replaced.", spread, kinds)
+		if refused > 0 {
+			text += fmt.Sprintf(" %d more of such a kind %s refused: %s.", refused, plural(refused, "was", "were"), refusedKinds)
+		}
+		return text
+	case refused > 0:
+		return fmt.Sprintf("%s of a kind that spreads an attack %s tried, and refused: %s.", count(refused, "action"), plural(refused, "was", "were"), refusedKinds)
+	}
+	return ""
+}
+
+// spreadCounts says "1 new key, 2 code pushes and 1 package release".
+func spreadCounts(of map[timeline.Spread]int) (total int, text string) {
+	var parts []string
+	for _, kind := range timeline.Spreads {
+		n := of[kind]
+		if n == 0 {
+			continue
+		}
+		total += n
+		many := string(kind) + "s"
+		if kind == timeline.CodePushed {
+			many = string(kind) + "es"
+		}
+		parts = append(parts, countVerb(n, string(kind), many))
+	}
+	return total, andList(strings.Join(parts, ", "))
 }
 
 // sourceColumn is as wide as the longest state and the longest source,
@@ -273,6 +324,12 @@ func (p *printer) timelineEntry(e entry) {
 	}
 	if len(why) > 0 {
 		p.wrapped(timelineColumn, timelineColumn+"  ", strings.Join(why, "; "))
+	}
+	switch {
+	case e.MayHaveSpread():
+		p.wrapped(timelineColumn, timelineColumn+"  ", "MAY HAVE SPREAD: "+string(e.Spread))
+	case e.Spread != "":
+		p.wrapped(timelineColumn, timelineColumn+"  ", "tried, and refused: "+string(e.Spread))
 	}
 }
 
