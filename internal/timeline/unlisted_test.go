@@ -194,6 +194,48 @@ func TestWhyAnActionIsKeptApart(t *testing.T) {
 	}
 }
 
+// What is kept apart was done since the incident began. An action of
+// such a kind from before it is what is usual, and is nowhere. The one
+// action from before it that is judged is an action from an address
+// that had used a trap key: it stands out by that alone, so it is a
+// line, marked as early, and is never kept apart.
+func TestWhatIsKeptApartWasDoneSinceTheIncidentBegan(t *testing.T) {
+	const newKey = "iam:CreateAccessKey"
+	events := []activity.Event{
+		made{at: -600, ip: runner}.event(),
+		// By the build, before the incident began, to the minute before.
+		made{at: -100, ip: runner, action: newKey}.event(),
+		made{at: -1, ip: runner, action: newKey}.event(),
+		// By the build, at the moment it began.
+		made{at: 0, ip: runner, action: newKey}.event(),
+		// An address that used a trap key five hours before the time
+		// given: what it did before that, at that moment and after it.
+		made{at: -400, ip: thief, action: newKey}.event(),
+		trapUse(-300, thief),
+		made{at: -300, ip: thief, action: newKey}.event(),
+		made{at: -200, ip: thief, action: newKey, refused: true}.event(),
+	}
+	report := kept(t, "actions from before the incident began", events, keyuse.Options{Since: since, Until: until, Logs: whole()})
+
+	if got, want := briefs(report), []string{"0 198.51.100.7: new key = as before"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("apart from the lines are %q, expected %q", got, want)
+	}
+	want := []string{
+		"-300 203.0.113.66: address used a trap key, early",
+		"-300 203.0.113.66: trap key used, early",
+		"-200 203.0.113.66: address used a trap key, refused, early",
+	}
+	if got := shorts(report); !reflect.DeepEqual(got, want) {
+		t.Fatalf("the lines are %q, expected %q", got, want)
+	}
+	if done, tried := report.Lines[0], report.Lines[2]; done.Spread != KeyMade || !done.MayHaveSpread() || tried.Spread != KeyMade || tried.MayHaveSpread() {
+		t.Errorf("the early lines: %+v and %+v", done, tried)
+	}
+	if aws := source(t, report, activity.AWS); aws.Judged != 3 || aws.Suspicious != 2 || aws.Refused != 1 || aws.AsBefore != 1 || aws.Before.Events != 4 {
+		t.Errorf("the source: %+v", aws)
+	}
+}
+
 // The finding is a separate one. A record gives the same lines, the same
 // counts and states of its sources and the same state when its actions
 // of a kind that spreads an attack are replaced by harmless ones, and

@@ -3,6 +3,7 @@ package report
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -452,6 +453,213 @@ func TestAUseCanStandOutForTheKeyAndNotForTheAccount(t *testing.T) {
 	}
 	if own, other := places.Unfamiliar[0], places.Unfamiliar[1]; own.Events != 2 || own.Listed != 2 || other.Events != 1 || other.Listed != 1 || !other.NewAccount {
 		t.Errorf("two accounts from one address: %+v and %+v", own, other)
+	}
+}
+
+// A use from before the time given for the incident is judged when it
+// came from an address that had used a trap key, from the moment the
+// address first did. Both parts say so of the same uses: the place the key was
+// used from counts them, and the lines are marked and name the key. What
+// the address did with the key before it used the trap key is what the
+// key usually did, and the use at the moment the incident began is not
+// an early one.
+func TestAUseFromBeforeTheTimeGivenIsSaidSoInBothParts(t *testing.T) {
+	trap := func(minutes int) activity.Event {
+		return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.Trap, Action: activity.TrapKeyUsed, IP: stranger,
+			Resource: "acme/checkout-api, secret DEPLOY_WEBHOOK_URL"}
+	}
+	events := []activity.Event{
+		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+		did(-400, "s3:ListBuckets", buildUser, stranger, madeUpKeyID),
+		// The address used the trap key twice: the first time counts.
+		trap(-100),
+		trap(-300),
+		did(-300, "iam:CreateAccessKey", buildUser, stranger, madeUpKeyID),
+		did(0, "s3:GetObject", buildUser, stranger, madeUpKeyID),
+		did(10, "iam:ListUsers", buildUser, stranger, madeUpKeyID),
+	}
+	report := keyUseOf(t, events, []keyuse.Key{{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}}, nil)
+
+	key := findKey(t, report, "AWS_DEPLOY_KEY")
+	if key.State != keyuse.Unfamiliar || key.Uses != 3 || key.AsBefore != 0 || key.Listed != 3 || key.Before.Events != 2 ||
+		!reflect.DeepEqual(key.Before.Addresses, []string{buildMachine, stranger}) || !reflect.DeepEqual(key.Spread, map[timeline.Spread]int{timeline.KeyMade: 1}) {
+		t.Fatalf("the key: %+v", key)
+	}
+	if len(key.Unfamiliar) != 1 || len(key.Uncompared) != 0 {
+		t.Fatalf("the places of the key: %+v", key)
+	}
+	if place := key.Unfamiliar[0]; place.IP != stranger || place.Events != 3 || place.Early != 1 || place.Listed != 3 || !place.Trap || place.NewIP ||
+		!place.First.Equal(timelineSince.Add(-300*time.Minute)) || !place.Last.Equal(timelineSince.Add(10*time.Minute)) {
+		t.Errorf("the place of the key: %+v", place)
+	}
+
+	var got []string
+	for _, line := range report.Activity.Lines {
+		got = append(got, fmt.Sprintf("%s early=%v %s", line.Action, line.Early, strings.Join(line.Keys, " + ")))
+	}
+	want := []string{
+		"iam:CreateAccessKey early=true AWS_DEPLOY_KEY",
+		"trap-key.used early=true ",
+		"trap-key.used early=true ",
+		"s3:GetObject early=false AWS_DEPLOY_KEY",
+		"iam:ListUsers early=false AWS_DEPLOY_KEY",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("the lines:\n got %q\nwant %q", got, want)
+	}
+	if report.Activity.WithKey != 3 || report.Activity.WithoutKey != 0 || len(report.Activity.Unlisted) != 0 {
+		t.Errorf("%d lines with a key, %d without, %d actions kept apart", report.Activity.WithKey, report.Activity.WithoutKey, len(report.Activity.Unlisted))
+	}
+
+	text := keyUseText(report)
+	lacking(t, text,
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 5 actions stand out.",
+		"3 of them are from before 2026-01-12 at 09:35 UTC, the time given for the incident: they are the use of a trap key or came from an address that had used one, so the theft began earlier than that.",
+		"Used 2 times since the incident began, and 1 time before the time given for it, from an address that had used a trap key: 3 from an address or by an account that is new for it. Its other uses before the incident: 2 uses from 2 addresses, from 2026-01-11 on.",
+		"- from 203.0.113.66 by "+buildUser+": 3 actions, on 2026-01-12 from 04:35:00 to 09:45:00 UTC; this address used a trap key; 1 before the time given for the incident did: iam:CreateAccessKey, s3:GetObject, iam:ListUsers; of a kind that spreads an attack: new key In the timeline: all 3 uses. MAY HAVE SPREAD: 1 new key.",
+		"04:35:00 aws iam:CreateAccessKey on account 123456789012 (before the time given for the incident) by "+buildUser+" from 203.0.113.66 this address used a trap key MAY HAVE SPREAD: new key exposed key: AWS_DEPLOY_KEY",
+		"04:35:00 trap the trap key of acme/checkout-api was used (2 times, until 07:55:00; before the time given for the incident) from 203.0.113.66",
+		"09:35:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from 203.0.113.66 this address used a trap key exposed key: AWS_DEPLOY_KEY",
+	)
+	if n := strings.Count(flat(text), "before the time given for the incident)"); n != 2 {
+		t.Errorf("%d entries are said to be from before the time given", n)
+	}
+	if asJSON := keyUseJSON(t, report); strings.Count(asJSON, `"before_the_incident": true`) != 3 || strings.Count(asJSON, `"before_the_incident": 1`) != 1 {
+		t.Errorf("what is from before the time given, in the JSON:\n%s", asJSON)
+	}
+
+	// A key that was used only before the time given, and of which the
+	// record shows nothing else: it is not said to be used since.
+	only := keyUseText(keyUseOf(t, []activity.Event{trap(-300), did(-300, "iam:CreateAccessKey", buildUser, stranger, madeUpKeyID), did(-200, "s3:GetObject", buildUser, stranger, madeUpKeyID)},
+		[]keyuse.Key{{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}}, nil))
+	lacking(t, only,
+		"UNFAMILIAR AWS_DEPLOY_KEY (aws) Not used since the incident began, and used 2 times before the time given for it, from an address that had used a trap key: 2 from an address or by an account that is new for it. The record shows no other use of this key before the incident. - from 203.0.113.66",
+		"All 3 are from before 2026-01-12 at 09:35 UTC, the time given for the incident: ",
+	)
+	if strings.Contains(flat(only), "Used ") {
+		t.Errorf("a key that was used only before the time given is said to be used since:\n%s", only)
+	}
+
+	// Without such a use the words are as they were, and a use from after
+	// the end of the time to check is a use since the incident began.
+	end := int(timelineUntil.Sub(timelineSince) / time.Minute)
+	later := keyUseText(keyUseOf(t, []activity.Event{events[0], did(10, "s3:GetObject", buildUser, stranger, madeUpKeyID), did(end+60, "iam:ListUsers", buildUser, stranger, madeUpKeyID)},
+		[]keyuse.Key{{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID}}, nil))
+	lacking(t, later,
+		"Used 2 times since the incident began: 2 from an address or by an account that is new for it. Before the incident: 1 use from 1 address, from 2026-01-11 on.",
+		"1 of the actions in this report was done after 2026-01-12 at 18:00 UTC, the end of the time to check, and is judged like the others.",
+	)
+	for _, absent := range []string{"before the time given", "other use"} {
+		if strings.Contains(flat(later), absent) {
+			t.Errorf("a report without a use from before the time given says %q:\n%s", absent, later)
+		}
+	}
+}
+
+// The end of the time to check says how far the logs have to reach, and
+// nothing about an action. Wherever it is put, the record gives the same
+// lines and the same actions kept apart, each with the same exposed
+// keys, and the same uses of each key: an action after the end is
+// judged, listed and put with its key like any other. What moves with
+// it is what the logs prove.
+func TestTheEndOfTheTimeToCheckDecidesNothingAboutAnAction(t *testing.T) {
+	events := timelineEvents(t)
+	whole := keyUseOf(t, events, exposedKeys(), nil)
+	proven := 0
+	for _, key := range whole.Keys {
+		if key.State == keyuse.Familiar || key.State == keyuse.NotUsed {
+			proven++
+		}
+	}
+	quiet := 0
+	for _, s := range whole.Activity.Sources {
+		if s.State == timeline.AsBefore {
+			quiet++
+		}
+	}
+	if len(whole.Activity.Lines) < 10 || len(whole.Activity.Unlisted) == 0 || proven == 0 || quiet == 0 {
+		t.Fatalf("%d lines, %d actions kept apart, %d keys and %d sources of which the logs prove something: the test shows little",
+			len(whole.Activity.Lines), len(whole.Activity.Unlisted), proven, quiet)
+	}
+
+	soon, late := timelineSince.Add(time.Second), timelineUntil.AddDate(0, 0, 7)
+	for _, end := range []time.Time{soon, timelineSince.Add(20 * time.Minute), late} {
+		opts := keyUseOptions(nil)
+		opts.Until = end
+		got, err := NewKeyUse(events, exposedKeys(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !got.Since.Equal(whole.Since) || !got.Until.Equal(end) {
+			t.Errorf("the report is from %v to %v", got.Since, got.Until)
+		}
+
+		if !reflect.DeepEqual(got.Activity.Lines, whole.Activity.Lines) {
+			t.Errorf("checked to %v, the lines are\n%+v\nand not\n%+v", end, got.Activity.Lines, whole.Activity.Lines)
+		}
+		if !reflect.DeepEqual(got.Activity.Unlisted, whole.Activity.Unlisted) {
+			t.Errorf("checked to %v, kept apart are\n%+v\nand not\n%+v", end, got.Activity.Unlisted, whole.Activity.Unlisted)
+		}
+		if got.Activity.WithKey != whole.Activity.WithKey || got.Activity.WithoutKey != whole.Activity.WithoutKey || got.Activity.TrapUses != whole.Activity.TrapUses {
+			t.Errorf("checked to %v: %d lines with a key, %d without, %d uses of a trap key", end, got.Activity.WithKey, got.Activity.WithoutKey, got.Activity.TrapUses)
+		}
+		for i, s := range got.Activity.Sources {
+			was := whole.Activity.Sources[i]
+			if s.Source != was.Source || s.Before != was.Before || s.Judged != was.Judged || s.Suspicious != was.Suspicious || s.Refused != was.Refused ||
+				s.AsBefore != was.AsBefore || s.ByAccountOnly != was.ByAccountOnly || s.NotCompared != was.NotCompared {
+				t.Errorf("checked to %v, the source is\n%+v\nand was\n%+v", end, s, was)
+			}
+			if end.Equal(late) && (s.State == timeline.AsBefore || !reflect.DeepEqual(s.Missing, []keyuse.Period{{From: timelineUntil, To: late}})) {
+				t.Errorf("checked to a week after the logs end, the source is %+v", s)
+			}
+			if end.Equal(soon) && (len(s.Missing) != 0 || s.State == timeline.AsBefore != (s.Suspicious == 0)) {
+				t.Errorf("checked to the second after the incident began, the source is %+v", s)
+			}
+		}
+		for _, was := range whole.Keys {
+			key := findKey(t, got, was.Name)
+			if key.Uses != was.Uses || key.AsBefore != was.AsBefore || key.Listed != was.Listed || !reflect.DeepEqual(key.Before, was.Before) ||
+				!reflect.DeepEqual(key.Unfamiliar, was.Unfamiliar) || !reflect.DeepEqual(key.Uncompared, was.Uncompared) ||
+				!reflect.DeepEqual(key.Spread, was.Spread) || !reflect.DeepEqual(key.Tried, was.Tried) {
+				t.Errorf("checked to %v, the key is\n%+v\nand was\n%+v", end, key, was)
+			}
+			found := was.State == keyuse.Unfamiliar || was.State == keyuse.Tried
+			if found && key.State != was.State {
+				t.Errorf("checked to %v, %s is %s and was %s", end, key.Name, key.State, was.State)
+			}
+			if end.Equal(late) && (key.State > keyuse.Unknown || !reflect.DeepEqual(key.Missing, []keyuse.Period{{From: timelineUntil, To: late}})) {
+				t.Errorf("checked to a week after the logs end, the key is %+v", key)
+			}
+		}
+	}
+}
+
+// The two times are moments. Told as the time of another place, they
+// give the report they give in UTC, and a report says its times in UTC
+// however it holds them.
+func TestTheKeyUseReportSaysItsTimesInUTC(t *testing.T) {
+	events := timelineEvents(t)
+	stops := map[string]time.Time{activity.GCP: noon}
+	want := keyUseOf(t, events, exposedKeys(), stops)
+
+	zone := time.FixedZone("", 5*3600+1800)
+	opts := keyUseOptions(stops)
+	opts.Since, opts.Until = opts.Since.In(zone), opts.Until.In(zone)
+	got, err := NewKeyUse(events, exposedKeys(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Since.Location() != time.UTC || got.Until.Location() != time.UTC {
+		t.Errorf("the report is from %v to %v", got.Since, got.Until)
+	}
+	if keyUseJSON(t, got) != keyUseJSON(t, want) || keyUseText(got) != keyUseText(want) {
+		t.Errorf("the times told as those of another place give another report:\n%s", keyUseJSON(t, got))
+	}
+
+	moved := want
+	moved.Since, moved.Until = want.Since.In(zone), want.Until.In(zone)
+	if text := keyUseText(moved); text != keyUseText(want) {
+		t.Errorf("a report that holds its times as those of another place prints them so:\n%s", text)
 	}
 }
 

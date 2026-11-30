@@ -40,6 +40,13 @@ New: `mad-act keyuse`, the key-use report as a command.
 - It exits with 1 when a key is UNFAMILIAR or TRIED or the timeline is SUSPICIOUS, with 2 when nothing was found and something is UNKNOWN or the report could not be made, and with 0 otherwise.
 - What the key-use check, the timeline and the report say is unchanged.
 
+Changed: the printed reports say which actions are from outside the time given.
+
+- The first lines of the timeline and of the key-use report say "since" the time given for the incident and "checked to" the end of the time to check, and count every action that is listed. Some of those are from outside that time: an address that used a trap key is judged from that moment on, also before the time given, and an action in the record from after the end is judged like the others.
+- When actions that stand out are from before the time given, the first lines now say how many, and that the theft began earlier. An exposed key says "Used 2 times since the incident began, and 1 time before the time given for it, from an address that had used a trap key" where it said "Used 3 times since the incident began", and names its uses before the incident as its other uses.
+- When actions in the report, lines or kept apart, are from after the end of the time to check, the first lines say how many, and that nothing shows that nothing else was done then.
+- Only the printed words change, and only for a record that holds such actions. What is judged, what is listed, every answer, the JSON and the exit status are as they were.
+
 New: the kinds that spread an attack, among the actions that do not stand out.
 
 - The timeline listed a new key, a new member, a code push and a package release only when the action stood out. An action of such a kind that was done after the incident began by an account and from an address the log shows before, or that could not be compared for want of anything earlier, was counted as before and shown nowhere. It is now kept apart from the timeline: `could_spread_not_listed` as JSON, and "Of a kind that spreads an attack, and not in the timeline" at the end of the printed timeline and of the report of `mad-act keyuse`, each action with its kind, why it is no line, and in the key-use report the exposed key it was done with.

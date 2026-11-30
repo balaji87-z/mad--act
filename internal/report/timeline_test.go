@@ -270,6 +270,99 @@ func TestTheWordsOfASmallTimeline(t *testing.T) {
 	)
 }
 
+// The first lines say "since" the time given for the incident and
+// "checked to" the end of the time to check, and count every action that
+// is listed. An action from before the first or from after the second
+// is said to be, in a sentence of its own, and a report without one has
+// no such sentence. Everything here is made up.
+func TestTheWordsForWhatIsOutsideTheTimeGiven(t *testing.T) {
+	const user, machine, thief = "arn:aws:iam::123456789012:user/ci-deploy", "198.51.100.7", "203.0.113.66"
+	const begins = "from before 2026-01-12 at 09:35 UTC, the time given for the incident: "
+	const ends = "after 2026-01-12 at 18:00 UTC, the end of the time to check, and "
+	const open = "judged like the others. Whether the logs hold everything that was done after that time was not checked: that nothing else was done then is not shown."
+	end := int(timelineUntil.Sub(timelineSince) / time.Minute)
+	aws := func(minutes int, action, ip string) activity.Event {
+		return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.AWS, Action: action, Account: user, IP: ip, Resource: "account 123456789012"}
+	}
+	trap := func(minutes int) activity.Event {
+		return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.Trap, Action: activity.TrapKeyUsed, IP: thief,
+			Resource: "acme/checkout-api, secret DEPLOY_WEBHOOK_URL"}
+	}
+	usual := aws(-600, "sts:GetCallerIdentity", machine)
+
+	for _, c := range []struct {
+		name   string
+		events []activity.Event
+		says   []string
+		early  bool
+		late   bool
+	}{
+		{name: "one action, from before the time given", early: true,
+			events: []activity.Event{usual, trap(-120)},
+			says: []string{"Suspicious activity since 2026-01-12 at 09:35 UTC: 1 action stands out.",
+				"It is " + begins + "it is the use of a trap key or came from an address that had used one, so the theft began earlier than that."}},
+		{name: "every action from before the time given", early: true,
+			events: []activity.Event{usual, trap(-120), aws(-110, "s3:GetObject", thief), aws(-100, "iam:ListUsers", thief)},
+			says: []string{"3 actions stand out.",
+				"All 3 are " + begins + "they are the use of a trap key or came from an address that had used one, so the theft began earlier than that."}},
+		{name: "one of two from before the time given", early: true,
+			events: []activity.Event{usual, trap(-120), aws(10, "s3:GetObject", thief)},
+			says:   []string{"2 actions stand out.", "1 of them is " + begins + "it is the use of a trap key or came"}},
+		{name: "two of three from before the time given, and the moment the incident began is not before it", early: true,
+			events: []activity.Event{usual, trap(-120), aws(-110, "s3:GetObject", thief), aws(0, "iam:ListUsers", thief)},
+			says:   []string{"3 actions stand out.", "2 of them are " + begins + "they are the use of a trap key or came"}},
+		{name: "a trap key used after the incident began",
+			events: []activity.Event{usual, trap(5), aws(10, "s3:GetObject", thief)},
+			says:   []string{"2 actions stand out.", "A trap key was used 1 time."}},
+
+		{name: "one line from after the end, and the end itself is not after it", late: true,
+			events: []activity.Event{usual, aws(end, "s3:GetObject", thief), aws(end+60, "iam:ListUsers", thief)},
+			says: []string{"2 actions stand out.", "Checked to 2026-01-12 at 18:00 UTC.",
+				"1 of the actions in this report was done " + ends + "is " + open}},
+		{name: "a line and an action kept apart from after the end", late: true,
+			events: []activity.Event{usual, aws(10, "s3:GetObject", thief), aws(end+30, "iam:CreateAccessKey", machine), aws(end+60, "iam:ListUsers", thief)},
+			says: []string{"2 actions stand out.", "listed at the end: 1 new key.",
+				"2 of the actions in this report were done " + ends + "are " + open}},
+		{name: "nothing stands out, and what is kept apart is from the end and from after it", late: true,
+			events: []activity.Event{usual, aws(end, "iam:CreateUser", machine), aws(end+30, "iam:CreateAccessKey", machine)},
+			says: []string{"listed at the end: 1 new key and 1 new member.", "No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+				"1 of the actions in this report was done " + ends + "is " + open}},
+		{name: "an action that is neither a line nor kept apart, from after the end",
+			events: []activity.Event{usual, aws(10, "s3:GetObject", thief), aws(end+30, "s3:GetObject", machine)},
+			says:   []string{"1 action stands out."}},
+
+		{name: "both", early: true, late: true,
+			events: []activity.Event{usual, trap(-120), aws(-110, "s3:GetObject", thief), aws(end+1, "iam:ListUsers", thief)},
+			says: []string{"3 actions stand out.", "2 of them are " + begins, "1 of the actions in this report was done " + ends,
+				"The first on 2026-01-12 at 07:35:00 UTC, the last on 2026-01-12 at 18:01:00 UTC. Checked to 2026-01-12 at 18:00 UTC."}},
+	} {
+		got := timelineText(timelineOf(t, c.events, nil))
+		for _, want := range c.says {
+			if !strings.Contains(flat(got), flat(want)) {
+				t.Errorf("%s: the report lacks %q\n%s", c.name, want, got)
+			}
+		}
+		if said := strings.Contains(flat(got), "the time given for the incident: "); said != c.early {
+			t.Errorf("%s: that an action is from before the time given is said: %v\n%s", c.name, said, got)
+		}
+		if said := strings.Contains(flat(got), "the end of the time to check"); said != c.late {
+			t.Errorf("%s: that an action is from after the end is said: %v\n%s", c.name, said, got)
+		}
+	}
+
+	// The made-up record holds nothing from outside the time given.
+	for _, text := range []string{
+		timelineText(timelineOf(t, timelineEvents(t), map[string]time.Time{activity.GCP: noon})),
+		keyUseText(keyUseOf(t, timelineEvents(t), exposedKeys(), map[string]time.Time{activity.GCP: noon})),
+	} {
+		for _, absent := range []string{"the time given for the incident: ", "the end of the time to check", "before the time given for it", "other use"} {
+			if strings.Contains(flat(text), absent) {
+				t.Errorf("the report on the made-up record says %q", absent)
+			}
+		}
+	}
+}
+
 // The words for the actions that carry an attack further: how many of
 // each kind went through, how many were refused, and the kind under each
 // entry. An action of no kind has no such line, and a timeline without

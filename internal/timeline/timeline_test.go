@@ -703,6 +703,15 @@ func TestCases(t *testing.T) {
 			events: []made{before, {at: -200, ip: runner}, {at: 30, ip: runner}},
 			extra:  []activity.Event{trapUse(20, runner)},
 			want:   Suspicious, lines: []string{"20 198.51.100.7: trap key used", "30 198.51.100.7: address used a trap key"}},
+		{name: "what an address did at the moment it used a trap key is not what is usual",
+			events: []made{before, {at: -300, ip: thief}},
+			extra:  []activity.Event{trapUse(-300, thief)},
+			want:   Suspicious, lines: []string{"-300 203.0.113.66: address used a trap key + new address, early", "-300 203.0.113.66: trap key used, early"}},
+		{name: "an address that used a trap key twice is judged from the first time",
+			events: []made{before, {at: -200, ip: thief}},
+			extra:  []activity.Event{trapUse(-100, thief), trapUse(-300, thief)},
+			want:   Suspicious, lines: []string{"-300 203.0.113.66: trap key used, early", "-200 203.0.113.66: address used a trap key + new address, early",
+				"-100 203.0.113.66: trap key used, early"}},
 		{name: "an address that used a trap key stands out with nothing earlier too",
 			events: []made{{at: 30, ip: thief}, {at: 31, ip: runner}},
 			extra:  []activity.Event{trapUse(20, thief)},
@@ -892,6 +901,37 @@ func TestTheSourcesOfTheReport(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, logged) {
 		t.Errorf("got %v", got)
+	}
+}
+
+// The start of the incident and the end of the time to check are
+// moments. Told as the time of another place, with the events and the
+// logs told that way too, they give the timeline they give in UTC, and
+// the report says every time in UTC.
+func TestTheTimesAreMomentsWhereverTheyAreTold(t *testing.T) {
+	want, err := json.Marshal(sampleReport(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, zone := range []*time.Location{time.FixedZone("", 5*3600+1800), time.FixedZone("", -8*3600)} {
+		events := sampleRecord(t)
+		for i := range events {
+			events[i].At = events[i].At.In(zone)
+		}
+		logs := sampleLogs()
+		for i := range logs {
+			logs[i].From, logs[i].To = logs[i].From.In(zone), logs[i].To.In(zone)
+		}
+		report, err := Of(events, keyuse.Options{Since: since.In(zone), Until: until.In(zone), Logs: logs})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Since.Location() != time.UTC || report.Until.Location() != time.UTC {
+			t.Errorf("the report is from %v to %v", report.Since, report.Until)
+		}
+		if got, err := json.Marshal(report); err != nil || !bytes.Equal(got, want) {
+			t.Errorf("the times told %s from UTC give another timeline (%v):\n%s", since.In(zone).Format("-07:00"), err, got)
+		}
 	}
 }
 

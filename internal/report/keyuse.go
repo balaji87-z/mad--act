@@ -436,9 +436,13 @@ func (p *printer) keyFinding(f KeyFinding) {
 	indent := keyColumn + "  "
 	p.wrapped(fmt.Sprintf("%-12s", f.State), keyColumn, fmt.Sprintf("%s (%s)", f.Name, f.Source))
 
-	var unfamiliar, uncompared int
+	// early are the uses from before the time given for the incident that
+	// are judged with the later ones: those from an address that had used
+	// a trap key. Such an address is unfamiliar, so they are all there.
+	var unfamiliar, uncompared, early int
 	for _, place := range f.Unfamiliar {
 		unfamiliar += place.Events
+		early += place.Early
 	}
 	for _, place := range f.Uncompared {
 		uncompared += place.Events
@@ -460,9 +464,21 @@ func (p *printer) keyFinding(f KeyFinding) {
 		if f.AsBefore > 0 {
 			parts = append(parts, fmt.Sprintf("%d as before", f.AsBefore))
 		}
-		text = fmt.Sprintf("Used %s since the incident began: %s.", countVerb(f.Uses, "time", "times"), strings.Join(parts, ", "))
+		used := fmt.Sprintf("Used %s since the incident began", countVerb(f.Uses, "time", "times"))
+		const trapped = "before the time given for it, from an address that had used a trap key"
+		switch {
+		case early == f.Uses:
+			used = fmt.Sprintf("Not used since the incident began, and used %s %s", countVerb(early, "time", "times"), trapped)
+		case early > 0:
+			used = fmt.Sprintf("Used %s since the incident began, and %s %s", countVerb(f.Uses-early, "time", "times"), countVerb(early, "time", "times"), trapped)
+		}
+		text = fmt.Sprintf("%s: %s.", used, strings.Join(parts, ", "))
 	}
 	switch {
+	case f.Before.Events > 0 && early > 0:
+		text += fmt.Sprintf(" Its other uses before the incident: %s from %s, from %s on.", count(f.Before.Events, "use"), addressCount(len(f.Before.Addresses)), f.Before.First.UTC().Format("2006-01-02"))
+	case early > 0:
+		text += " The record shows no other use of this key before the incident."
 	case f.Before.Events > 0:
 		text += fmt.Sprintf(" Before the incident: %s from %s, from %s on.", count(f.Before.Events, "use"), addressCount(len(f.Before.Addresses)), f.Before.First.UTC().Format("2006-01-02"))
 	case f.Uses > 0:

@@ -100,14 +100,25 @@ func TimelineText(w io.Writer, t timeline.Report) {
 
 // timelineHead says in a few lines what a timeline found.
 func (p *printer) timelineHead(t timeline.Report) {
-	var suspicious, refused, open int
+	var suspicious, refused, open, early, late int
 	addresses, accounts := map[string]bool{}, map[string]bool{}
+	for _, action := range t.Unlisted {
+		if action.At.After(t.Until) {
+			late++
+		}
+	}
 	for _, line := range t.Lines {
+		if line.At.After(t.Until) {
+			late++
+		}
 		if !line.Compared() {
 			open++
 			continue
 		}
 		suspicious++
+		if line.Early {
+			early++
+		}
 		if line.Refused {
 			refused++
 		}
@@ -141,6 +152,18 @@ func (p *printer) timelineHead(t timeline.Report) {
 		if t.TrapUses > 0 {
 			p.wrapped("  ", "  ", fmt.Sprintf("A trap key was used %s. Nobody but a thief has a reason to use one, so nothing from an address that used one is taken as usual.", countVerb(t.TrapUses, "time", "times")))
 		}
+		// The first line says "since", and counts these with the rest.
+		if early > 0 {
+			which := countVerb(early, "of them is", "of them are")
+			switch {
+			case suspicious == 1:
+				which = "It is"
+			case early == suspicious:
+				which = fmt.Sprintf("All %d are", early)
+			}
+			p.wrapped("  ", "  ", fmt.Sprintf("%s from before %s, the time given for the incident: %s the use of a trap key or came from an address that had used one, so the theft began earlier than that.",
+				which, since, plural(early, "it is", "they are")))
+		}
 	case t.State == timeline.AsBefore:
 		p.wrapped("", "  ", fmt.Sprintf("No suspicious activity from %s to %s: the logs cover all of that time, and everything in them was done by an account and from an address that they show before.", since, until))
 	default:
@@ -154,6 +177,12 @@ func (p *printer) timelineHead(t timeline.Report) {
 	}
 	if text := unlistedSummary(t.Unlisted); text != "" {
 		p.wrapped("  ", "  ", text)
+	}
+	// "Checked to" is about what the logs cover. The record can hold
+	// actions from after that time, and they are judged too.
+	if late > 0 {
+		p.wrapped("  ", "  ", fmt.Sprintf("%s done after %s, the end of the time to check, and %s judged like the others. Whether the logs hold everything that was done after that time was not checked: that nothing else was done then is not shown.",
+			countVerb(late, "of the actions in this report was", "of the actions in this report were"), until, plural(late, "is", "are")))
 	}
 }
 
