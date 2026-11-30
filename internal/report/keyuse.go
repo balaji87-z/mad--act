@@ -97,10 +97,15 @@ type KeyActivity struct {
 	// WithKey is how many of the actions listed were done with an exposed
 	// key, and WithoutKey how many with none of the keys that were given.
 	// The use of a trap key is in neither.
-	WithKey    int               `json:"by_an_exposed_key"`
-	WithoutKey int               `json:"by_no_exposed_key"`
-	Lines      []KeyLine         `json:"timeline"`
-	Sources    []timeline.Source `json:"sources"`
+	WithKey    int       `json:"by_an_exposed_key"`
+	WithoutKey int       `json:"by_no_exposed_key"`
+	Lines      []KeyLine `json:"timeline"`
+	// Unlisted are the actions of a kind that spreads an attack that the
+	// timeline keeps apart from its lines, each with the exposed keys it
+	// was done with. They are in none of the counts above, and no finding
+	// about a key is made from them.
+	Unlisted []KeyUnlisted     `json:"could_spread_not_listed"`
+	Sources  []timeline.Source `json:"sources"`
 }
 
 // KeyLine is a line of the timeline with the exposed keys the action was
@@ -111,11 +116,22 @@ type KeyLine struct {
 	Keys []string `json:"exposed_keys,omitempty"`
 }
 
+// KeyUnlisted is an action that the timeline keeps apart from its lines,
+// with the exposed keys it was done with, as a KeyLine has them.
+type KeyUnlisted struct {
+	timeline.Unlisted
+	Keys []string `json:"exposed_keys,omitempty"`
+}
+
 // report returns the timeline as package timeline made it.
 func (a KeyActivity) report(since, until time.Time) timeline.Report {
-	t := timeline.Report{Since: since, Until: until, State: a.State, Why: a.Why, TrapUses: a.TrapUses, Lines: []timeline.Line{}, Sources: a.Sources}
+	t := timeline.Report{Since: since, Until: until, State: a.State, Why: a.Why, TrapUses: a.TrapUses, Lines: []timeline.Line{},
+		Unlisted: []timeline.Unlisted{}, Sources: a.Sources}
 	for _, line := range a.Lines {
 		t.Lines = append(t.Lines, line.Line)
+	}
+	for _, action := range a.Unlisted {
+		t.Unlisted = append(t.Unlisted, action.Unlisted)
 	}
 	return t
 }
@@ -129,7 +145,7 @@ func (a KeyActivity) report(since, until time.Time) timeline.Report {
 // and neither does a key whose name is not a plain name. The message
 // repeats neither.
 func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) (KeyUse, error) {
-	lines, from, err := timeline.Traced(events, opts)
+	lines, from, aside, err := timeline.TracedWhole(events, opts)
 	if err != nil {
 		return KeyUse{}, err
 	}
@@ -151,7 +167,7 @@ func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) 
 	}
 
 	report := KeyUse{Since: lines.Since, Until: lines.Until, Keys: []KeyFinding{},
-		Activity: KeyActivity{State: lines.State, Why: lines.Why, TrapUses: lines.TrapUses, Lines: []KeyLine{}, Sources: lines.Sources}}
+		Activity: KeyActivity{State: lines.State, Why: lines.Why, TrapUses: lines.TrapUses, Lines: []KeyLine{}, Unlisted: []KeyUnlisted{}, Sources: lines.Sources}}
 	for i, line := range lines.Lines {
 		with := KeyLine{Line: line}
 		for _, key := range keys {
@@ -167,6 +183,15 @@ func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) 
 			report.Activity.WithoutKey++
 		}
 		report.Activity.Lines = append(report.Activity.Lines, with)
+	}
+	for i, action := range lines.Unlisted {
+		with := KeyUnlisted{Unlisted: action}
+		for _, key := range keys {
+			if key.Did(events[aside[i]]) {
+				with.Keys = append(with.Keys, key.Name)
+			}
+		}
+		report.Activity.Unlisted = append(report.Activity.Unlisted, with)
 	}
 
 	for _, f := range found.Findings {
@@ -332,20 +357,29 @@ func KeyUseText(w io.Writer, r KeyUse) {
 		p.line("")
 	}
 
-	var notes []string
+	var notes, aside []string
 	if len(r.Keys) > 0 {
 		for _, line := range r.Activity.Lines {
 			switch {
 			case line.Source == activity.Trap:
 				notes = append(notes, "")
-			case len(line.Keys) == 0:
-				notes = append(notes, "none of the exposed keys")
 			default:
-				notes = append(notes, "exposed key: "+strings.Join(line.Keys, " or "))
+				notes = append(notes, keyNote(line.Keys))
 			}
 		}
+		for _, action := range r.Activity.Unlisted {
+			aside = append(aside, keyNote(action.Keys))
+		}
 	}
-	p.timelineBody(t, notes)
+	p.timelineBody(t, notes, aside)
+}
+
+// keyNote says under an action which exposed keys it was done with.
+func keyNote(keys []string) string {
+	if len(keys) == 0 {
+		return "none of the exposed keys"
+	}
+	return "exposed key: " + strings.Join(keys, " or ")
 }
 
 func countState(keys []KeyFinding, state keyuse.State) int {

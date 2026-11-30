@@ -859,6 +859,8 @@ The report (a made-up one is in [testdata/keyuse-report/expected-report.txt](tes
 
 Below the keys is a timeline of the actions that stand out, the earliest first, each with the exposed key it was done with, whether it was refused, and whether it is of a kind that carries an attack further: a new key, a new member, a code push, a package release.
 
+At the end, under a heading of its own, are the actions of those four kinds that do not stand out: done since the incident began by an account and from an address the logs show before. A build does such things every day, and so does malware on a build machine, so they are listed for you to look through and are not counted as suspicious. They change no answer and no exit status.
+
 Things to know:
 
 - **No secret goes in, and none comes out.** A list of keys with any other field, with something that is not the name of a key where a name belongs, or with a name shaped like a secret is refused, and so is a record with a text shaped like a secret or a token. The message says where and does not repeat it. From an exported log only the fields that hold names, times and addresses are read. The report holds no ID of a key.

@@ -22,7 +22,9 @@
 // Of each action it lists, it says whether it is of a kind that carries
 // an attack further: a new key, a new member, a code push, a package
 // release (see Spread). That is told from the name of the operation, and
-// changes nothing about which actions are listed or why.
+// changes nothing about which actions are listed or why. The actions of
+// such a kind that it does not list, because they were done as before or
+// could not be compared, are kept apart from the lines (see Unlisted).
 //
 // Like the key-use check, it says that nothing stands out only when the
 // logs that were read cover the whole time from the start of the incident
@@ -196,6 +198,10 @@ type Report struct {
 	TrapUses int `json:"trap_key_uses"`
 	// Lines are the actions, the earliest first.
 	Lines []Line `json:"timeline"`
+	// Unlisted are the actions that are not lines and are of a kind that
+	// carries an attack further, the earliest first. They are a finding
+	// of their own: nothing above or below is told from them.
+	Unlisted []Unlisted `json:"could_spread_not_listed"`
 	// Sources are the logs the record was read from, in the order of
 	// activity.Sources.
 	Sources []Source `json:"sources"`
@@ -298,14 +304,22 @@ func Of(events []activity.Event, opts keyuse.Options) (Report, error) {
 // which exposed key an action was done with, can say so beside the line
 // it belongs to, and the timeline still reads nothing of it.
 func Traced(events []activity.Event, opts keyuse.Options) (report Report, from []int, err error) {
+	report, from, _, err = TracedWhole(events, opts)
+	return report, from, err
+}
+
+// TracedWhole makes the timeline of a record as Traced does, and says
+// the same of the actions that are kept apart from it: aside[i] is the
+// place in events of the event that is report.Unlisted[i].
+func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, from, aside []int, err error) {
 	if err := opts.Valid(); err != nil {
-		return Report{}, nil, err
+		return Report{}, nil, nil, err
 	}
 	all := make([]seen, 0, len(events))
 	for i, e := range events {
 		s, err := take(e)
 		if err != nil {
-			return Report{}, nil, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
+			return Report{}, nil, nil, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
 		}
 		s.event = i
 		all = append(all, s)
@@ -313,11 +327,18 @@ func Traced(events []activity.Event, opts keyuse.Options) (report Report, from [
 	sort.SliceStable(all, func(i, j int) bool { return earlier(all[i], all[j]) })
 
 	since := opts.Since.UTC()
-	report = Report{Since: since, Until: opts.Until.UTC(), Lines: []Line{}}
-	from = []int{}
+	report = Report{Since: since, Until: opts.Until.UTC(), Lines: []Line{}, Unlisted: []Unlisted{}}
+	from, aside = []int{}, []int{}
 	list := func(line Line, e seen) {
 		report.Lines = append(report.Lines, line)
 		from = append(from, e.event)
+	}
+	// pass is told of each action that was judged and is not listed.
+	pass := func(line Line, e seen, why Passed) {
+		if kept, ok := apart(line, why); ok {
+			report.Unlisted = append(report.Unlisted, kept)
+			aside = append(aside, e.event)
+		}
 	}
 
 	// trapped are the addresses that used a trap key, with the first time
@@ -404,11 +425,14 @@ func Traced(events []activity.Event, opts keyuse.Options) (report Report, from [
 			list(line, e)
 		case ours || (compared && e.ip != ""):
 			source.AsBefore++
+			pass(line, e, LikeBefore)
 		case !compared:
 			source.NotCompared++
+			pass(line, e, NothingEarlier)
 		case usual.quiet[[2]string{id, e.action}]:
 			source.AsBefore++
 			source.ByAccountOnly++
+			pass(line, e, LikeBeforeByAccount)
 		default:
 			source.NotCompared++
 			line.Why = []Reason{NoAddress}
@@ -458,7 +482,7 @@ func Traced(events []activity.Event, opts keyuse.Options) (report Report, from [
 		}
 		report.Sources = append(report.Sources, *source)
 	}
-	return report, from, nil
+	return report, from, aside, nil
 }
 
 // usual0 stands for a source of which a log was read and no event.

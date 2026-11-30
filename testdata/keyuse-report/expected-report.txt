@@ -11,6 +11,8 @@ Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of th
   2 of the actions listed may have spread the attack: 1 new member and 1 code push. What such an
   action made or changed is still there when the stolen keys have been replaced. 1 more of such
   a kind was refused: 1 new member.
+  Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is
+  listed at the end: 1 code push.
   Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say
   which.
   Both parts are made from one record of what the logs say was done, with the same times and the
@@ -159,3 +161,18 @@ SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions
                     by arn:aws:iam::123456789012:user/ci-deploy from 192.0.2.44
                     new address for this account
                     exposed key: AWS_DEPLOY_KEY
+
+Of a kind that spreads an attack, and not in the timeline
+
+  These were done since the incident began and do not stand out: the account and the address are
+  ones the log shows before, or the address is your own, or there was nothing earlier to compare
+  with. They are not counted as suspicious. A build does such things every day, and malware on a
+  build machine does them by the same account and from the same address: check that each one is
+  known to you.
+
+2026-01-12, times in UTC
+
+  09:53:30  github  git.push on acme/checkout-api
+                    by acme-build-bot from 198.51.100.7
+                    code push; as before
+                    exposed key: RELEASE_BOT_TOKEN

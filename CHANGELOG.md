@@ -40,6 +40,11 @@ New: `mad-act keyuse`, the key-use report as a command.
 - It exits with 1 when a key is UNFAMILIAR or TRIED or the timeline is SUSPICIOUS, with 2 when nothing was found and something is UNKNOWN or the report could not be made, and with 0 otherwise.
 - What the key-use check, the timeline and the report say is unchanged.
 
+New: the kinds that spread an attack, among the actions that do not stand out.
+
+- The timeline listed a new key, a new member, a code push and a package release only when the action stood out. An action of such a kind that was done after the incident began by an account and from an address the log shows before, or that could not be compared for want of anything earlier, was counted as before and shown nowhere. It is now kept apart from the timeline: `could_spread_not_listed` as JSON, and "Of a kind that spreads an attack, and not in the timeline" at the end of the printed timeline and of the report of `mad-act keyuse`, each action with its kind, why it is no line, and in the key-use report the exposed key it was done with.
+- It is a finding of its own. Which actions are lines of the timeline, what is said of each source, the state of the report, the answers of the key-use check and the exit status of `mad-act keyuse` are as they were, and such an action is not called suspicious: a build pushes code every day, and so does malware on a build machine.
+
 Fixed in `mad-act serve`:
 
 - Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.

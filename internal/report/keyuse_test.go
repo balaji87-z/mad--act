@@ -233,8 +233,10 @@ func TestTheKeyUseReportHoldsBothAsTheyAre(t *testing.T) {
 	}
 	delete(whole.Activity, "by_an_exposed_key")
 	delete(whole.Activity, "by_no_exposed_key")
-	for _, line := range whole.Activity["timeline"].([]any) {
-		delete(line.(map[string]any), "exposed_keys")
+	for _, part := range []string{"timeline", "could_spread_not_listed"} {
+		for _, line := range whole.Activity[part].([]any) {
+			delete(line.(map[string]any), "exposed_keys")
+		}
 	}
 	whole.Activity["since"], whole.Activity["until"] = whole.Since, whole.Until
 	var own map[string]any
@@ -659,6 +661,93 @@ func TestTheKeyUseReportReadsNoKey(t *testing.T) {
 
 	// A finding and a place of the report have no field for them either.
 	for _, kind := range []reflect.Type{reflect.TypeOf(KeyFinding{}), reflect.TypeOf(KeyPlace{}), reflect.TypeOf(KeyLine{}), reflect.TypeOf(KeyBefore{})} {
+		for i := 0; i < kind.NumField(); i++ {
+			switch name := strings.Split(kind.Field(i).Tag.Get("json"), ",")[0]; name {
+			case "key_id", "key", "user_agents", "user_agent", "resources", "id":
+				t.Errorf("%s has a field %s", kind.Name(), name)
+			}
+		}
+	}
+}
+
+// An action that the timeline keeps apart says which exposed key it was
+// done with, as a line does. It is in no count of the report and in no
+// finding about a key: the report on the same record with harmless
+// actions in their places says the same of the keys and of the timeline.
+func TestWhatIsKeptApartSaysWhichExposedKey(t *testing.T) {
+	unlistedKeyID := "AKIA" + "IZ3MADEUPEXAMPLE"
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID},
+	}
+	record := func(key, release string) []activity.Event {
+		return []activity.Event{
+			did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+			did(-590, "s3:ListBuckets", buildUser, buildMachine, unlistedKeyID),
+			// From the build's machine, after the incident began: with an
+			// exposed key, and with a key that is not on the list.
+			did(10, key, buildUser, buildMachine, madeUpKeyID),
+			did(11, release, buildUser, buildMachine, unlistedKeyID),
+			// From an address the key was never used from.
+			did(12, "iam:CreateUser", buildUser, stranger, madeUpKeyID),
+		}
+	}
+	report := keyUseOf(t, record("iam:CreateAccessKey", "ecr:PutImage"), keys, nil)
+	plain := keyUseOf(t, record("iam:ListAccessKeys", "ecr:BatchGetImage"), keys, nil)
+
+	apart := report.Activity.Unlisted
+	if len(apart) != 2 || apart[0].Spread != timeline.KeyMade || apart[1].Spread != timeline.PackageReleased ||
+		!reflect.DeepEqual(apart[0].Keys, []string{"AWS_DEPLOY_KEY"}) || apart[1].Keys != nil || apart[0].NotListed != timeline.LikeBefore {
+		t.Fatalf("apart from the timeline: %+v", apart)
+	}
+	if len(plain.Activity.Unlisted) != 0 || plain.Activity.Unlisted == nil {
+		t.Errorf("with harmless actions, apart from the timeline: %+v", plain.Activity.Unlisted)
+	}
+
+	// The counts and the findings are those of the lines.
+	if len(report.Activity.Lines) != 1 || report.Activity.WithKey != 1 || report.Activity.WithoutKey != 0 {
+		t.Errorf("%d lines, %d with an exposed key, %d with none", len(report.Activity.Lines), report.Activity.WithKey, report.Activity.WithoutKey)
+	}
+	deploy := findKey(t, report, "AWS_DEPLOY_KEY")
+	if deploy.State != keyuse.Unfamiliar || deploy.Uses != 2 || deploy.AsBefore != 1 || deploy.Listed != 1 ||
+		!reflect.DeepEqual(deploy.Spread, map[timeline.Spread]int{timeline.MemberAdded: 1}) || deploy.Tried != nil {
+		t.Errorf("AWS_DEPLOY_KEY: %+v", deploy)
+	}
+	if !reflect.DeepEqual(report.Keys, plain.Keys) {
+		t.Errorf("the findings about the keys differ with what is kept apart:\n%+v\n%+v", report.Keys, plain.Keys)
+	}
+	report.Activity.Unlisted = plain.Activity.Unlisted
+	if !reflect.DeepEqual(report.Activity, plain.Activity) {
+		t.Errorf("but for what is kept apart, the two reports differ:\n%+v\n%+v", report.Activity, plain.Activity)
+	}
+	report.Activity.Unlisted = apart
+
+	text, asJSON := keyUseText(report), keyUseJSON(t, report)
+	lacking(t, text,
+		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 new key and 1 package release.",
+		"The action listed was done with an exposed key, and says which.",
+		"MAY HAVE SPREAD: new member exposed key: AWS_DEPLOY_KEY Of a kind that spreads an attack, and not in the timeline",
+		"09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before exposed key: AWS_DEPLOY_KEY",
+		"09:46:00 aws ecr:PutImage on account 123456789012 by "+buildUser+" from "+buildMachine+" package release; as before none of the exposed keys",
+	)
+	lacking(t, asJSON, `"could_spread_not_listed": [`, `"not_listed": "as before"`, `"could_spread": "package release"`)
+	for _, out := range []string{text, asJSON} {
+		for _, held := range []string{madeUpKeyID, otherKeyID, unlistedKeyID, "AKIA", "key_id"} {
+			if strings.Contains(out, held) {
+				t.Errorf("the report holds %q", held)
+			}
+		}
+	}
+
+	// Without keys, nothing stands under what is kept apart.
+	alone := keyUseText(keyUseOf(t, record("iam:CreateAccessKey", "ecr:PutImage"), nil, nil))
+	lacking(t, alone, "09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before 09:46:00 aws")
+	if strings.Contains(alone, "exposed key:") || strings.Contains(alone, "none of the exposed keys") {
+		t.Errorf("a report without keys says which key:\n%s", alone)
+	}
+
+	// What is kept apart has no place for a key, a program or an entry.
+	for _, kind := range []reflect.Type{reflect.TypeOf(KeyUnlisted{}), reflect.TypeOf(timeline.Unlisted{})} {
 		for i := 0; i < kind.NumField(); i++ {
 			switch name := strings.Split(kind.Field(i).Tag.Get("json"), ",")[0]; name {
 			case "key_id", "key", "user_agents", "user_agent", "resources", "id":

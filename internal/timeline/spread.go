@@ -10,8 +10,9 @@ import (
 // were stolen: what it makes or changes is still there when those keys
 // have been replaced, or reaches the people who use what the team makes.
 //
-// It sorts the actions the timeline lists, and has no part in which
-// actions are listed. It is told from the log an action is from and the
+// It sorts the actions the timeline lists and finds the ones of such a
+// kind among those it does not list (see Unlisted), and has no part in
+// which actions are listed. It is told from the log an action is from and the
 // name of its operation, and from nothing else: not from who did it,
 // from where, or to what.
 type Spread string

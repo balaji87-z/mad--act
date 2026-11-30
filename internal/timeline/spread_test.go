@@ -269,6 +269,13 @@ func TestTheKindHasNoPartInWhatIsListed(t *testing.T) {
 		t.Errorf("a push without an address: %+v", open)
 	}
 
+	// The new key that the build made from its own address is as before,
+	// and is no line. It is kept apart, and nothing else is.
+	if len(without.Unlisted) != 0 || len(with.Unlisted) != 1 || with.Unlisted[0].Spread != KeyMade || with.Unlisted[0].IP != runner {
+		t.Errorf("apart from the timeline: %+v, and with harmless actions %+v", with.Unlisted, without.Unlisted)
+	}
+	with.Unlisted = without.Unlisted
+
 	// Without the names of the actions and their kinds, the two
 	// timelines are one.
 	for _, report := range []*Report{&with, &without} {

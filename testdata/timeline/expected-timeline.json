@@ -216,6 +216,18 @@
       ]
     }
   ],
+  "could_spread_not_listed": [
+    {
+      "at": "2026-01-12T09:53:30Z",
+      "source": "github",
+      "action": "git.push",
+      "account": "acme-build-bot",
+      "ip": "198.51.100.7",
+      "resource": "acme/checkout-api",
+      "could_spread": "code push",
+      "not_listed": "as before"
+    }
+  ],
   "sources": [
     {
       "source": "github",

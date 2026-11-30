@@ -192,8 +192,14 @@ func TestAQuietTimelineSaysWhatItProves(t *testing.T) {
 		"AS BEFORE gcp 1 action, by an account and from an address that the log shows before. Compared with 2 actions before the incident, from 2026-01-06 on.",
 		"AS BEFORE azure Nothing was done there from the start of the incident to its end.",
 	)
-	if strings.Contains(got, "times in UTC") {
+	// The build pushed code after the incident began, from its own
+	// machine: that is no line, and is kept apart from the timeline.
+	timelinePart, apart, found := strings.Cut(got, "\nOf a kind that spreads an attack, and not in the timeline\n")
+	if strings.Contains(timelinePart, "times in UTC") {
 		t.Errorf("a timeline without lines has a day:\n%s", got)
+	}
+	if !found || strings.Count(apart, "times in UTC") != 1 {
+		t.Errorf("the build's push is not kept apart under one day:\n%s", got)
 	}
 
 	part := timelineOf(t, quiet, map[string]time.Time{activity.Azure: noon})
@@ -385,5 +391,86 @@ func TestThePrintedTimelineHoldsNoKeyAndNoSecret(t *testing.T) {
 	}
 	if text := timelineText(made); strings.Contains(text, "203.0.113.66") || strings.Contains(text, token) {
 		t.Errorf("something of the record was printed:\n%s", text)
+	}
+}
+
+// What is of a kind that spreads an attack and does not stand out is
+// printed apart from the timeline: counted in the first lines, and
+// listed under a heading of its own, with its kind and why it is no
+// line. Nothing there says that it was a thief's.
+func TestTheWordsForWhatIsKeptApart(t *testing.T) {
+	const bot, machine = "acme-build-bot", "198.51.100.7"
+	const user = "arn:aws:iam::123456789012:user/ci-deploy"
+	const heading = "Of a kind that spreads an attack, and not in the timeline"
+	at := func(minutes int) time.Time { return timelineSince.Add(time.Duration(minutes) * time.Minute) }
+	github := func(minute int, action, ip string) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.GitHub, Action: action, Account: bot, IP: ip, Resource: "acme/checkout-api"}
+	}
+	aws := func(minute int, action, ip string, refused bool) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.AWS, Action: action, Account: user, IP: ip, Resource: "account 123456789012", Refused: refused}
+	}
+	usual := []activity.Event{
+		github(-600, "git.clone", machine),
+		aws(-590, "sts:GetCallerIdentity", machine, false),
+		aws(-580, "iam:CreateUser", "", false),
+	}
+
+	report := timelineOf(t, append(usual[:3:3],
+		github(1, "git.push", machine),
+		github(2, "git.push", machine),
+		aws(3, "iam:CreateAccessKey", machine, false),
+		aws(4, "ecr:PutImage", machine, true),
+		aws(5, "iam:CreateUser", "", false),
+		aws(6, "s3:PutObject", machine, false),
+	), nil)
+	if report.State != timeline.AsBefore || len(report.Lines) != 0 || len(report.Unlisted) != 5 {
+		t.Fatalf("the timeline is %s with %d lines and %d actions apart", report.State, len(report.Lines), len(report.Unlisted))
+	}
+	got := timelineText(report)
+	lacking(t, got,
+		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+		"Apart from the timeline: 5 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 new key, 1 new member, 2 code pushes and 1 package release. 1 of them was refused.",
+		heading+" These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious.",
+		"2026-01-12, times in UTC 09:36:00 github git.push on acme/checkout-api (2 times, until 09:37:00) by acme-build-bot from 198.51.100.7 code push; as before 09:38:00 aws",
+		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; as before",
+		"09:39:00 aws ecr:PutImage on account 123456789012 (REFUSED) by "+user+" from 198.51.100.7 tried, and refused: package release; as before",
+		"09:40:00 aws iam:CreateUser on account 123456789012 by "+user+" new member; as before, by its account only: the log gives no address",
+	)
+	if strings.Count(got, heading) != 1 || strings.Contains(got, "MAY HAVE SPREAD") || strings.Contains(got, "may have spread") || strings.Contains(got, "s3:PutObject") {
+		t.Errorf("what is kept apart is printed as:\n%s", got)
+	}
+
+	// Nothing earlier to compare with, alone and beside what was done as
+	// before; and one action, refused.
+	got = timelineText(timelineOf(t, []activity.Event{aws(3, "iam:CreateAccessKey", machine, false)}, nil))
+	lacking(t, got,
+		"Not known whether anything suspicious was done since 2026-01-12 at 09:35 UTC.",
+		"Apart from the timeline: 1 action of a kind that spreads an attack could not be compared, and is listed at the end: 1 new key.",
+		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; not compared: nothing earlier to compare with",
+	)
+	got = timelineText(timelineOf(t, []activity.Event{usual[0], github(1, "git.push", machine), aws(3, "iam:CreateAccessKey", machine, false)}, nil))
+	lacking(t, got, "Apart from the timeline: 2 actions of a kind that spreads an attack were done as before or could not be compared, and are listed at the end: 1 new key and 1 code push.")
+	got = timelineText(timelineOf(t, []activity.Event{usual[1], aws(4, "ecr:PutImage", machine, true)}, nil))
+	lacking(t, got, "Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 package release. It was refused.")
+	got = timelineText(timelineOf(t, []activity.Event{usual[1], aws(3, "iam:CreateUser", machine, true), aws(4, "ecr:PutImage", machine, true)}, nil))
+	lacking(t, got, "are listed at the end: 1 new member and 1 package release. All of them were refused.")
+
+	// Beside a line: the line is in the timeline, marked, and the action
+	// that does not stand out comes after it, apart.
+	got = timelineText(timelineOf(t, []activity.Event{usual[1], aws(3, "iam:CreateAccessKey", "203.0.113.66", false), aws(4, "iam:CreateAccessKey", machine, false)}, nil))
+	lacking(t, got,
+		"1 of the actions listed may have spread the attack: 1 new key.",
+		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key.",
+		"from 203.0.113.66 new address for this account MAY HAVE SPREAD: new key "+heading,
+		"09:39:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; as before",
+	)
+	if strings.Count(got, "MAY HAVE SPREAD") != 1 {
+		t.Errorf("an action that does not stand out is marked as a line is:\n%s", got)
+	}
+
+	// Nothing of such a kind apart: nothing is said of it.
+	got = timelineText(timelineOf(t, []activity.Event{usual[1], aws(3, "iam:CreateAccessKey", "203.0.113.66", false), aws(6, "s3:PutObject", machine, false)}, nil))
+	if strings.Contains(got, "Apart from the timeline") || strings.Contains(got, heading) {
+		t.Errorf("a timeline with nothing apart says:\n%s", got)
 	}
 }

@@ -191,7 +191,7 @@ The cases that the story does not hold (an address that was only ever refused be
 | a member added on GitHub, with no address | listed as "not compared" |
 | a clone on GitHub by an account the log does not show before | listed: new address, new account |
 | two actions on Azure from that address, both refused | listed, marked as refused |
-| what the build did after 09:35 from its own machines, a role taken on under a new session name, and a service of AWS reading a bucket without an address as it did days before | not listed: as before |
+| what the build did after 09:35 from its own machines, a role taken on under a new session name, and a service of AWS reading a bucket without an address as it did days before | not listed: as before. One of them, the build's push at 09:53, is a code push, and is kept apart from the lines (`could_spread_not_listed`, and the last entry as printed) |
 | one action on Google Cloud from the build machine, and a log that stops at noon | not listed; the source is UNKNOWN, with the afternoon named as not covered |
 
 The record says which key each action was done with, by which program and under which entry name, and its resources name a secret, a key and the secret the trap key is stored as. None of that is in either expected file, and two tests fail if it gets there.
@@ -209,6 +209,7 @@ The cases that the story does not hold (an address or an account that was only e
 | the first lines | 2 of 6 keys used from an address or account that is new for them; 16 actions stand out, 2 may have spread the attack; all 16 listed actions besides the use of the trap key were done with an exposed key |
 | the exposed keys | the six keys with the answers of `keyuse/`, each with how many of its uses are in the timeline: 10 of 12 for AWS_DEPLOY_KEY, 3 of 4 for RELEASE_BOT_TOKEN (a code push and a new member), both uses of AZURE_CREDENTIALS (a new member, refused), the one use of DOCS_TOKEN |
 | the timeline | the 17 lines of `timeline/expected-timeline.txt`, each but the trap key's with the name of its key under it |
+| apart from the timeline | the build's own push at 09:53, a code push that does not stand out, with RELEASE_BOT_TOKEN under it |
 
 The keys are given to the tests by their IDs, and the record names a key, a program and an entry for most events. None of that is in either expected file, and neither is the name of a secret: a test fails if it gets there. What the story does not hold (an action done with a key that is not on the list, two keys used in one second, two keys that sign in as one account, a use that stands out for the key and not for its account, a record with a token in it, a key called by its ID) is in small made-up records in `internal/report/keyuse_test.go`.
 

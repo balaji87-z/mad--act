@@ -160,6 +160,14 @@ type keyUseJSON struct {
 			Spread  string   `json:"could_spread"`
 			Keys    []string `json:"exposed_keys"`
 		} `json:"timeline"`
+		Unlisted []struct {
+			Action    string
+			IP        string
+			Refused   bool
+			Spread    string   `json:"could_spread"`
+			NotListed string   `json:"not_listed"`
+			Keys      []string `json:"exposed_keys"`
+		} `json:"could_spread_not_listed"`
 		Sources []struct {
 			Source string
 			State  string
@@ -529,6 +537,66 @@ func TestKeyUseTellsRefusedActionsFromOnesThatWentThrough(t *testing.T) {
 	report = keyUsed(t, 1, append(covers(activity.AWS), "--keys", keys, "--log", "aws="+log, recordOf(t, usual()...))...)
 	if got := report.states(); got != "AWS_DEPLOY_KEY=TRIED AWS_BACKUP_KEY=NOT USED" || fmt.Sprint(report.Keys[0].Tried) != "map[new key:1]" {
 		t.Errorf("from an exported log: %s, tried %v", got, report.Keys[0].Tried)
+	}
+}
+
+// What does not stand out and is of a kind that spreads an attack is
+// printed apart from the timeline, with its exposed key. It changes no
+// answer and no exit status: a new key that the build's own account made
+// from the build's own machine leaves the key FAMILIAR and the status 0,
+// as it was before such actions were looked for.
+func TestKeyUseKeepsApartWhatDoesNotStandOut(t *testing.T) {
+	keys := keysOf(t, twoKeys...)
+	record := func(action string, refused bool) string {
+		return recordOf(t, append(usual(),
+			used("2026-01-12T10:00:00Z", "s3:PutObject", ciMachine, false),
+			used("2026-01-12T10:05:00Z", action, ciMachine, refused))...)
+	}
+	const heading = "Of a kind that spreads an attack, and not in the timeline"
+
+	args := append(covers(activity.AWS), "--keys", keys, record("iam:CreateAccessKey", false))
+	report := keyUsed(t, 0, args...)
+	if got := report.states(); got != "AWS_DEPLOY_KEY=FAMILIAR AWS_BACKUP_KEY=NOT USED" || report.Activity.State != "AS BEFORE" || len(report.Activity.Lines) != 0 {
+		t.Errorf("the keys are %s, the timeline %s with %d lines", got, report.Activity.State, len(report.Activity.Lines))
+	}
+	apart := report.Activity.Unlisted
+	if len(apart) != 1 || apart[0].Action != "iam:CreateAccessKey" || apart[0].IP != ciMachine || apart[0].Spread != "new key" || apart[0].NotListed != "as before" ||
+		apart[0].Refused || fmt.Sprint(apart[0].Keys) != "[AWS_DEPLOY_KEY]" {
+		t.Errorf("apart from the timeline: %+v", apart)
+	}
+	if deploy := report.Keys[0]; deploy.Uses != 2 || deploy.AsBefore != 2 || deploy.Listed != 0 || len(deploy.Spread) != 0 || len(deploy.Tried) != 0 {
+		t.Errorf("AWS_DEPLOY_KEY: %+v", deploy)
+	}
+	text, stderr := keyUse(t, 0, args...)
+	tells(t, "the report", text,
+		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key.",
+		heading,
+		"10:05:00 aws iam:CreateAccessKey on account 123456789012 by "+ciUser+" from "+ciMachine+" new key; as before exposed key: AWS_DEPLOY_KEY")
+	holds(t, "the report", text, "MAY HAVE SPREAD", deployKeyID, "AKIA")
+	if stderr != "" {
+		t.Errorf("stderr: %s", stderr)
+	}
+
+	// Refused, it is said to be tried.
+	tried := keyUsed(t, 0, append(covers(activity.AWS), "--keys", keys, record("iam:CreateAccessKey", true))...)
+	if apart := tried.Activity.Unlisted; len(apart) != 1 || !apart[0].Refused || apart[0].Spread != "new key" {
+		t.Errorf("refused, apart from the timeline: %+v", apart)
+	}
+
+	// The same record with an action of no kind in its place: the same
+	// answers and status, and nothing apart.
+	plain := keyUsed(t, 0, append(covers(activity.AWS), "--keys", keys, record("iam:ListAccessKeys", false))...)
+	if got := plain.states(); got != report.states() || plain.Activity.State != report.Activity.State || len(plain.Activity.Unlisted) != 0 {
+		t.Errorf("with a harmless action: %s, the timeline %s, apart %+v", got, plain.Activity.State, plain.Activity.Unlisted)
+	}
+	text, _ = keyUse(t, 0, append(covers(activity.AWS), "--keys", keys, record("iam:ListAccessKeys", false))...)
+	holds(t, "the report with nothing apart", text, heading, "Apart from the timeline")
+
+	// The made-up record: the build's push of 09:53, from its own machine.
+	whole := keyUsed(t, 1, append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure), "--keys", keyUseKeys, keyUseRecord)...)
+	if apart := whole.Activity.Unlisted; len(apart) != 1 || apart[0].Action != "git.push" || apart[0].Spread != "code push" || fmt.Sprint(apart[0].Keys) != "[RELEASE_BOT_TOKEN]" || len(whole.Activity.Lines) != 17 {
+		t.Errorf("the made-up record: %d lines, apart %+v", len(whole.Activity.Lines), apart)
 	}
 }
 

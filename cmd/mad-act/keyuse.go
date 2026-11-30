@@ -18,7 +18,9 @@ import (
 
 const keyuseUsage = `mad-act keyuse reads what audit logs say was done after an incident and
 prints the key-use report: whether each exposed key was used by someone
-else, and the actions that stand out, in the order they happened.
+else, and the actions that stand out, in the order they happened. After
+them, apart, it lists what does not stand out and is of a kind that carries
+an attack further: a new key, a new member, a code push, a package release.
 
 Usage:
   mad-act keyuse [options] --since TIME --until TIME [record ...]
@@ -88,6 +90,7 @@ Other options:
 Exit status: 1 when an exposed key is UNFAMILIAR or TRIED, or the timeline
 is SUSPICIOUS; if not, 2 when a key or the timeline is UNKNOWN (the report
 is printed all the same) or when the report could not be made; if not, 0.
+What is listed apart from the timeline does not change the exit status.
 `
 
 // logSources are the sources that keep a log.

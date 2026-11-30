@@ -95,7 +95,7 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	p.timelineHead(t)
 	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
 	p.line("")
-	p.timelineBody(t, nil)
+	p.timelineBody(t, nil, nil)
 }
 
 // timelineHead says in a few lines what a timeline found.
@@ -152,12 +152,17 @@ func (p *printer) timelineHead(t timeline.Report) {
 	if text := spreadSummary(t.Lines); text != "" {
 		p.wrapped("  ", "  ", text)
 	}
+	if text := unlistedSummary(t.Unlisted); text != "" {
+		p.wrapped("  ", "  ", text)
+	}
 }
 
 // timelineBody prints what the logs of each source prove, and then the
 // actions in the order they happened, each with its note when notes are
-// given: one for each line of the timeline.
-func (p *printer) timelineBody(t timeline.Report, notes []string) {
+// given: one for each line of the timeline. After them, under a heading
+// of their own, come the actions that the timeline keeps apart, with the
+// notes of aside in the same way.
+func (p *printer) timelineBody(t timeline.Report, notes, aside []string) {
 	if len(t.Sources) == 0 {
 		p.wrapped("", "  ", "No log was read.")
 	}
@@ -175,6 +180,93 @@ func (p *printer) timelineBody(t timeline.Report, notes []string) {
 		}
 		p.timelineEntry(e)
 	}
+
+	if len(t.Unlisted) == 0 {
+		return
+	}
+	p.line("")
+	p.line("Of a kind that spreads an attack, and not in the timeline")
+	p.line("")
+	p.wrapped("  ", "  ", "These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious. A build does such things every day, and malware on a build machine does them by the same account and from the same address: check that each one is known to you.")
+	day = ""
+	for _, e := range unlistedEntries(t.Unlisted, aside) {
+		if d := e.At.UTC().Format("2006-01-02"); d != day {
+			day = d
+			p.line("")
+			p.line("%s, times in UTC", day)
+			p.line("")
+		}
+		p.timelineEntry(e)
+	}
+}
+
+// unlistedEntries makes entries of the actions that a timeline keeps
+// apart, folded as its lines are. An entry says the kind of the action
+// and why it is not a line, and then the note for it when notes are
+// given. It is not marked as a line of that kind is: nothing says that
+// it was a thief's.
+func unlistedEntries(list []timeline.Unlisted, notes []string) []entry {
+	lines, said := make([]timeline.Line, len(list)), make([]string, len(list))
+	for i, u := range list {
+		lines[i] = timeline.Line{At: u.At, Source: u.Source, Action: u.Action, Account: u.Account, IP: u.IP,
+			Resource: u.Resource, NameLeftOut: u.NameLeftOut, Refused: u.Refused}
+		said[i] = string(u.Spread)
+		if u.Refused {
+			said[i] = "tried, and refused: " + said[i]
+		}
+		switch u.NotListed {
+		case timeline.LikeBeforeByAccount:
+			said[i] += "; as before, by its account only: the log gives no address"
+		case timeline.NothingEarlier:
+			said[i] += "; not compared: nothing earlier to compare with"
+		default:
+			said[i] += "; as before"
+		}
+		if notes != nil && notes[i] != "" {
+			said[i] += "\n" + notes[i]
+		}
+	}
+	return entries(lines, said)
+}
+
+// unlistedSummary says how many actions of a kind that carries an attack
+// further are kept apart from the timeline, and of which kinds. It says
+// nothing when there is none.
+func unlistedSummary(list []timeline.Unlisted) string {
+	if len(list) == 0 {
+		return ""
+	}
+	kinds := map[timeline.Spread]int{}
+	var refused, asBefore, notCompared int
+	for _, u := range list {
+		kinds[u.Spread]++
+		if u.Refused {
+			refused++
+		}
+		if u.NotListed == timeline.NothingEarlier {
+			notCompared++
+		} else {
+			asBefore++
+		}
+	}
+	n, named := spreadCounts(kinds)
+	why := plural(n, "was", "were") + " done as before"
+	switch {
+	case asBefore == 0:
+		why = "could not be compared"
+	case notCompared > 0:
+		why += " or could not be compared"
+	}
+	text := fmt.Sprintf("Apart from the timeline: %s of a kind that spreads an attack %s, and %s listed at the end: %s.", count(n, "action"), why, plural(n, "is", "are"), named)
+	switch {
+	case refused == n && n == 1:
+		text += " It was refused."
+	case refused == n:
+		text += " All of them were refused."
+	case refused > 0:
+		text += fmt.Sprintf(" %d of them %s refused.", refused, plural(refused, "was", "were"))
+	}
+	return text
 }
 
 // spreadSummary says how many of the actions listed are of a kind that
@@ -357,7 +449,9 @@ func (p *printer) timelineEntry(e entry) {
 		p.wrapped(timelineColumn, timelineColumn+"  ", "tried, and refused: "+string(e.Spread))
 	}
 	if e.note != "" {
-		p.wrapped(timelineColumn, timelineColumn+"  ", e.note)
+		for _, note := range strings.Split(e.note, "\n") {
+			p.wrapped(timelineColumn, timelineColumn+"  ", note)
+		}
 	}
 }
 
