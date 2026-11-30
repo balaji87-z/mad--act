@@ -183,8 +183,13 @@ func announced(text string) (start, end int) {
 		for j < len(text) && joins(text[j]) {
 			j++
 		}
-		if names(text[i:j]) {
-			return i, j
+		for i < j {
+			k := i + part(text[i:j])
+			if names(text[i:k]) {
+				return i, k
+			}
+			// The "@" that ended the part is a sign like any other.
+			i = k + 1
 		}
 		i = j
 	}
@@ -192,8 +197,8 @@ func announced(text string) (start, end int) {
 }
 
 // joins reports whether a character belongs to a part: a letter, a
-// digit, or one of the signs that names are written with. An email
-// address is one part, so that the account "deploy-key@..." is a name.
+// digit, or one of the signs that names are written with. The "@" is one
+// of them where it is the "@" of an address: part says where it is not.
 func joins(c byte) bool {
 	return letter(c) || c >= 0x80 || c == '-' || c == '_' || c == '.' || c == '@'
 }
@@ -202,13 +207,85 @@ func letter(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
 }
 
+// host is the form of what follows the "@" of an address: the name of a
+// host, in words joined by dots, the last of them in letters alone.
+var host = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}\.*$`)
+
+// part returns how much of a stretch of letters, digits and signs is
+// its first part. An address is one part, so that the account
+// "deploy-key@acme-prod.iam.gserviceaccount.com" is a name. Any other
+// "@" ends the part, like a space or a colon: in "apiToken@..." it joins
+// a value to its name, and what follows it is no host.
+func part(stretch string) int {
+	for i := 0; i < len(stretch); i++ {
+		if stretch[i] == '@' && !host.MatchString(stretch[i+1:]) {
+			return i
+		}
+	}
+	return len(stretch)
+}
+
 // names reports whether a part of a text says that a secret, or the name
 // of a secret or a key, follows.
 func names(part string) bool {
-	for _, word := range strings.FieldsFunc(strings.ToLower(part), func(r rune) bool { return r == '-' || r == '_' || r == '.' }) {
+	for _, word := range strings.FieldsFunc(strings.ToLower(part), separates) {
 		if announces.MatchString(word) {
 			return true
 		}
 	}
+	for _, word := range strings.FieldsFunc(part, separates) {
+		if field(word) {
+			return true
+		}
+	}
 	return false
+}
+
+// separates reports whether a sign stands between two words of a part.
+func separates(r rune) bool { return r == '-' || r == '_' || r == '.' }
+
+// places are the names of places that are written like the name of a
+// field: "keyRings" is where Google keeps keys, and the name of a key
+// ring is not the name of a key.
+var places = map[string]bool{"keyring": true, "keyrings": true}
+
+// field reports whether a word is written the way programs write the
+// name of a field, with a small letter first and a capital where each
+// next word begins, and has a naming word before its last one:
+// "secretBinary", "clientSecretBase64", "apiTokenV2",
+// "accessTokenExpiresAt". A naming word at the end is found by announces
+// without this. A name that begins with a capital is the name of a
+// product or a role and says nothing about what follows:
+// "Microsoft.KeyVault/vaults/...", ".../AWSReservedSSO_SecretsReader_.../".
+func field(word string) bool {
+	for _, name := range strings.FieldsFunc(word, func(r rune) bool { return r >= 0x80 || !letter(byte(r)) }) {
+		if name[0] < 'a' || name[0] > 'z' {
+			continue
+		}
+		words := humps(name)
+		for i, w := range words[:len(words)-1] {
+			if w = strings.ToLower(w); announces.MatchString(w) && !places[w+strings.ToLower(words[i+1])] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// humps returns the words of a name that is written in one: a word
+// begins at a capital that follows a small letter or a digit, and at the
+// last capital of a run of them when a small letter follows it, as in
+// "clientIDToken".
+func humps(name string) []string {
+	upper := func(c byte) bool { return c >= 'A' && c <= 'Z' }
+	lower := func(c byte) bool { return c >= 'a' && c <= 'z' }
+	var words []string
+	from := 0
+	for i := 1; i < len(name); i++ {
+		if upper(name[i]) && (!upper(name[i-1]) || i+1 < len(name) && lower(name[i+1])) {
+			words = append(words, name[from:i])
+			from = i
+		}
+	}
+	return append(words, name[from:])
 }

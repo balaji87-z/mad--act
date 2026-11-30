@@ -863,7 +863,7 @@ At the end, under a heading of its own, are the actions of those four kinds that
 
 Things to know:
 
-- **No secret goes in, and none comes out.** A list of keys with any other field, with something that is not the name of a key where a name belongs, or with a name shaped like a secret is refused, and so is a record with a text shaped like a secret or a token. The message says where and does not repeat it. From an exported log only the fields that hold names, times and addresses are read. The report holds no ID of a key.
+- **No secret goes in, and none comes out.** A list of keys with any other field, with something that is not the name of a key where a name belongs, or with a name shaped like a secret is refused, and so is a record with a text shaped like a secret or a token. The message says where and does not repeat it. From an exported log only the fields that hold names, times and addresses are read. The report holds no ID of a key, and in a text taken from a log it leaves out what follows a word that says a secret comes next: `password: ...`, `secretBinary ...`, `apiToken@...`.
 - **NOT USED is said only of time the logs cover.** A log that stops at noon, a gap between two files or an entry that could not be read gives UNKNOWN for that source. `--covers` is taken on your word.
 - **Exit status** is 1 when a key is UNFAMILIAR or TRIED or the timeline shows suspicious activity, 2 when nothing was found and something is UNKNOWN (the report is printed all the same) or the report could not be made, and 0 when the logs show that nothing was done.
 - **Give each log as often as you like.** An entry that is in two exports, or in a log and in a record made of it, is counted once.

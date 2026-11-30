@@ -141,6 +141,16 @@ var named = []struct {
 	{"DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=PLANTED-hunter2;EndpointSuffix=core.windows.net", "PLANTED"},
 	{"acme/checkout-api, deploy_key PLANTED-12", "PLANTED"},
 	{"acme, credentials PLANTED-hunter2", "PLANTED"},
+	// A field named in one word, with more after the word that says a
+	// secret comes next.
+	{"dana secretBinary PLANTED-hunter2", "PLANTED"},
+	{`{"user":"dana","clientSecretBase64":"PLANTED-hunter2"}`, "PLANTED"},
+	{"acme/checkout-api, apiTokenV2: PLANTED-12", "PLANTED"},
+	{"dana accessTokenExpiresAt PLANTED-12", "PLANTED"},
+	// A value joined to its name by an "@".
+	{"dana apiToken@PLANTED-hunter2", "PLANTED"},
+	{"acme/checkout-api, password@PLANTED-hunter2", "PLANTED"},
+	{"dana@example.com token@PLANTED-12", "PLANTED"},
 }
 
 // What a record keeps of the names of keys and secrets is not kept by
@@ -349,13 +359,18 @@ func TestAFieldNamedInOneWordAnnouncesWhatFollows(t *testing.T) {
 	}
 }
 
+// signs are what joins a value to the name of its field, and befores
+// what stands before the name.
+var (
+	signs   = []string{" ", ": ", ":", "=", " = ", `":"`, `": "`, "|", ") ", "/", ",", ";", "\t", "' '", ">", "%3D", "@"}
+	befores = []string{"", "dana ", "dana, ", `{"user":"dana","`, "login?", "scope=read&", "<", "dana@example.com ", "x@"}
+)
+
 // What follows a field named in one word is kept in none of the three
 // texts, whatever joins the two and whatever stands before the name. In
 // an action it stands after the name of the operation.
 func TestTheValueOfAFieldNamedInOneWordIsNotKept(t *testing.T) {
 	const planted = "PLANTED-value"
-	signs := []string{" ", ": ", ":", "=", " = ", `":"`, `": "`, "|", ") ", "/", ",", ";", "\t", "' '", ">", "%3D"}
-	befores := []string{"", "dana ", "dana, ", `{"user":"dana","`, "login?", "scope=read&", "<"}
 	for _, name := range fieldNames {
 		for _, spelt := range spellings(name) {
 			for _, sign := range signs {
@@ -417,6 +432,267 @@ func TestTheValueOfAFieldNamedInOneWordIsNotKept(t *testing.T) {
 	}
 }
 
+// longNames are names of the same kind in which the word that says a
+// secret comes next is not the last one: a kind, a form, a version or a
+// time is named after it. "secretBinary" and "keyMaterial" are fields of
+// AWS, and "privateKeyData" is where Google writes the key of a service
+// account.
+var longNames = []string{"secretBinary", "clientSecretBase64", "apiTokenV2", "accessTokenExpiresAt", "privateKeyData", "keyMaterial"}
+
+// A field named in one word says that a secret comes next also where the
+// word that says so stands before the end of the name, and the part that
+// says so is the name and nothing more. Written with a sign between its
+// words, the same name says so as well.
+func TestAFieldNamedWithMoreAfterTheWordAnnouncesWhatFollows(t *testing.T) {
+	for _, name := range longNames {
+		words := humps(name)
+		spelt := []string{name, name + "s", name + "2"}
+		for _, sign := range []string{"_", "-", "."} {
+			joined := strings.Join(words, sign)
+			spelt = append(spelt, strings.ToLower(joined), strings.ToUpper(joined))
+		}
+		for _, field := range spelt {
+			if !names(field) {
+				t.Errorf("%q is not taken for the name of a secret", field)
+			}
+			const before = "dana, "
+			if start, end := announced(before + field + ": made-up"); start != len(before) || end != len(before)+len(field) {
+				t.Errorf("%q is found from %d to %d", field, start, end)
+			}
+		}
+	}
+	for name, want := range map[string][]string{
+		"secretBinary":         {"secret", "Binary"},
+		"clientSecretBase64":   {"client", "Secret", "Base64"},
+		"apiTokenV2":           {"api", "Token", "V2"},
+		"accessTokenExpiresAt": {"access", "Token", "Expires", "At"},
+		"clientIDTokenHint":    {"client", "ID", "Token", "Hint"},
+		"oauth2TokenURL":       {"oauth2", "Token", "URL"},
+		"sha256KEYData":        {"sha256", "KEY", "Data"},
+		"token":                {"token"},
+		"TOKEN":                {"TOKEN"},
+		"x":                    {"x"},
+	} {
+		if got := humps(name); !reflect.DeepEqual(got, want) {
+			t.Errorf("%q is split into %q, expected %q", name, got, want)
+		}
+	}
+	for _, name := range []string{"clientIDTokenHint", "oauth2TokenURL", "dbPasswordHashSalt", "userPassHash", "sshKeysFile", "x.secretBinary", "acme-apiTokenV2", "Dana@apiTokenV2.example.com"} {
+		if !names(name) {
+			t.Errorf("%q is not taken for the name of a secret", name)
+		}
+	}
+}
+
+// What follows such a field is kept in none of the three texts, whatever
+// joins the two and whatever stands before the name.
+func TestTheValueOfAFieldNamedWithMoreAfterTheWordIsNotKept(t *testing.T) {
+	const planted = "PLANTED-value"
+	for _, name := range longNames {
+		for _, sign := range signs {
+			for _, before := range befores {
+				text := before + name + sign + planted
+				where, leftOut := place(text)
+				if !leftOut {
+					t.Errorf("%q as resource: nothing is said to be left out", text)
+				}
+				for what, kept := range map[string]string{"action": operation("sts:GetCallerIdentity " + text), "account": identity(text), "resource": where} {
+					if strings.Contains(kept, "PLANTED") {
+						t.Errorf("%q as %s keeps %q", text, what, kept)
+					}
+				}
+			}
+		}
+	}
+	for action, want := range map[string]string{
+		"secretsmanager:PutSecretValue secretBinary " + planted: "secretsmanager:PutSecretValue [removed]",
+		`token.create {"apiTokenV2":"` + planted + `"}`:         "token.create [removed]",
+	} {
+		if got := operation(action); got != want {
+			t.Errorf("%q gives %q, expected %q", action, got, want)
+		}
+	}
+	for account, want := range map[string]string{
+		"dana secretBinary " + planted:                           "dana secretBinary [removed]",
+		"dana clientSecretBase64: " + planted:                    "dana clientSecretBase64:[removed]",
+		`{"user":"dana","apiTokenV2":"` + planted + `"}`:         `{"user":"dana","apiTokenV2 [removed]`,
+		"dana accessTokenExpiresAt=2026-01-12T10:00:00Z (ci)":    "dana accessTokenExpiresAt=[removed]",
+		"dana keyMaterial/" + planted:                            "dana keyMaterial/[removed]",
+		"dana secretBinary [removed]":                            "dana secretBinary [removed]",
+		"arn:aws:sts::123456789012:assumed-role/ciTokenBroker/x": "arn:aws:sts::123456789012:assumed-role/ciTokenBroker/[removed]",
+	} {
+		if got := identity(account); got != want {
+			t.Errorf("%q gives %q, expected %q", account, got, want)
+		}
+	}
+	for resource, want := range map[string]string{
+		"acme/checkout-api, secretBinary " + planted:           "acme/checkout-api",
+		"acme-vault (clientSecretBase64 " + planted + ")":      "acme-vault",
+		`{"apiTokenV2":"` + planted + `"}`:                     "",
+		"acme/checkout-api?accessTokenExpiresAt=never&x":       "acme/checkout-api",
+		"projects/acme-prod, privateKeyData " + planted:        "projects/acme-prod",
+		"user ci-deploy, keyMaterial " + planted + " and more": "user ci-deploy",
+	} {
+		if got, leftOut := place(resource); got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+}
+
+// A name that begins with a capital is the name of a product or of a
+// role, and one that only has a naming word inside a longer word is a
+// name like any other: neither says that a secret comes next, and what
+// follows stays. "keyRings" is where Google keeps its keys, and the name
+// of a key ring stays too.
+func TestANameThatIsNoFieldAnnouncesNothing(t *testing.T) {
+	for _, name := range []string{
+		"KeyVault", "Microsoft.KeyVault", "SecretsReader", "AWSReservedSSO_SecretsReader_0a1b2c3d", "SecretsManagerReadWrite", "TokenBrokerRole",
+		"PasswordPolicy", "KEYVAULT", "keyvault", "keyRings", "keyRing", "resourceGroups", "storageAccounts", "serviceAccounts",
+		"userAssignedIdentities", "bypassProxy", "compassRose", "tokenizerService", "secretaryBot", "keyringTools", "2faTokenValue9x",
+	} {
+		if names(name) {
+			t.Errorf("%q is taken for the name of a secret", name)
+		}
+	}
+	for _, account := range []string{
+		"arn:aws:sts::123456789012:assumed-role/AWSReservedSSO_SecretsReader_0a1b2c3d/dana@example.com",
+		"arn:aws:sts::123456789012:assumed-role/KeyRotatorRole/build-4411",
+		"arn:aws:sts::123456789012:assumed-role/TokenBrokerRole/dana@example.com",
+		"arn:aws:iam::123456789012:role/apiTokenBroker",
+		"application KeyVault 3f2a1b0c-0000-4000-8000-0000000000aa",
+	} {
+		if got := identity(account); got != account {
+			t.Errorf("%q gives %q", account, got)
+		}
+	}
+	const vault = "/subscriptions/3f2a1b0c-0000-4000-8000-0000000000aa/resourceGroups/acme-prod/providers/Microsoft.KeyVault/vaults/prod-vault"
+	const ring = "projects/acme-prod/locations/global/keyRings/prod-ring"
+	for _, resource := range []string{vault, strings.ToUpper(vault), ring, "arn:aws:iam::123456789012:role/SecretsReader", "acme/KeyVaultTools"} {
+		if got, leftOut := place(resource); got != resource || leftOut {
+			t.Errorf("%q gives %q (left out: %v)", resource, got, leftOut)
+		}
+	}
+	// The name of a secret in the vault and of a key on the ring are left
+	// out as before, and the vault and the ring stay.
+	for resource, want := range map[string]string{
+		vault + "/secrets/PLANTED-db":       vault,
+		vault + "/keys/PLANTED-signing":     vault,
+		ring + "/cryptoKeys/PLANTED-key":    ring,
+		ring + "/cryptoKeyVersions/PLANTED": ring,
+	} {
+		if got, leftOut := place(resource); got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+}
+
+// A value joined to its name by an "@" is not kept: the "@" ends the
+// name like any other sign, unless what follows it is the name of a host.
+func TestAValueJoinedToItsNameByAnAtIsNotKept(t *testing.T) {
+	const planted = "PLANTED-value"
+	words := append(append(append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...), fieldNames...), longNames...)
+	for _, word := range words {
+		for _, before := range befores {
+			for _, behind := range []string{"", " (ci)", "/versions/3", "@example.com", ":x", "_2", ".", ".x-", "@", ".example.com@x"} {
+				text := before + word + "@" + planted + behind
+				where, leftOut := place(text)
+				if !leftOut {
+					t.Errorf("%q as resource: nothing is said to be left out", text)
+				}
+				for what, kept := range map[string]string{"action": operation("sts:GetCallerIdentity " + text), "account": identity(text), "resource": where} {
+					if strings.Contains(kept, "PLANTED") {
+						t.Errorf("%q as %s keeps %q", text, what, kept)
+					}
+				}
+			}
+		}
+	}
+	for account, want := range map[string]string{
+		"dana apiToken@" + planted:               "dana apiToken [removed]",
+		"dana, password@" + planted + " (ci)":    "dana, password [removed]",
+		"token@" + planted:                       "token [removed]",
+		"x@apiToken@" + planted:                  "x@apiToken [removed]",
+		"dana@example.com key@" + planted:        "dana@example.com key [removed]",
+		"dana@example.com@key@" + planted:        "dana@example.com@key [removed]",
+		"deploy-key@" + planted + "@example.com": "deploy-key [removed]",
+		"dana apiToken [removed]":                "dana apiToken [removed]",
+		"dana secretBinary@" + planted + "/x":    "dana secretBinary [removed]",
+		"deploy-key@acme.example.com@" + planted: "deploy-key [removed]",
+		"deploy-key@acme.example.com_" + planted: "deploy-key [removed]",
+	} {
+		if got := identity(account); got != want {
+			t.Errorf("%q gives %q, expected %q", account, got, want)
+		}
+	}
+	for resource, want := range map[string]string{
+		"acme/checkout-api, apiToken@" + planted:    "acme/checkout-api",
+		"acme-vault (password@" + planted + ")":     "acme-vault",
+		"token@" + planted:                          "",
+		"dana@example.com, secret@" + planted:       "dana@example.com",
+		"user dana@example.com@pwd@" + planted:      "user dana@example.com",
+		"acme/checkout-api@secretBinary@" + planted: "acme/checkout-api",
+	} {
+		if got, leftOut := place(resource); got != want || !leftOut {
+			t.Errorf("%q gives %q (left out: %v), expected %q", resource, got, leftOut, want)
+		}
+	}
+}
+
+// An address is one name, also where the word before its "@" is one of
+// the naming words: who acted is kept whole, and so is what stands
+// behind the address. (A naming word that a sign parts from the rest of
+// the name, as in "secret-reader@...", says that a secret comes next,
+// as it does without the address.)
+func TestAnAddressIsOneName(t *testing.T) {
+	addresses := []string{
+		"dana@example.com", "deploy-key@acme-prod.iam.gserviceaccount.com", "terraform-credentials@acme-prod.iam.gserviceaccount.com", "Dana.Key@Contoso.onmicrosoft.com", "key@example.com", "ci_token@builds.example.org", "deployKey@acme-prod.example.com",
+		"deploy-key@xn--acme-9ua.example", "deploy-key@acme.com.",
+	}
+	for _, address := range addresses {
+		if got := part(address); got != len(address) {
+			t.Errorf("%q is one part up to %d", address, got)
+		}
+		for _, account := range []string{address, "serviceAccount:" + address, "user " + address, address + "/build-4411", address + " (ci)",
+			"arn:aws:sts::123456789012:assumed-role/release-publisher/" + address} {
+			if got := identity(account); got != account {
+				t.Errorf("%q gives %q", account, got)
+			}
+		}
+		for _, resource := range []string{address, "projects/-/serviceAccounts/" + address, "acme, user " + address, "user " + address + ", repository acme/checkout-api"} {
+			if got, leftOut := place(resource); got != resource || leftOut {
+				t.Errorf("%q gives %q (left out: %v)", resource, got, leftOut)
+			}
+		}
+	}
+	// Where the part ends: at the first "@" that no host follows.
+	for stretch, want := range map[string]int{
+		"":                          0,
+		"dana":                      4,
+		"dana@":                     4,
+		"@dana":                     0,
+		"dana@example":              4,
+		"dana@example.com":          16,
+		"dana@example.com.":         17,
+		"dana@example.c":            4,
+		"dana@example.c0m":          4,
+		"dana@exam_ple.com":         4,
+		"dana@-example.com":         4,
+		"dana@example-.com":         4,
+		"dana@.com":                 4,
+		"dana@example..com":         4,
+		"dana@example.com-":         4,
+		"dana@example.com@x":        4,
+		"x@dana@example.com":        1,
+		"dana@10.0.0.7":             4,
+		"dana@EXAMPLE.COM":          16,
+		"dana@a.b.c.example.museum": 25,
+	} {
+		if got := part(stretch); got != want {
+			t.Errorf("the first part of %q ends at %d, expected %d", stretch, got, want)
+		}
+	}
+}
+
 // An event whose text holds a field named in one word is judged like any
 // other: it is in the timeline for the address it came from and for
 // nothing else, the source is suspicious, and the check of the exposed
@@ -432,14 +708,19 @@ func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 	}
 	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
 	key := keyuse.Key{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: accessKey}
-	for _, name := range fieldNames {
+	// Each name is tried with a colon after it and with an "@".
+	var written []string
+	for _, name := range append(append([]string(nil), fieldNames...), longNames...) {
+		written = append(written, name+": ", name+"@")
+	}
+	for _, name := range written {
 		for field, put := range fields {
 			// The build wrote the same field before the incident, with
 			// another value: without the values the two texts are one.
 			before, e := made{at: -600, ip: runner}.event(), later()
 			before.KeyID, e.KeyID = accessKey, accessKey
-			put(&before, name+": PLANTED-earlier")
-			put(&e, name+": "+planted)
+			put(&before, name+"PLANTED-earlier")
+			put(&e, name+planted)
 			for _, event := range []activity.Event{before, e} {
 				if err := event.Check(); err != nil {
 					t.Fatalf("%s in the %s is refused by the record, and tries nothing here: %v", name, field, err)
@@ -485,8 +766,16 @@ func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 			}
 
 			refused := later()
-			put(&refused, name+"="+planted)
+			put(&refused, strings.TrimRight(name, ": @")+"="+planted)
 			none, err := judge(refused)
+			if refused.Check() == nil {
+				// The record does not know every such name. The timeline
+				// leaves out what follows it all the same.
+				if out, _ := json.Marshal(none); err != nil || len(none.Lines) != 1 || bytes.Contains(out, []byte("PLANTED")) {
+					t.Errorf("%s=value in the %s gave %v and %s", name, field, err, out)
+				}
+				continue
+			}
 			if err == nil || !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) {
 				t.Errorf("%s=value in the %s gave %v", name, field, err)
 				continue
@@ -557,6 +846,7 @@ func FuzzWhere(f *testing.F) {
 		"acme/checkout-api, secret DEPLOY_WEBHOOK_URL", "secret prod/payments-db", "arn:aws:kms:eu-west-1:123456789012:key/0a1b",
 		"user ci-deploy, AccessKey AKIAIOSFODNN7EXAMPLE", "projects/acme-prod/secrets/stripe-live/versions/3", "acme/checkout-api", "", " , /:",
 		`{"password":"x"}`, "a=b;AccountKey=c", "x sha256:" + hex64, hex32 + "AKIAIOSFODNN7EXAMPLE", "MD5:" + pairs, googleKey,
+		"dana secretBinary x", "acme, apiToken@x", "deploy-key@acme.example.com/keys/x", "x@y.com@token@z.com", "a@b.co_" + accessKey, "token@b.co" + sessionID,
 	} {
 		f.Add(seed)
 	}
@@ -626,22 +916,37 @@ func FuzzKept(f *testing.F) {
 // A value that a naming word announces is not kept, whatever stands
 // before and after and whatever sign joins the two.
 func FuzzAnnounced(f *testing.F) {
-	signs := []string{" ", ": ", "=", `":"`, "|", ") ", "/", ",", ";", "\t", " = ", "' '"}
+	signs := []string{" ", ": ", "=", `":"`, "|", ") ", "/", ",", ";", "\t", " = ", "' '", "@"}
 	f.Add("dana", uint8(0), uint8(0), "")
 	f.Add("acme/checkout-api,", uint8(3), uint8(1), " and more")
 	f.Add("", uint8(9), uint8(6), "/versions/3")
 	f.Add(`{"user":"dana","`, uint8(3), uint8(3), `"}`)
-	for i := range fieldNames {
+	for i := range append(append([]string(nil), fieldNames...), longNames...) {
 		f.Add("dana,", uint8(16+i), uint8(1), "")
 		f.Add(`{"`, uint8(16+i), uint8(3), `"}`)
+		f.Add("dana@example.com", uint8(16+i), uint8(12), "/versions/3")
 	}
+	f.Add("x@", uint8(9), uint8(12), "@example.com")
+	f.Add("", uint8(6), uint8(12), ".example")
 	f.Fuzz(func(t *testing.T, before string, word, sign uint8, behind string) {
 		const planted = "PLANTED"
 		if strings.Contains(before+behind, "PLANT") {
 			t.Skip()
 		}
-		words := append(append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...), fieldNames...)
-		text := before + " " + words[int(word)%len(words)] + signs[int(sign)%len(signs)] + planted + behind
+		words := append(append(append([]string{"pass", "accessKeys", "client_secret", "SecretId", "API-TOKEN", "db.password2"}, naming...), fieldNames...), longNames...)
+		joined := signs[int(sign)%len(signs)]
+		text := before + " " + words[int(word)%len(words)] + joined + planted + behind
+		// Behind an "@", what reads like the name of a host is the rest of
+		// an address, and stays.
+		if joined == "@" {
+			rest := planted + behind
+			if end := strings.IndexFunc(rest, func(r rune) bool { return r < 0x80 && !joins(byte(r)) }); end >= 0 {
+				rest = rest[:end]
+			}
+			if host.MatchString(rest) {
+				t.Skip()
+			}
+		}
 		where, _ := place(text)
 		for what, kept := range map[string]string{"action": operation(text), "account": identity(text), "resource": where} {
 			if strings.Contains(kept, planted) {

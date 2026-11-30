@@ -804,6 +804,55 @@ func TestKeyUseLeavesTheSecretsOfALogBehind(t *testing.T) {
 	}
 }
 
+// A record written by hand can hold a value behind the name of a field,
+// with more after the word that says a secret comes next, or behind an
+// "@". The record keeps such a text, and the report prints none of the
+// values, in whichever text they stand; the account that is an address
+// is printed whole.
+func TestKeyUseLeavesOutWhatAFieldOrAnAtAnnounces(t *testing.T) {
+	const robot = "deploy-key@acme-prod.iam.gserviceaccount.com"
+	events := usual()
+	for i, text := range []string{
+		"secretBinary " + plantedPassword, "clientSecretBase64: " + plantedPassword, "apiTokenV2 " + plantedPassword,
+		"accessTokenExpiresAt " + plantedPassword, "apiToken@" + plantedPassword, "password@" + plantedPassword,
+	} {
+		when := fmt.Sprintf("2026-01-12T10:3%d:00Z", i)
+		inAction, inAccount, inResource := used(when, "s3:GetObject "+text, ciThief, false), used(when, "s3:GetObject", ciThief, false), used(when, "s3:GetObject", ciThief, false)
+		inAccount.Account += " " + text
+		inAccount.ID += "-account"
+		inResource.Resource = "bucket acme-builds, " + text
+		inResource.ID += "-resource"
+		events = append(events, inAction, inAccount, inResource)
+	}
+	events = append(events,
+		activity.Event{At: at("2026-01-05T09:10:10Z"), Source: activity.GCP, Action: "storage.objects.get", Account: robot, IP: ciMachine,
+			Resource: "projects/_/buckets/acme-builds", ID: "made-up-robot-before"},
+		activity.Event{At: at("2026-01-12T10:40:00Z"), Source: activity.GCP, Action: "storage.objects.get", Account: robot, IP: ciThief,
+			Resource: "projects/-/serviceAccounts/" + robot, ID: "made-up-robot"})
+	args := append(covers(activity.AWS, activity.GCP), "--keys", keysOf(t, twoKeys...), recordOf(t, events...))
+
+	report := keyUsed(t, 1, args...)
+	if got := report.states(); got != "AWS_DEPLOY_KEY=UNFAMILIAR AWS_BACKUP_KEY=NOT USED" || len(report.Activity.Lines) != 19 || report.Keys[0].Listed != 18 {
+		t.Errorf("the keys are %s, with %d lines and %d of the first key", got, len(report.Activity.Lines), report.Keys[0].Listed)
+	}
+	text, stderr := keyUse(t, 1, args...)
+	asJSON, _ := keyUse(t, 1, append([]string{"--json"}, args...)...)
+	for what, out := range map[string]string{"the report": text, "the report as JSON": asJSON, "stderr": stderr} {
+		holds(t, what, out, plantedPassword, "pass-7391", deployKeyID)
+	}
+	tells(t, "the report", text,
+		"s3:GetObject [removed] on account 123456789012 by "+ciUser+" from "+ciThief,
+		"by "+ciUser+" secretBinary [removed] from "+ciThief,
+		"by "+ciUser+" clientSecretBase64:[removed] from "+ciThief,
+		"by "+ciUser+" apiTokenV2 [removed] from "+ciThief,
+		"by "+ciUser+" accessTokenExpiresAt [removed] from "+ciThief,
+		"by "+ciUser+" apiToken [removed] from "+ciThief,
+		"by "+ciUser+" password [removed] from "+ciThief,
+		"s3:GetObject on a secret or key of bucket acme-builds (name left out) by "+ciUser+" from "+ciThief,
+		"storage.objects.get on projects/-/serviceAccounts/"+robot+" by "+robot+" from "+ciThief,
+	)
+}
+
 func TestKeyUseArguments(t *testing.T) {
 	good := recordOf(t, usual()...)
 	oneName := keysOf(t, twoKeys[0], keyuse.Key{Name: twoKeys[0].Name, Source: activity.AWS, KeyID: backupKeyID})

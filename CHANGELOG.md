@@ -48,6 +48,14 @@ Fixed: an operation that Azure refused was also read as one that went through.
 - A start whose outcome is not in the same file stays an event, because something was begun, and still reads as an action that went through. Export the whole time in one file.
 - The logs of GitHub, AWS and Google Cloud write an action once and are read as before.
 
+Fixed: two ways a value could get past what the timeline leaves out.
+
+- The timeline and the report of `mad-act keyuse` leave out what follows a word that says a secret comes next (`password: ...`, `clientSecret ...`). A field that programs write in one word with more after that word did not count. What followed `secretBinary`, `clientSecretBase64`, `apiTokenV2` or `accessTokenExpiresAt` in an action, an account or a resource was printed, unless it was shaped like a known key. Such a name counts now: a word that begins with a small letter is taken apart where a capital begins its next word.
+- A value joined to its name by an `@` was printed too (`apiToken@...`), because an address is one name. An `@` now ends a name like any other sign, unless the name of a host follows it. `deploy-key@acme-prod.iam.gserviceaccount.com` is kept whole as before.
+- A name that begins with a capital is the name of a product or a role and is not taken apart. `Microsoft.KeyVault/vaults/...` and the session of the role `AWSReservedSSO_SecretsReader_...` stay whole, and so does the key ring in `keyRings/...`.
+- Only what is printed of a text changes. Which actions are listed, the answers for the keys, the exit status and the expected files of the made-up record are as they were. In the timeline, two accounts that differ only in what is now removed are compared as one, as with `password: ...` before.
+- Not covered: the same field with a capital first or all in capitals or small letters (`SecretBinary`, `SECRETBINARY`), which reads like the name of a role, and a value behind an `@` that reads like the name of a host. More is cut than before in one way: a name such as `tokenRefresher` or `ciTokenBroker` now says that a secret comes next, so a project of that name loses its name and a role of that name its session.
+
 New: whether an action that is kept apart is one its account did before.
 
 - "As before" is said of the account and the address. A build that pushes code every day and makes a key for the first time after the incident began was kept apart as "as before" like its pushes. Each action that is kept apart now says whether the log shows the same operation by the same account before the incident: `operation_before_the_incident` as JSON, with "done before", "not done before" or "nothing earlier to compare with".

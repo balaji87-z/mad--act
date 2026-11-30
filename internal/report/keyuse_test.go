@@ -760,6 +760,65 @@ func TestTheKeyUseReportKeepsWhatATimelineKeeps(t *testing.T) {
 	}
 }
 
+// A value that stands behind a field named in one word, with more after
+// the word that says a secret comes next, or behind an "@", is in no
+// part of the report: not in a line, not in what is said of a key and
+// not in what is kept apart. An address stays whole.
+func TestTheKeyUseReportKeepsNoValueOfAFieldAndNoneBehindAnAt(t *testing.T) {
+	const login = "dana apiToken@PLANTED-hunter2"
+	const robot = "deploy-key@acme-prod.iam.gserviceaccount.com"
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "OPS_LOGIN", Source: activity.AWS, Account: login},
+		{Name: "GCP_DEPLOY_KEY", Source: activity.GCP, Account: robot},
+	}
+	gcp := func(minutes int, ip, resource string) activity.Event {
+		return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.GCP, Action: "storage.objects.get", Account: robot, IP: ip, Resource: resource}
+	}
+	events := []activity.Event{
+		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+		did(-590, "sts:GetCallerIdentity", login, buildMachine, ""),
+		gcp(-580, buildMachine, "projects/_/buckets/acme-builds"),
+		{At: timelineSince.Add(time.Minute), Source: activity.AWS, Action: "secretsmanager:PutSecretValue secretBinary PLANTED-hunter2", Account: buildUser, IP: stranger,
+			Resource: "acme-vault, clientSecretBase64: PLANTED-hunter2", KeyID: madeUpKeyID},
+		{At: timelineSince.Add(2 * time.Minute), Source: activity.AWS, Action: "sts:AssumeRole", Account: buildUser + " apiTokenV2 PLANTED-12", IP: stranger,
+			Resource: "acme/checkout-api, accessTokenExpiresAt PLANTED-13", KeyID: madeUpKeyID},
+		did(3, "sts:GetCallerIdentity", login, stranger, ""),
+		{At: timelineSince.Add(4 * time.Minute), Source: activity.AWS, Action: "iam:CreateAccessKey", Account: buildUser, IP: buildMachine,
+			Resource: "user ci-deploy, password@PLANTED-hunter2", KeyID: madeUpKeyID},
+		gcp(5, stranger, "projects/-/serviceAccounts/"+robot),
+	}
+	for i, e := range events {
+		if err := e.Check(); err != nil {
+			t.Fatalf("event %d is refused by the record, and tries nothing here: %v", i+1, err)
+		}
+	}
+	report := keyUseOf(t, events, keys, nil)
+	if len(report.Activity.Lines) != 4 || len(report.Activity.Unlisted) != 1 {
+		t.Fatalf("%d lines and %d actions kept apart", len(report.Activity.Lines), len(report.Activity.Unlisted))
+	}
+	if findKey(t, report, "AWS_DEPLOY_KEY").Listed != 2 || findKey(t, report, "OPS_LOGIN").Listed != 1 || findKey(t, report, "GCP_DEPLOY_KEY").Listed != 1 {
+		t.Fatalf("the keys: %+v", report.Keys)
+	}
+	text, asJSON := keyUseText(report), keyUseJSON(t, report)
+	for _, out := range []string{text, asJSON} {
+		for _, hidden := range []string{"PLANTED", "hunter2", madeUpKeyID} {
+			if strings.Contains(out, hidden) {
+				t.Errorf("the report holds %q:\n%s", hidden, out)
+			}
+		}
+	}
+	lacking(t, text,
+		"secretsmanager:PutSecretValue [removed] on a secret or key of acme-vault (name left out) by "+buildUser+" from 203.0.113.66",
+		"sts:AssumeRole on a secret or key of acme/checkout-api (name left out) by "+buildUser+" apiTokenV2 [removed] from 203.0.113.66",
+		"- from 203.0.113.66 by "+buildUser+" apiTokenV2 [removed]: 1 action",
+		"- from 203.0.113.66 by dana apiToken [removed]: 1 action",
+		"by dana apiToken [removed] from 203.0.113.66 new address for this account exposed key: OPS_LOGIN",
+		"iam:CreateAccessKey on a secret or key of user ci-deploy (name left out) by "+buildUser+" from 198.51.100.7",
+		"storage.objects.get on projects/-/serviceAccounts/"+robot+" by "+robot+" from 203.0.113.66 new address for this account exposed key: GCP_DEPLOY_KEY",
+	)
+}
+
 // The first sentence says the state that needs attention soonest, for
 // one key and for several, and a report without keys is the timeline.
 func TestTheWordsForTheExposedKeys(t *testing.T) {
