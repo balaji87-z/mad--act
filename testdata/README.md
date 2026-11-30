@@ -191,7 +191,7 @@ The cases that the story does not hold (an address that was only ever refused be
 | a member added on GitHub, with no address | listed as "not compared" |
 | a clone on GitHub by an account the log does not show before | listed: new address, new account |
 | two actions on Azure from that address, both refused | listed, marked as refused |
-| what the build did after 09:35 from its own machines, a role taken on under a new session name, and a service of AWS reading a bucket without an address as it did days before | not listed: as before. One of them, the build's push at 09:53, is a code push, and is kept apart from the lines (`could_spread_not_listed`, and the last entry as printed) |
+| what the build did after 09:35 from its own machines, a role taken on under a new session name, and a service of AWS reading a bucket without an address as it did days before | not listed: as before. One of them, the build's push at 09:53, is a code push, and is kept apart from the lines (`could_spread_not_listed`, and the last entry as printed). The build pushed before the incident too, and the entry says so (`operation_before_the_incident`) |
 | one action on Google Cloud from the build machine, and a log that stops at noon | not listed; the source is UNKNOWN, with the afternoon named as not covered |
 
 The record says which key each action was done with, by which program and under which entry name, and its resources name a secret, a key and the secret the trap key is stored as. None of that is in either expected file, and two tests fail if it gets there.

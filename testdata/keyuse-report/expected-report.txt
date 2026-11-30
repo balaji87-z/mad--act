@@ -168,11 +168,14 @@ Of a kind that spreads an attack, and not in the timeline
   ones the log shows before, or the address is your own, or there was nothing earlier to compare
   with. They are not counted as suspicious. A build does such things every day, and malware on a
   build machine does them by the same account and from the same address: check that each one is
-  known to you.
+  known to you. Each says whether the log shows the same operation by the same account before
+  the incident. One that it does not show is marked FIRST TIME: the account and the address are
+  usual, and this is not what the account usually does.
 
 2026-01-12, times in UTC
 
   09:53:30  github  git.push on acme/checkout-api
                     by acme-build-bot from 198.51.100.7
                     code push; as before
+                    the log shows this operation by this account before the incident too
                     exposed key: RELEASE_BOT_TOKEN

@@ -141,7 +141,7 @@ var kinds = func() map[string]map[string]Spread {
 // the whole name of an operation of that log: nothing is told from a
 // part of a name, and an operation of one log is none in another.
 func spread(source, action string) Spread {
-	return kinds[source][strings.ToLower(strings.TrimSuffix(action, " "+removed))]
+	return kinds[source][plain(action)]
 }
 
 // SpreadOf returns the way an action of a log carries an attack further,

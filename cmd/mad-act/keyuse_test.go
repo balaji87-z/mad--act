@@ -166,6 +166,7 @@ type keyUseJSON struct {
 			Refused   bool
 			Spread    string   `json:"could_spread"`
 			NotListed string   `json:"not_listed"`
+			Operation string   `json:"operation_before_the_incident"`
 			Keys      []string `json:"exposed_keys"`
 		} `json:"could_spread_not_listed"`
 		Sources []struct {
@@ -561,7 +562,7 @@ func TestKeyUseKeepsApartWhatDoesNotStandOut(t *testing.T) {
 	}
 	apart := report.Activity.Unlisted
 	if len(apart) != 1 || apart[0].Action != "iam:CreateAccessKey" || apart[0].IP != ciMachine || apart[0].Spread != "new key" || apart[0].NotListed != "as before" ||
-		apart[0].Refused || fmt.Sprint(apart[0].Keys) != "[AWS_DEPLOY_KEY]" {
+		apart[0].Operation != "not done before" || apart[0].Refused || fmt.Sprint(apart[0].Keys) != "[AWS_DEPLOY_KEY]" {
 		t.Errorf("apart from the timeline: %+v", apart)
 	}
 	if deploy := report.Keys[0]; deploy.Uses != 2 || deploy.AsBefore != 2 || deploy.Listed != 0 || len(deploy.Spread) != 0 || len(deploy.Tried) != 0 {
@@ -570,13 +571,28 @@ func TestKeyUseKeepsApartWhatDoesNotStandOut(t *testing.T) {
 	text, stderr := keyUse(t, 0, args...)
 	tells(t, "the report", text,
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
-		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key.",
+		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key. It is an operation that the log does not show by the same account before the incident, and is marked FIRST TIME.",
 		heading,
-		"10:05:00 aws iam:CreateAccessKey on account 123456789012 by "+ciUser+" from "+ciMachine+" new key; as before exposed key: AWS_DEPLOY_KEY")
+		"10:05:00 aws iam:CreateAccessKey on account 123456789012 by "+ciUser+" from "+ciMachine+" new key; as before FIRST TIME: the log does not show this operation by this account before the incident exposed key: AWS_DEPLOY_KEY")
 	holds(t, "the report", text, "MAY HAVE SPREAD", deployKeyID, "AKIA")
 	if stderr != "" {
 		t.Errorf("stderr: %s", stderr)
 	}
+
+	// When the build made a key in the week before the incident too, the
+	// action says so, and the answers and the status are the same.
+	earlier := recordOf(t, append(usual(),
+		used("2026-01-08T09:20:00Z", "iam:CreateAccessKey", ciMachine, false),
+		used("2026-01-12T10:00:00Z", "s3:PutObject", ciMachine, false),
+		used("2026-01-12T10:05:00Z", "iam:CreateAccessKey", ciMachine, false))...)
+	again := keyUsed(t, 0, append(covers(activity.AWS), "--keys", keys, earlier)...)
+	if apart := again.Activity.Unlisted; len(apart) != 1 || apart[0].Operation != "done before" || apart[0].NotListed != "as before" || again.states() != report.states() ||
+		again.Activity.State != report.Activity.State || len(again.Activity.Lines) != 0 {
+		t.Errorf("with the same operation in the week before: %s, apart %+v", again.states(), apart)
+	}
+	text, _ = keyUse(t, 0, append(covers(activity.AWS), "--keys", keys, earlier)...)
+	tells(t, "the report", text, "new key; as before the log shows this operation by this account before the incident too exposed key: AWS_DEPLOY_KEY")
+	holds(t, "the report", flat(text), "FIRST TIME: the log", "the log does not show by", deployKeyID, "AKIA")
 
 	// Refused, it is said to be tried.
 	tried := keyUsed(t, 0, append(covers(activity.AWS), "--keys", keys, record("iam:CreateAccessKey", true))...)

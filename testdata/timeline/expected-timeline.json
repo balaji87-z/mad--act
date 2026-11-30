@@ -225,7 +225,8 @@
       "ip": "198.51.100.7",
       "resource": "acme/checkout-api",
       "could_spread": "code push",
-      "not_listed": "as before"
+      "not_listed": "as before",
+      "operation_before_the_incident": "done before"
     }
   ],
   "sources": [

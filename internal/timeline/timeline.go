@@ -24,7 +24,9 @@
 // release (see Spread). That is told from the name of the operation, and
 // changes nothing about which actions are listed or why. The actions of
 // such a kind that it does not list, because they were done as before or
-// could not be compared, are kept apart from the lines (see Unlisted).
+// could not be compared, are kept apart from the lines (see Unlisted),
+// and each says whether its account did the same operation before the
+// incident began (see Earlier).
 //
 // Like the key-use check, it says that nothing stands out only when the
 // logs that were read cover the whole time from the start of the incident
@@ -267,14 +269,42 @@ type usual struct {
 	addresses map[string]bool
 	// quiet are the actions an account did without an address.
 	quiet map[[2]string]bool
+	// did are the operations each account did, from any address or from
+	// none, and done the operations anyone did.
+	did  map[[2]string]bool
+	done map[string]bool
+}
+
+// plain is the name of an operation in the form it is compared in: what
+// a line keeps of an action, without the mark of what was removed after
+// it, in small letters, as one log writes an operation both ways.
+func plain(action string) string {
+	return strings.ToLower(strings.TrimSuffix(action, " "+removed))
+}
+
+// showed says whether the account of an action did its operation before
+// the incident began. An action that names no account is compared with
+// what anyone did, as its address is.
+func (u *usual) showed(e seen) Earlier {
+	id, name := who(e.source, e.account), plain(e.action)
+	switch {
+	case u.Events == 0:
+		return NoEarlier
+	case u.did[[2]string{id, name}], e.account == "" && u.done[name]:
+		return DoneBefore
+	}
+	return FirstTime
 }
 
 func (u *usual) add(e seen) {
 	if u.from == nil {
 		u.from, u.addresses, u.quiet = map[string]map[string]bool{}, map[string]bool{}, map[[2]string]bool{}
+		u.did, u.done = map[[2]string]bool{}, map[string]bool{}
 	}
 	u.Span.add(e.at)
 	id := who(e.source, e.account)
+	u.did[[2]string{id, plain(e.action)}] = true
+	u.done[plain(e.action)] = true
 	if u.from[id] == nil {
 		u.from[id] = map[string]bool{}
 	}
@@ -334,8 +364,10 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 		from = append(from, e.event)
 	}
 	// pass is told of each action that was judged and is not listed.
+	// before is filled by then.
+	before := map[string]*usual{}
 	pass := func(line Line, e seen, why Passed) {
-		if kept, ok := apart(line, why); ok {
+		if kept, ok := apart(line, why, before[e.source].showed(e)); ok {
 			report.Unlisted = append(report.Unlisted, kept)
 			aside = append(aside, e.event)
 		}
@@ -357,7 +389,6 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 		return !e.at.Before(since) || (trap && !e.at.Before(first))
 	}
 
-	before := map[string]*usual{}
 	sources := map[string]*Source{}
 	for _, log := range opts.Logs {
 		sources[log.Source] = &Source{Source: log.Source}

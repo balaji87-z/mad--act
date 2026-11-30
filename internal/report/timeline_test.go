@@ -27,6 +27,13 @@ var (
 	timelineUntil = time.Date(2026, 1, 12, 18, 0, 0, 0, time.UTC)
 )
 
+// What an action that is kept apart says of its operation: that the log
+// does not show it by the same account before the incident, or does.
+const (
+	firstTime  = "FIRST TIME: the log does not show this operation by this account before the incident"
+	doneBefore = "the log shows this operation by this account before the incident too"
+)
+
 func timelineText(t timeline.Report) string {
 	var out bytes.Buffer
 	TimelineText(&out, t)
@@ -268,6 +275,111 @@ func TestTheWordsOfASmallTimeline(t *testing.T) {
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
 		"AS BEFORE github Nothing was done there from the start of the incident to its end.",
 	)
+}
+
+// The words for whether an action that is kept apart is an operation
+// its account did before the incident: under each such action, and in
+// the first lines how many are not, by one, by some and by all. When all
+// were done before, the first lines say nothing of it. Everything here
+// is made up.
+func TestTheWordsForAnOperationTheAccountNeverDid(t *testing.T) {
+	const user, machine = "arn:aws:iam::123456789012:user/ci-deploy", "198.51.100.7"
+	const unseen = "the log does not show by the same account before the incident"
+	aws := func(minutes int, action, account string) activity.Event {
+		return activity.Event{At: timelineSince.Add(time.Duration(minutes) * time.Minute), Source: activity.AWS, Action: action, Account: account, IP: machine, Resource: "account 123456789012"}
+	}
+	usual := []activity.Event{aws(-600, "sts:GetCallerIdentity", user), aws(-590, "ecr:PutImage", user), aws(-580, "lambda:UpdateFunctionCode20150331v2", user)}
+	entry := func(clock, action, kind, said string) string {
+		return clock + " aws " + action + " on account 123456789012 by " + user + " from " + machine + " " + kind + "; as before " + said
+	}
+
+	for _, c := range []struct {
+		name   string
+		events []activity.Event
+		says   []string
+		marked int
+	}{
+		{name: "every one was done before",
+			events: []activity.Event{aws(1, "ecr:PutImage", user), aws(2, "lambda:UpdateFunctionCode20150331v2", user)},
+			says: []string{"are listed at the end: 1 code push and 1 package release.", entry("09:36:00", "ecr:PutImage", "package release", doneBefore),
+				entry("09:37:00", "lambda:UpdateFunctionCode20150331v2", "code push", doneBefore)}},
+		{name: "one, never done before", marked: 1,
+			events: []activity.Event{aws(1, "iam:CreateAccessKey", user)},
+			says: []string{"is listed at the end: 1 new key. It is an operation that " + unseen + ", and is marked FIRST TIME.",
+				entry("09:36:00", "iam:CreateAccessKey", "new key", firstTime)}},
+		{name: "two, neither done before", marked: 2,
+			events: []activity.Event{aws(1, "iam:CreateAccessKey", user), aws(2, "iam:CreateUser", user)},
+			says:   []string{"are listed at the end: 1 new key and 1 new member. All 2 are operations that " + unseen + ", and are marked FIRST TIME."}},
+		{name: "one of three never done before", marked: 1,
+			events: []activity.Event{aws(1, "ecr:PutImage", user), aws(2, "iam:CreateAccessKey", user), aws(3, "lambda:UpdateFunctionCode20150331v2", user)},
+			says: []string{"1 of them is an operation that " + unseen + ", and is marked FIRST TIME.", entry("09:36:00", "ecr:PutImage", "package release", doneBefore),
+				entry("09:37:00", "iam:CreateAccessKey", "new key", firstTime)}},
+		{name: "two of three never done before", marked: 2,
+			events: []activity.Event{aws(1, "ecr:PutImage", user), aws(2, "iam:CreateAccessKey", user), aws(3, "iam:CreateUser", user)},
+			says:   []string{"2 of them are operations that " + unseen + ", and are marked FIRST TIME."}},
+		// The same action twice is one entry, said once.
+		{name: "the same operation twice", marked: 2,
+			events: []activity.Event{aws(1, "iam:CreateAccessKey", user), aws(2, "iam:CreateAccessKey", user)},
+			says: []string{"are listed at the end: 2 new keys. All 2 are operations that " + unseen,
+				"09:36:00 aws iam:CreateAccessKey on account 123456789012 (2 times, until 09:37:00) by " + user + " from " + machine + " new key; as before " + firstTime}},
+		// An action that names no account is compared with what anyone
+		// did, and its words name no account.
+		{name: "no account, and no one did it before", marked: 1,
+			events: []activity.Event{aws(1, "iam:CreateAccessKey", "")},
+			says:   []string{"09:36:00 aws iam:CreateAccessKey on account 123456789012 from " + machine + " new key; as before FIRST TIME: the log does not show this operation before the incident"}},
+		{name: "no account, and someone did it before",
+			events: []activity.Event{aws(1, "ecr:PutImage", "")},
+			says:   []string{"09:36:00 aws ecr:PutImage on account 123456789012 from " + machine + " package release; as before the log shows this operation before the incident too"}},
+	} {
+		report := timelineOf(t, append(usual[:3:3], c.events...), nil)
+		if len(report.Lines) != 0 || len(report.Unlisted) != len(c.events) || report.State != timeline.AsBefore {
+			t.Fatalf("%s: the timeline is %s with %d lines and %d actions apart", c.name, report.State, len(report.Lines), len(report.Unlisted))
+		}
+		// With an empty list of keys, the report on the exposed keys
+		// prints the same about them.
+		both, err := NewKeyUse(append(usual[:3:3], c.events...), nil, keyUseOptions(nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, got := range []string{timelineText(report), keyUseText(both)} {
+			for _, want := range c.says {
+				if !strings.Contains(flat(got), flat(want)) {
+					t.Errorf("%s: the report lacks %q\n%s", c.name, want, got)
+				}
+			}
+			// Once where the words are explained, once in the first lines
+			// when there is one, and once under each entry of one.
+			entries, first := c.marked, map[bool]int{true: 1}[c.marked > 0]
+			if c.name == "the same operation twice" {
+				entries = 1
+			}
+			if n := strings.Count(got, "FIRST TIME"); n != 1+first+entries {
+				t.Errorf("%s: FIRST TIME is said %d times\n%s", c.name, n, got)
+			}
+			if c.marked == 0 && strings.Contains(flat(got), unseen) {
+				t.Errorf("%s: the first lines say that an operation was not done before\n%s", c.name, got)
+			}
+			if strings.Contains(got, "SUSPICIOUS") || strings.Contains(got, "MAY HAVE SPREAD") {
+				t.Errorf("%s: what is kept apart is called suspicious\n%s", c.name, got)
+			}
+		}
+		var asJSON bytes.Buffer
+		if err := TimelineJSON(&asJSON, report); err != nil {
+			t.Fatal(err)
+		}
+		if n := strings.Count(asJSON.String(), `"operation_before_the_incident": "not done before"`); n != c.marked {
+			t.Errorf("%s: as JSON, %d operations were not done before\n%s", c.name, n, asJSON.String())
+		}
+		if n := strings.Count(asJSON.String(), `"operation_before_the_incident": "done before"`); n != len(c.events)-c.marked {
+			t.Errorf("%s: as JSON, %d operations were done before\n%s", c.name, n, asJSON.String())
+		}
+	}
+
+	// A timeline that keeps nothing apart says nothing of it.
+	quiet := timelineText(timelineOf(t, append(usual[:3:3], aws(1, "sts:GetCallerIdentity", user)), nil))
+	if strings.Contains(quiet, "FIRST TIME") || strings.Contains(flat(quiet), "this operation") {
+		t.Errorf("a timeline that keeps nothing apart says:\n%s", quiet)
+	}
 }
 
 // The first lines say "since" the time given for the incident and
@@ -522,12 +634,12 @@ func TestTheWordsForWhatIsKeptApart(t *testing.T) {
 	got := timelineText(report)
 	lacking(t, got,
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
-		"Apart from the timeline: 5 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 new key, 1 new member, 2 code pushes and 1 package release. 1 of them was refused.",
+		"Apart from the timeline: 5 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 new key, 1 new member, 2 code pushes and 1 package release. 1 of them was refused. 4 of them are operations that the log does not show by the same account before the incident, and are marked FIRST TIME.",
 		heading+" These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious.",
-		"2026-01-12, times in UTC 09:36:00 github git.push on acme/checkout-api (2 times, until 09:37:00) by acme-build-bot from 198.51.100.7 code push; as before 09:38:00 aws",
-		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; as before",
-		"09:39:00 aws ecr:PutImage on account 123456789012 (REFUSED) by "+user+" from 198.51.100.7 tried, and refused: package release; as before",
-		"09:40:00 aws iam:CreateUser on account 123456789012 by "+user+" new member; as before, by its account only: the log gives no address",
+		"2026-01-12, times in UTC 09:36:00 github git.push on acme/checkout-api (2 times, until 09:37:00) by acme-build-bot from 198.51.100.7 code push; as before "+firstTime+" 09:38:00 aws",
+		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; as before "+firstTime,
+		"09:39:00 aws ecr:PutImage on account 123456789012 (REFUSED) by "+user+" from 198.51.100.7 tried, and refused: package release; as before "+firstTime,
+		"09:40:00 aws iam:CreateUser on account 123456789012 by "+user+" new member; as before, by its account only: the log gives no address "+doneBefore,
 	)
 	if strings.Count(got, heading) != 1 || strings.Contains(got, "MAY HAVE SPREAD") || strings.Contains(got, "may have spread") || strings.Contains(got, "s3:PutObject") {
 		t.Errorf("what is kept apart is printed as:\n%s", got)
@@ -541,6 +653,11 @@ func TestTheWordsForWhatIsKeptApart(t *testing.T) {
 		"Apart from the timeline: 1 action of a kind that spreads an attack could not be compared, and is listed at the end: 1 new key.",
 		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from 198.51.100.7 new key; not compared: nothing earlier to compare with",
 	)
+	// With nothing earlier, the entry ends there: whether the operation
+	// is new cannot be said. The words are in what stands above it only.
+	if !strings.HasSuffix(flat(got), "nothing earlier to compare with") || strings.Count(got, "FIRST TIME") != 1 || strings.Contains(flat(got), "this operation") {
+		t.Errorf("with nothing earlier, the operation is said to be new or not:\n%s", got)
+	}
 	got = timelineText(timelineOf(t, []activity.Event{usual[0], github(1, "git.push", machine), aws(3, "iam:CreateAccessKey", machine, false)}, nil))
 	lacking(t, got, "Apart from the timeline: 2 actions of a kind that spreads an attack were done as before or could not be compared, and are listed at the end: 1 new key and 1 code push.")
 	got = timelineText(timelineOf(t, []activity.Event{usual[1], aws(4, "ecr:PutImage", machine, true)}, nil))
@@ -590,8 +707,8 @@ func TestTheWordsForRefusedLookAlikeAndRepeatedActions(t *testing.T) {
 	got := timelineText(timelineOf(t, with(aws(3, "iam:CreateAccessKey", machine, true), aws(3, "iam:CreateAccessKey", machine, false)), nil))
 	lacking(t, got,
 		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
-		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 new keys. 1 of them was refused.",
-		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from "+machine+" new key; as before 09:38:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+user+" from "+machine+" tried, and refused: new key; as before",
+		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 new keys. 1 of them was refused. All 2 are operations that the log does not show by the same account before the incident, and are marked FIRST TIME.",
+		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from "+machine+" new key; as before "+firstTime+" 09:38:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+user+" from "+machine+" tried, and refused: new key; as before "+firstTime,
 	)
 	if strings.Contains(got, "times, until") || strings.Contains(got, "MAY HAVE SPREAD") || strings.Contains(got, "SUSPICIOUS") {
 		t.Errorf("a refused action and one that went through are printed as:\n%s", got)

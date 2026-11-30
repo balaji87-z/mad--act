@@ -935,8 +935,8 @@ func TestWhatIsKeptApartSaysWhichExposedKey(t *testing.T) {
 		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 new key and 1 package release.",
 		"The action listed was done with an exposed key, and says which.",
 		"MAY HAVE SPREAD: new member exposed key: AWS_DEPLOY_KEY Of a kind that spreads an attack, and not in the timeline",
-		"09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before exposed key: AWS_DEPLOY_KEY",
-		"09:46:00 aws ecr:PutImage on account 123456789012 by "+buildUser+" from "+buildMachine+" package release; as before none of the exposed keys",
+		"09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before "+firstTime+" exposed key: AWS_DEPLOY_KEY",
+		"09:46:00 aws ecr:PutImage on account 123456789012 by "+buildUser+" from "+buildMachine+" package release; as before "+firstTime+" none of the exposed keys",
 	)
 	lacking(t, asJSON, `"could_spread_not_listed": [`, `"not_listed": "as before"`, `"could_spread": "package release"`)
 	for _, out := range []string{text, asJSON} {
@@ -949,7 +949,7 @@ func TestWhatIsKeptApartSaysWhichExposedKey(t *testing.T) {
 
 	// Without keys, nothing stands under what is kept apart.
 	alone := keyUseText(keyUseOf(t, record("iam:CreateAccessKey", "ecr:PutImage"), nil, nil))
-	lacking(t, alone, "09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before 09:46:00 aws")
+	lacking(t, alone, "09:45:00 aws iam:CreateAccessKey on account 123456789012 by "+buildUser+" from "+buildMachine+" new key; as before "+firstTime+" 09:46:00 aws")
 	if strings.Contains(alone, "exposed key:") || strings.Contains(alone, "none of the exposed keys") {
 		t.Errorf("a report without keys says which key:\n%s", alone)
 	}
@@ -1004,7 +1004,7 @@ func TestWhatIsKeptApartLeavesTheKeysAsTheyWere(t *testing.T) {
 	text := keyUseText(report)
 	lacking(t, text,
 		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key. It was refused.",
-		"09:45:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+buildUser+" from "+buildMachine+" tried, and refused: new key; as before exposed key: AWS_DEPLOY_KEY",
+		"09:45:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+buildUser+" from "+buildMachine+" tried, and refused: new key; as before "+firstTime+" exposed key: AWS_DEPLOY_KEY",
 	)
 	for _, absent := range []string{"TRIED", "Tried, and refused", "Whoever tried holds the key", "MAY HAVE SPREAD", "UNFAMILIAR"} {
 		if strings.Contains(text, absent) {

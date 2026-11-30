@@ -216,7 +216,7 @@ func (p *printer) timelineBody(t timeline.Report, notes, aside []string) {
 	p.line("")
 	p.line("Of a kind that spreads an attack, and not in the timeline")
 	p.line("")
-	p.wrapped("  ", "  ", "These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious. A build does such things every day, and malware on a build machine does them by the same account and from the same address: check that each one is known to you.")
+	p.wrapped("  ", "  ", "These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious. A build does such things every day, and malware on a build machine does them by the same account and from the same address: check that each one is known to you. Each says whether the log shows the same operation by the same account before the incident. One that it does not show is marked FIRST TIME: the account and the address are usual, and this is not what the account usually does.")
 	day = ""
 	for _, e := range unlistedEntries(t.Unlisted, aside) {
 		if d := e.At.UTC().Format("2006-01-02"); d != day {
@@ -251,6 +251,13 @@ func unlistedEntries(list []timeline.Unlisted, notes []string) []entry {
 		default:
 			said[i] += "; as before"
 		}
+		// The words are about the account when the log names one.
+		switch by := map[bool]string{true: " by this account", false: ""}[u.Account != ""]; u.Operation {
+		case timeline.FirstTime:
+			said[i] += "\nFIRST TIME: the log does not show this operation" + by + " before the incident"
+		case timeline.DoneBefore:
+			said[i] += "\nthe log shows this operation" + by + " before the incident too"
+		}
 		if notes != nil && notes[i] != "" {
 			said[i] += "\n" + notes[i]
 		}
@@ -266,9 +273,12 @@ func unlistedSummary(list []timeline.Unlisted) string {
 		return ""
 	}
 	kinds := map[timeline.Spread]int{}
-	var refused, asBefore, notCompared int
+	var refused, asBefore, notCompared, first int
 	for _, u := range list {
 		kinds[u.Spread]++
+		if u.FirstOfItsAccount() {
+			first++
+		}
 		if u.Refused {
 			refused++
 		}
@@ -294,6 +304,19 @@ func unlistedSummary(list []timeline.Unlisted) string {
 		text += " All of them were refused."
 	case refused > 0:
 		text += fmt.Sprintf(" %d of them %s refused.", refused, plural(refused, "was", "were"))
+	}
+	// "As before" is said of the account and the address. What the
+	// account did there for the first time is said apart.
+	const unseen = "the log does not show by the same account before the incident"
+	switch {
+	case first == n && n == 1:
+		text += " It is an operation that " + unseen + ", and is marked FIRST TIME."
+	case first == n:
+		text += fmt.Sprintf(" All %d are operations that %s, and are marked FIRST TIME.", n, unseen)
+	case first == 1:
+		text += " 1 of them is an operation that " + unseen + ", and is marked FIRST TIME."
+	case first > 0:
+		text += fmt.Sprintf(" %d of them are operations that %s, and are marked FIRST TIME.", first, unseen)
 	}
 	return text
 }

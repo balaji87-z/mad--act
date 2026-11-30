@@ -1,6 +1,7 @@
 package timeline
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/rand"
 	"net/netip"
@@ -67,7 +68,7 @@ func TestAnActionOfAKindThatIsNotListedIsKeptApart(t *testing.T) {
 						continue
 					}
 					want := Unlisted{At: after(10), Source: src, Action: name, Account: actor[src], IP: runner, Resource: "account 123456789012",
-						Refused: refused, Spread: kind, NotListed: LikeBefore}
+						Refused: refused, Spread: kind, NotListed: LikeBefore, Operation: FirstTime}
 					if got := report.Unlisted[0]; got != want || got.MayHaveSpread() == refused {
 						t.Errorf("%s %s is kept apart as %+v (may have spread: %v), expected %+v", src, name, got, got.MayHaveSpread(), want)
 					}
@@ -233,6 +234,183 @@ func TestWhatIsKeptApartWasDoneSinceTheIncidentBegan(t *testing.T) {
 	}
 	if aws := source(t, report, activity.AWS); aws.Judged != 3 || aws.Suspicious != 2 || aws.Refused != 1 || aws.AsBefore != 1 || aws.Before.Events != 4 {
 		t.Errorf("the source: %+v", aws)
+	}
+}
+
+// "As before" is said of the account and the address. Each action that
+// is kept apart also says whether the log shows the same operation by
+// the same account before the incident began, from any address: a
+// build's account that made its first key after the incident is not
+// doing what it did before. Each case is a small made-up record of the
+// cloud account with one or two such actions after the incident began.
+func TestAnActionKeptApartSaysWhetherItsAccountDidTheSameBefore(t *testing.T) {
+	const newKey = "iam:CreateAccessKey"
+	before := made{at: -600, ip: runner}
+	own := []string{"192.0.2.0/24"}
+	for _, c := range []struct {
+		name   string
+		events []made
+		extra  []activity.Event
+		own    []string
+		want   []string
+	}{
+		{name: "the account did the same before, from the same address",
+			events: []made{before, {at: -500, ip: runner, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "the account did other things before, and never this",
+			events: []made{before, {at: -500, ip: runner, action: "iam:CreateUser"}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+		{name: "the account did the same before, from another of its addresses",
+			events: []made{before, {at: -500, ip: office, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "the account did the same before, and the log gave no address for it",
+			events: []made{before, {at: -500, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "another account did the same before, and this one did not",
+			events: []made{before, {at: -500, ip: runner, account: other, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+		{name: "the account only tried the same before, and was refused",
+			events: []made{before, {at: -500, ip: runner, action: newKey, refused: true}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+		{name: "a refused try of what the account did before",
+			events: []made{before, {at: -500, ip: runner, action: newKey}, {at: 10, ip: runner, action: newKey, refused: true}},
+			want:   []string{"10 as before: done before, refused"}},
+		{name: "a refused try of what the account never did",
+			events: []made{before, {at: 10, ip: runner, action: newKey, refused: true}},
+			want:   []string{"10 as before: not done before, refused"}},
+		{name: "the minute before the incident began is before it",
+			events: []made{before, {at: -1, ip: runner, action: newKey}, {at: 0, ip: runner, action: newKey}},
+			want:   []string{"0 as before: done before"}},
+		{name: "what was done since the incident began is not what was done before it",
+			events: []made{before, {at: 0, ip: runner, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"0 as before: not done before", "10 as before: not done before"}},
+		{name: "the same account in other capitals",
+			events: []made{before, {at: -500, ip: runner, account: strings.ToUpper(user), action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "the same operation in other capitals, as one log writes it both ways",
+			events: []made{before, {at: -500, ip: runner, action: "IAM:createaccesskey"}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "a role under another session name is the same account",
+			events: []made{{at: -600, ip: runner, account: role + "build-4411", action: newKey}, {at: 10, ip: runner, account: role + "build-4502", action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "another role is another account",
+			events: []made{{at: -600, ip: runner, account: role + "build-4411"}, {at: -590, ip: runner, account: strings.Replace(role, "release-publisher", "admin", 1) + "build-1", action: newKey},
+				{at: 10, ip: runner, account: role + "build-4502", action: newKey}},
+			want: []string{"10 as before: not done before"}},
+		{name: "a name that only reads like the operation is another operation",
+			events: []made{before, {at: -500, ip: runner, action: newKey + "s"}, {at: -499, ip: runner, action: "CreateAccessKey"}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+		{name: "the same operation in the log of another source",
+			events: []made{before, {at: -500, ip: runner, source: activity.GitHub, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+
+		{name: "an action that names no account, and someone did the same before",
+			events: []made{before, {at: -500, ip: office, account: other, action: newKey}, {at: 10, ip: runner, account: "-", action: newKey}},
+			want:   []string{"10 as before: done before"}},
+		{name: "an action that names no account, and no one did the same before",
+			events: []made{before, {at: 10, ip: runner, account: "-", action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+		{name: "an account is not compared with what was done by no account",
+			events: []made{before, {at: -500, ip: runner, account: "-", action: newKey}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 as before: not done before"}},
+
+		{name: "no address, and the account did the same without one before",
+			events: []made{before, {at: -500, action: newKey}, {at: 10, action: newKey}},
+			want:   []string{"10 as before, by account only: done before"}},
+		{name: "nothing earlier to compare with",
+			events: []made{{at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 nothing earlier to compare with: nothing earlier to compare with"}},
+		{name: "only refused actions earlier is nothing to compare with",
+			events: []made{{at: -500, ip: runner, action: newKey, refused: true}, {at: 10, ip: runner, action: newKey}},
+			want:   []string{"10 nothing earlier to compare with: nothing earlier to compare with"}},
+		{name: "the team's own address, with nothing earlier",
+			events: []made{{at: 10, ip: "192.0.2.44", action: newKey}}, own: own,
+			want: []string{"10 as before: nothing earlier to compare with"}},
+		{name: "the team's own address, and the account never did it",
+			events: []made{before, {at: 10, ip: "192.0.2.44", action: newKey}}, own: own,
+			want: []string{"10 as before: not done before"}},
+
+		// What an address did from the moment it used a trap key is not
+		// what was usual, also before the time given: it is a line, and
+		// makes the operation no usual one for the account.
+		{name: "the account did the same before only from an address that had used a trap key",
+			events: []made{before, {at: -200, ip: thief, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			extra:  []activity.Event{trapUse(-300, thief)},
+			want:   []string{"10 as before: not done before"}},
+		{name: "the account did the same from an address before that address used a trap key",
+			events: []made{before, {at: -400, ip: thief, action: newKey}, {at: 10, ip: runner, action: newKey}},
+			extra:  []activity.Event{trapUse(-300, thief)},
+			want:   []string{"10 as before: done before"}},
+	} {
+		events := append([]activity.Event(nil), c.extra...)
+		for _, m := range c.events {
+			events = append(events, m.event())
+		}
+		opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+		for _, prefix := range c.own {
+			opts.Own = append(opts.Own, netip.MustParsePrefix(prefix))
+		}
+		report := kept(t, c.name, events, opts)
+		got := []string{}
+		for _, u := range report.Unlisted {
+			text := fmt.Sprintf("%d %s: %s", int(u.At.Sub(since)/time.Minute), u.NotListed, u.Operation)
+			if u.Refused {
+				text += ", refused"
+			}
+			got = append(got, text)
+			if u.Spread != KeyMade || u.FirstOfItsAccount() != (u.Operation == FirstTime) {
+				t.Errorf("%s: kept apart is %+v", c.name, u)
+			}
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: apart from the lines are %q, expected %q", c.name, got, c.want)
+		}
+	}
+}
+
+// Whether the operation was done before is said of what is kept apart
+// and of nothing else. The same record with the earlier operation taken
+// out of it, and another harmless one in its place, gives the same
+// lines, the same counts and states and the same actions kept apart,
+// but for that one word.
+func TestWhetherTheOperationWasDoneBeforeChangesNothingElse(t *testing.T) {
+	record := func(earlier string) []activity.Event {
+		return []activity.Event{
+			made{at: -600, ip: runner}.event(),
+			made{at: -500, ip: runner, action: earlier}.event(),
+			made{at: -400, action: earlier}.event(),
+			made{at: 10, ip: runner, action: "iam:CreateAccessKey"}.event(),
+			made{at: 11, ip: runner, action: "iam:CreateAccessKey", refused: true}.event(),
+			made{at: 12, ip: runner, action: "ecr:PutImage"}.event(),
+			made{at: 20, ip: thief, action: "iam:CreateAccessKey"}.event(),
+			made{at: 30, action: "iam:CreateUser"}.event(),
+		}
+	}
+	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
+	done := kept(t, "the operation was done before", record("iam:CreateAccessKey"), opts)
+	first := kept(t, "the operation was not done before", record("s3:PutObject"), opts)
+
+	said := func(report Report) string {
+		var out []string
+		for _, u := range report.Unlisted {
+			out = append(out, string(u.Operation))
+		}
+		return strings.Join(out, ", ")
+	}
+	if got, want := said(done), "done before, done before, not done before"; got != want {
+		t.Errorf("with the operation done before: %s, expected %s", got, want)
+	}
+	if got, want := said(first), "not done before, not done before, not done before"; got != want {
+		t.Errorf("with the operation not done before: %s, expected %s", got, want)
+	}
+	if len(done.Lines) != 2 || done.State != Suspicious {
+		t.Fatalf("the record gives %d lines and is %s: the test shows little", len(done.Lines), done.State)
+	}
+	for i := range first.Unlisted {
+		first.Unlisted[i].Operation = done.Unlisted[i].Operation
+	}
+	if !reflect.DeepEqual(done, first) {
+		t.Errorf("but for whether the operation was done before, the two timelines differ:\n%+v\n%+v", done, first)
 	}
 }
 
@@ -406,8 +584,9 @@ func TestEachActionKeptApartIsTracedToItsEvent(t *testing.T) {
 }
 
 // What is kept apart is held to what a line is held to: it has a place
-// for what a line says of an action, for its kind and for why it is not
-// listed, and for nothing else; the name of a secret or a key is left
+// for what a line says of an action, for its kind, for why it is not
+// listed and for whether its operation was done before, and for nothing
+// else; the name of a secret or a key is left
 // out of its texts; and a record that holds something shaped like a
 // secret gives nothing.
 func TestWhatIsKeptApartHoldsNoKeyAndNoSecret(t *testing.T) {
@@ -416,7 +595,7 @@ func TestWhatIsKeptApartHoldsNoKeyAndNoSecret(t *testing.T) {
 	for i := 0; i < kept.NumField(); i++ {
 		got = append(got, strings.Split(kept.Field(i).Tag.Get("json"), ",")[0])
 	}
-	want := []string{"at", "source", "action", "account", "ip", "resource", "secret_or_key_name_left_out", "refused", "could_spread", "not_listed"}
+	want := []string{"at", "source", "action", "account", "ip", "resource", "secret_or_key_name_left_out", "refused", "could_spread", "not_listed", "operation_before_the_incident"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("an action that is kept apart holds %v", got)
 	}
@@ -449,6 +628,38 @@ func TestWhatIsKeptApartHoldsNoKeyAndNoSecret(t *testing.T) {
 		t.Errorf("without the key, the program and the entry the timeline differs (%v):\n%+v\n%+v", err, without, report)
 	}
 
+	// Whether the operation was done before is told from its name, and
+	// is one of three words: nothing of the log is in it. The same
+	// operation before the incident, with the ID of another key after its
+	// name and done with another key, is the same operation.
+	if u.Operation != FirstTime {
+		t.Errorf("the operation was %q", u.Operation)
+	}
+	otherKey := "AKIA" + "I44QH8DHBEXAMPLE"
+	once := made{at: -500, ip: runner, action: "lambda:UpdateFunctionCode20150331v2 " + otherKey}.event()
+	once.KeyID, once.Agent, once.ID = otherKey, "another-made-up-tool/2.0", "made-up-entry-0"
+	again, err := Of([]activity.Event{usual, once, push}, opts)
+	if err != nil || len(again.Lines) != 0 || len(again.Unlisted) != 1 {
+		t.Fatalf("with the same operation before: %v, %+v", err, again)
+	}
+	if was := again.Unlisted[0]; was.Operation != DoneBefore || was.Action != u.Action || was.Resource != u.Resource {
+		t.Errorf("with the same operation before, kept apart: %+v", was)
+	}
+	asJSON, err := json.Marshal(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{accessKey, otherKey, "payments-db", "made-up-tool", "made-up-entry"} {
+		if strings.Contains(string(asJSON), secret) || strings.Contains(fmt.Sprintf("%+v", again), secret) {
+			t.Errorf("the report holds a key, the name of a secret, a program or an entry: %s", asJSON)
+		}
+	}
+	for _, earlier := range []Earlier{DoneBefore, FirstTime, NoEarlier} {
+		if NamesKey(string(earlier)) || activity.Clean(string(earlier)) != string(earlier) {
+			t.Errorf("%q reads like a key or a secret", earlier)
+		}
+	}
+
 	// An event that holds a token gives no timeline, and nothing apart.
 	token := "ghp_" + strings.Repeat("q7RtY2uWx9ZaB4cD", 2) + "1234"
 	push.Agent = "curl/8.4.0 " + token
@@ -478,7 +689,18 @@ func kept(t *testing.T, name string, events []activity.Event, opts keyuse.Option
 		if u.Spread == "" || u.NotListed == "" || u.MayHaveSpread() == u.Refused || u.At.Before(since) {
 			t.Errorf("%s: kept apart is %+v", name, u)
 		}
-		u.Spread, u.NotListed = "", ""
+		// Whether the operation was done before is said of each, and
+		// agrees with why the action is not listed: with nothing earlier
+		// it cannot be said, and an action that is as before by its
+		// account only is the same operation by the same account.
+		switch earlier := u.Operation; {
+		case earlier != DoneBefore && earlier != FirstTime && earlier != NoEarlier,
+			u.FirstOfItsAccount() != (earlier == FirstTime),
+			u.NotListed == NothingEarlier && earlier != NoEarlier,
+			u.NotListed == LikeBeforeByAccount && earlier != DoneBefore:
+			t.Errorf("%s: kept apart %s, with its operation %q", name, u.NotListed, earlier)
+		}
+		u.Spread, u.NotListed, u.Operation = "", "", ""
 		if listed[u] {
 			t.Errorf("%s: an action is a line and is kept apart too: %+v", name, u)
 		}
