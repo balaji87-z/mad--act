@@ -40,6 +40,14 @@ New: `mad-act keyuse`, the key-use report as a command.
 - It exits with 1 when a key is UNFAMILIAR or TRIED or the timeline is SUSPICIOUS, with 2 when nothing was found and something is UNKNOWN or the report could not be made, and with 0 otherwise.
 - What the key-use check, the timeline and the report say is unchanged.
 
+Fixed: an operation that Azure refused was also read as one that went through.
+
+- Azure writes an operation that changes something in two entries or more: one when it is begun, and one that says how it ended. Each was read as an event of its own, and the entry of the start says nothing of the outcome. So a try that Azure refused was there twice, once as refused and once as if it had gone through.
+- With that, `mad-act keyuse` called a key of Azure UNFAMILIAR when every try with it was refused (it is TRIED), marked a refused new member as "MAY HAVE SPREAD", counted each such action twice, and took an address that was only ever turned away before the incident as a usual one afterwards.
+- Now the entries of the start give no event where the same file holds the outcome of the operation. The entries of one operation are told by their `operationId`, or else by their `correlationId` with the same operation, resource and caller. Both forms of the log are read this way, the one from the command line and the API and the one Azure writes to storage. The IDs are not kept.
+- A start whose outcome is not in the same file stays an event, because something was begun, and still reads as an action that went through. Export the whole time in one file.
+- The logs of GitHub, AWS and Google Cloud write an action once and are read as before.
+
 New: whether an action that is kept apart is one its account did before.
 
 - "As before" is said of the account and the address. A build that pushes code every day and makes a key for the first time after the incident began was kept apart as "as before" like its pushes. Each action that is kept apart now says whether the log shows the same operation by the same account before the incident: `operation_before_the_incident` as JSON, with "done before", "not done before" or "nothing earlier to compare with".
@@ -60,7 +68,7 @@ New: the kinds that spread an attack, among the actions that do not stand out.
 - The timeline listed a new key, a new member, a code push and a package release only when the action stood out. An action of such a kind that was done after the incident began by an account and from an address the log shows before, or that could not be compared for want of anything earlier, was counted as before and shown nowhere. It is now kept apart from the timeline: `could_spread_not_listed` as JSON, and "Of a kind that spreads an attack, and not in the timeline" at the end of the printed timeline and of the report of `mad-act keyuse`, each action with its kind, why it is no line, and in the key-use report the exposed key it was done with.
 - It is a finding of its own. Which actions are lines of the timeline, what is said of each source, the state of the report, the answers of the key-use check and the exit status of `mad-act keyuse` are as they were, and such an action is not called suspicious: a build pushes code every day, and so does malware on a build machine.
 - An action is kept apart for the whole name of one of the 66 operations on the list, in its own log. A name that only reads like one (`iam:CreateAccessKeys`, `iam:DeleteAccessKey`, `git.push` in the log of AWS) is of no kind. A refused action is kept apart as "tried, and refused", and a refusal before the incident makes no address and no account familiar. `mad-act keyuse` counts an entry once however often its log is given.
-- What it does not tell: whether such an action was the build's or a thief's; an operation that is not on the list, or that a log writes under another name; and a release on npm or PyPI, which no log holds. One action that Azure writes as two entries, for its start and its end, is kept apart twice, and a refused one is there once as refused and once as if it had gone through. An action in the logs from after `--until` is kept apart too. It has been tried on made-up logs only.
+- What it does not tell: whether such an action was the build's or a thief's; an operation that is not on the list, or that a log writes under another name; and a release on npm or PyPI, which no log holds. An action in the logs from after `--until` is kept apart too. It has been tried on made-up logs only.
 - Tests added for it: actions left out for every reason there is, refused operations, names that only read like an operation, and events that are there twice. The expected files of the timeline and of the key-use report are unchanged.
 
 Fixed in `mad-act serve`:

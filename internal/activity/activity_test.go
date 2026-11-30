@@ -2,10 +2,13 @@ package activity
 
 import (
 	"bytes"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -307,6 +310,208 @@ func TestALogIsReadInEachFormItIsWrittenIn(t *testing.T) {
 	}
 	if _, err := From(Trap, strings.NewReader("[]")); err == nil {
 		t.Error("a listener's record is not a log From reads")
+	}
+}
+
+// azureOp is one entry of a made-up Azure activity log: an operation of
+// the build's application on one resource, with the two IDs Azure gives
+// the entries of one operation.
+type azureOp struct {
+	at, id, status         string
+	operation, correlation string
+	name, resource, caller string
+	exported               bool
+}
+
+func (o azureOp) json(t *testing.T) string {
+	t.Helper()
+	name, resource, caller := o.name, o.resource, o.caller
+	if caller == "" {
+		caller = "3f2a1b0c-0000-4000-8000-0000000000aa"
+	}
+	if name == "" {
+		name = "Microsoft.Authorization/roleAssignments/write"
+	}
+	if resource == "" {
+		resource = "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod"
+	}
+	entry := map[string]any{"eventTimestamp": "2026-01-12T" + o.at + "Z", "eventDataId": o.id, "operationName": map[string]any{"value": name},
+		"caller": caller, "callerIpAddress": "203.0.113.66", "resourceId": resource,
+		"properties": map[string]any{"responseBody": planted + "-in-the-answer-of-an-operation"}}
+	if o.exported {
+		// The form Azure writes to storage has other names, and no ID of
+		// the entry or of the operation outside its properties.
+		entry = map[string]any{"time": "2026-01-12T" + o.at + "Z", "operationName": strings.ToUpper(name), "resultType": o.status, "callerIpAddress": "203.0.113.66",
+			"resourceId": strings.ToUpper(resource), "identity": map[string]any{"claims": map[string]any{"appid": "3f2a1b0c-0000-4000-8000-0000000000aa"}},
+			"properties": map[string]any{"operationId": o.operation, "eventDataId": o.id, "message": planted + "-in-the-properties"}}
+	}
+	if o.operation != "" && !o.exported {
+		entry["operationId"] = o.operation
+	}
+	if o.status != "" && !o.exported {
+		entry["status"] = map[string]any{"value": o.status}
+	}
+	if o.correlation != "" {
+		entry["correlationId"] = o.correlation
+	}
+	text, err := json.Marshal(entry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// Azure writes an operation that changes something twice or more: an
+// entry when it starts, and another that says how it ended. The entry of
+// the start says nothing of the outcome, and read as an event of its own
+// it would say that a refused operation went through. So where a log
+// holds the outcome of an operation, its start gives no event: one
+// operation is one event, and a refused one is refused. A start whose
+// outcome the log does not hold is kept, because something was begun.
+func TestAzureWritesOneOperationInTwoEntries(t *testing.T) {
+	const one, two, three = "00000000-0000-4000-8000-00000000aaa1", "00000000-0000-4000-8000-00000000aaa2", "00000000-0000-4000-8000-00000000aaa3"
+	for _, c := range []struct {
+		name    string
+		entries []azureOp
+		want    []string
+		starts  int
+	}{
+		{name: "started and succeeded",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:02", id: "e2", status: "Succeeded", operation: one}},
+			want:    []string{"10:00:02 e2"}, starts: 1},
+		{name: "started and failed: the operation was refused, and nothing of it went through",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:02", id: "e2", status: "Failed", operation: one}},
+			want:    []string{"10:00:02 e2 refused"}, starts: 1},
+		{name: "the outcome first, as a log that is given the newest first",
+			entries: []azureOp{{at: "10:00:02", id: "e2", status: "Failed", operation: one}, {at: "10:00:00", id: "e1", status: "Started", operation: one}},
+			want:    []string{"10:00:02 e2 refused"}, starts: 1},
+		{name: "started, accepted and succeeded",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:01", id: "e2", status: "Accepted", operation: one},
+				{at: "10:00:09", id: "e3", status: "Succeeded", operation: one}},
+			want: []string{"10:00:09 e3"}, starts: 2},
+		{name: "the words in other capitals",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "STARTED", operation: strings.ToUpper(one)}, {at: "10:00:02", id: "e2", status: "failed", operation: one}},
+			want:    []string{"10:00:02 e2 refused"}, starts: 1},
+		{name: "a start whose outcome the log does not hold is kept",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}},
+			want:    []string{"10:00:00 e1"}},
+		{name: "a start and the outcome of another operation",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:02", id: "e2", status: "Failed", operation: two}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2 refused"}},
+		{name: "two operations, each with its start",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:01", id: "e2", status: "Started", operation: two},
+				{at: "10:00:02", id: "e3", status: "Failed", operation: one}, {at: "10:00:03", id: "e4", status: "Succeeded", operation: two}},
+			want: []string{"10:00:02 e3 refused", "10:00:03 e4"}, starts: 2},
+		{name: "an outcome without a start, as for an operation that only reads",
+			entries: []azureOp{{at: "10:00:02", id: "e2", status: "Succeeded", operation: one}, {at: "10:00:03", id: "e3", status: "Failed", operation: two}},
+			want:    []string{"10:00:02 e2", "10:00:03 e3 refused"}},
+		{name: "entries that name no operation are each an event",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started"}, {at: "10:00:02", id: "e2", status: "Failed"}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2 refused"}},
+
+		{name: "in progress and succeeded",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:04", id: "e2", status: "In Progress", operation: one},
+				{at: "10:00:09", id: "e3", status: "Succeeded", operation: one}},
+			want: []string{"10:00:09 e3"}, starts: 2},
+		{name: "the operation and what it was done to in other capitals",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one, name: "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE", resource: "/SUBSCRIPTIONS/00000000-0000-4000-8000-000000000001/RESOURCEGROUPS/PROD"},
+				{at: "10:00:02", id: "e2", status: "Failed", operation: one}},
+			want: []string{"10:00:02 e2 refused"}, starts: 1},
+		{name: "an entry that does not say how the operation stands is no outcome",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:02", id: "e2", operation: one}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2"}},
+		{name: "the ID of the operation comes before the ID of what it is part of",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one, correlation: three}, {at: "10:00:02", id: "e2", status: "Failed", operation: two, correlation: three}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2 refused"}},
+		{name: "the same operation by another account under one ID",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", correlation: three}, {at: "10:00:02", id: "e2", status: "Failed", correlation: three, caller: "dana@acme.example"}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2 refused"}},
+
+		// One ID stands over everything a deployment does. It puts two
+		// entries together only when they are the same operation on the
+		// same thing.
+		{name: "without the ID of the operation, the ID of what it is part of",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", correlation: three}, {at: "10:00:02", id: "e2", status: "Failed", correlation: three}},
+			want:    []string{"10:00:02 e2 refused"}, starts: 1},
+		{name: "two operations of one deployment",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", correlation: three}, {at: "10:00:02", id: "e2", status: "Succeeded", correlation: three, name: "Microsoft.Web/sites/write"}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2"}},
+		{name: "one operation on two things",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", operation: one}, {at: "10:00:02", id: "e2", status: "Succeeded", operation: one, resource: "/subscriptions/00000000-0000-4000-8000-000000000002"}},
+			want:    []string{"10:00:00 e1", "10:00:02 e2"}},
+		{name: "tried again within one deployment: refused, then gone through",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Started", correlation: three}, {at: "10:00:01", id: "e2", status: "Failed", correlation: three},
+				{at: "10:00:05", id: "e3", status: "Started", correlation: three}, {at: "10:00:06", id: "e4", status: "Succeeded", correlation: three}},
+			want: []string{"10:00:01 e2 refused", "10:00:06 e4"}, starts: 2},
+
+		// The form Azure writes to storage: Start, Success and Failure,
+		// and the ID of what the operation is part of.
+		{name: "sent to storage: start and failure",
+			entries: []azureOp{{at: "10:00:00", id: "e1", status: "Start", correlation: three, exported: true}, {at: "10:00:02", id: "e2", status: "Failure", correlation: three, exported: true}},
+			want:    []string{"10:00:02  refused"}, starts: 1},
+		{name: "sent to storage: start, accept and success",
+			entries: []azureOp{{at: "10:00:00", status: "Start", correlation: three, exported: true}, {at: "10:00:01", status: "Accept", correlation: three, exported: true},
+				{at: "10:00:09", status: "Success", correlation: three, exported: true}},
+			want: []string{"10:00:09 "}, starts: 2},
+		{name: "sent to storage: in progress and success",
+			entries: []azureOp{{at: "10:00:00", status: "InProgress", correlation: three, exported: true}, {at: "10:00:09", status: "Success", correlation: three, exported: true}},
+			want:    []string{"10:00:09 "}, starts: 1},
+		// Two entries that read the same, of two operations: the one whose
+		// outcome the log holds is left out, and the other is kept.
+		{name: "sent to storage: two starts of one moment, and the outcome of one",
+			entries: []azureOp{{at: "10:00:00", status: "Start", correlation: three, exported: true}, {at: "10:00:00", status: "Start", correlation: one, exported: true},
+				{at: "10:00:02", status: "Success", correlation: three, exported: true}},
+			want: []string{"10:00:00 ", "10:00:02 "}, starts: 1},
+		{name: "sent to storage: a start alone",
+			entries: []azureOp{{at: "10:00:00", status: "Start", correlation: three, exported: true}},
+			want:    []string{"10:00:00 "}},
+	} {
+		var lines []string
+		for _, entry := range c.entries {
+			lines = append(lines, entry.json(t))
+		}
+		for form, log := range map[string]string{"a list": "[" + strings.Join(lines, ",") + "]", "one a line": strings.Join(lines, "\n")} {
+			batch, err := FromAzure(strings.NewReader(log))
+			if err != nil {
+				t.Fatalf("%s, as %s: %v", c.name, form, err)
+			}
+			got := []string{}
+			for _, e := range batch.Events {
+				text := e.At.Format("15:04:05") + " " + e.ID
+				if e.Refused {
+					text += " refused"
+				}
+				got = append(got, text)
+				if strings.Contains(fmt.Sprintf("%+v", e), planted) || strings.Contains(fmt.Sprintf("%+v", e), "aaa") {
+					t.Errorf("%s: an event holds what an entry keeps in its properties, or the ID of an operation: %+v", c.name, e)
+				}
+			}
+			sort.Strings(got)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("%s, as %s: the events are %q, expected %q", c.name, form, got, c.want)
+			}
+			// Every entry is an event, or the start of one, or not read.
+			if batch.Starts != c.starts || batch.Entries != len(c.entries) || len(batch.Events)+batch.Starts+len(batch.Unread) != batch.Entries {
+				t.Errorf("%s, as %s: %d entries gave %d events and %d starts, with %d not read; expected %d starts",
+					c.name, form, batch.Entries, len(batch.Events), batch.Starts, len(batch.Unread), c.starts)
+			}
+		}
+	}
+
+	// An outcome that cannot be read as an event stands for nothing: the
+	// start is kept, and the entry is counted as not read.
+	batch, err := FromAzure(strings.NewReader("[" + azureOp{at: "10:00:00", id: "e1", status: "Started", operation: one}.json(t) + `,
+		{"eventDataId":"e2","operationName":{"value":"Microsoft.Authorization/roleAssignments/write"},"status":{"value":"Failed"},"operationId":"` + one + `",
+		 "caller":"3f2a1b0c-0000-4000-8000-0000000000aa","resourceId":"/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod"}]`))
+	if err != nil || len(batch.Events) != 1 || batch.Events[0].ID != "e1" || batch.Starts != 0 || len(batch.Unread) != 1 {
+		t.Errorf("a start whose outcome has no time: %+v, %v", batch, err)
+	}
+
+	// The logs of the other sources write an action once.
+	for _, s := range sampleLogs {
+		if batch := sample(t, s.file, s.source); batch.Starts != 0 {
+			t.Errorf("%s: %d entries were taken as the start of an operation", s.file, batch.Starts)
+		}
 	}
 }
 

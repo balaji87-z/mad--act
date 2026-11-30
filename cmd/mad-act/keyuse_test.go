@@ -616,6 +616,72 @@ func TestKeyUseKeepsApartWhatDoesNotStandOut(t *testing.T) {
 	}
 }
 
+// Azure writes an operation that changes something in two entries: one
+// when it is begun and one that says how it ended. Read from a log as it
+// is exported, a try that Azure refused is a try: the key is TRIED and
+// not UNFAMILIAR, the timeline holds it once, as refused, and an address
+// that was only ever turned away before the incident is still new.
+func TestKeyUseReadsAnOperationOfAzureOnceWithItsOutcome(t *testing.T) {
+	const assign = "Microsoft.Authorization/roleAssignments/write"
+	n := 0
+	// did is the entries of one operation: its start, and how it ended.
+	did := func(when, operation, ip, outcome string) []map[string]any {
+		n++
+		var entries []map[string]any
+		for i, status := range []string{"Started", outcome} {
+			entry := azureEntry(when, fmt.Sprintf("00000000-0000-4000-8000-0000000%03d%02d", n, i), operation, status)
+			entry["callerIpAddress"], entry["operationId"] = ip, fmt.Sprintf("00000000-0000-4000-8000-00000000b%03d", n)
+			entry["properties"] = map[string]any{"responseBody": plantedSecret}
+			entries = append(entries, entry)
+		}
+		return entries
+	}
+	log := func(outcome string) string {
+		var entries []map[string]any
+		entries = append(entries, azureEntry("2026-01-08T09:00:00Z", "00000000-0000-4000-8000-000000000901", "Microsoft.Web/sites/read", "Succeeded"))
+		entries = append(entries, did("2026-01-08T09:01:00Z", "Microsoft.Web/sites/write", ciMachine, "Succeeded")...)
+		// Before the incident the address was turned away once.
+		entries = append(entries, did("2026-01-10T03:00:00Z", assign, ciThief, "Failed")...)
+		entries = append(entries, did("2026-01-12T10:00:00Z", "Microsoft.Web/sites/write", ciMachine, "Succeeded")...)
+		entries = append(entries, did("2026-01-12T10:35:00Z", assign, ciThief, outcome)...)
+		return logOf(t, "azure-activity-log.json", "value", entries...)
+	}
+	keys := keysOf(t, keyuse.Key{Name: "AZURE_CREDENTIALS", Source: activity.Azure, Account: ciApp})
+
+	args := append(covers(activity.Azure), "--keys", keys, "--log", "azure="+log("Failed"))
+	report := keyUsed(t, 1, args...)
+	if got := report.states(); got != "AZURE_CREDENTIALS=TRIED" {
+		t.Errorf("with the try refused: %s", got)
+	}
+	key := report.Keys[0]
+	if key.Uses != 2 || key.AsBefore != 1 || key.Listed != 1 || len(key.Unfamiliar) != 1 || key.Unfamiliar[0].Events != 1 || key.Unfamiliar[0].Refused != 1 ||
+		!key.Unfamiliar[0].NewIP || fmt.Sprint(key.Tried) != "map[new member:1]" || len(key.Spread) != 0 {
+		t.Errorf("AZURE_CREDENTIALS: %+v", key)
+	}
+	if lines := report.Activity.Lines; len(lines) != 1 || !lines[0].Refused || lines[0].IP != ciThief || lines[0].Spread != "new member" || len(report.Activity.Unlisted) != 0 {
+		t.Errorf("the timeline: %+v, and apart from it %+v", lines, report.Activity.Unlisted)
+	}
+	text, stderr := keyUse(t, 1, args...)
+	tells(t, "the report", text,
+		"the key was tried from an address or by an account that is new for it, and every try was refused.",
+		"TRIED AZURE_CREDENTIALS (azure) Used 2 times since the incident began: 1 from an address or by an account that is new for it, 1 as before. Before the incident: 2 uses from 1 address",
+		"1 action, refused, on 2026-01-12 at 10:35:00 UTC; new address for this key",
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 1 action stands out, and it was refused.",
+		"SUSPICIOUS azure 1 of 2 actions stand out, 1 refused. Compared with 2 actions before the incident",
+		"tried, and refused: new member exposed key: AZURE_CREDENTIALS")
+	holds(t, "the report", text, "MAY HAVE SPREAD", "UNFAMILIAR", plantedSecret, "0000000b")
+	if stderr != "" {
+		t.Errorf("stderr: %s", stderr)
+	}
+
+	// The same, and the role was given.
+	given := keyUsed(t, 1, append(covers(activity.Azure), "--keys", keys, "--log", "azure="+log("Succeeded"))...)
+	if got := given.states(); got != "AZURE_CREDENTIALS=UNFAMILIAR" || fmt.Sprint(given.Keys[0].Spread) != "map[new member:1]" || len(given.Keys[0].Tried) != 0 ||
+		len(given.Activity.Lines) != 1 || given.Activity.Lines[0].Refused || given.Keys[0].Unfamiliar[0].Events != 1 {
+		t.Errorf("with the role given: %s, %+v, lines %+v", got, given.Keys[0], given.Activity.Lines)
+	}
+}
+
 // Secret values. The command is given names: of keys, accounts and
 // operations. A file that holds something shaped like a secret where a
 // name belongs gives no report, and what the command says about it does

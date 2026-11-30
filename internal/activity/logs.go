@@ -16,6 +16,11 @@ type Batch struct {
 	Events []Event
 	// Entries is how many entries the log holds.
 	Entries int
+	// Starts is how many entries only say that an operation was begun
+	// and gave no event of their own, because the log also holds the
+	// entry that says how the operation ended. Only Azure writes an
+	// operation in more than one entry.
+	Starts int
 	// Unread are the entries that could not be turned into an event. A
 	// check that reads a log must say so: an entry that was not read may
 	// be the one that mattered.
