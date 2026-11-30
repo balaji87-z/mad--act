@@ -83,6 +83,13 @@ Usage:
                                          builds of each project, and tell
                                          when one was used (see "mad-act
                                          trap --help")
+  mad-act keyuse [options] --since TIME --until TIME [record ...]
+                                         from audit logs that were exported
+                                         to files: was an exposed key used
+                                         by someone else after an incident
+                                         began, and what stands out in the
+                                         logs since (see "mad-act keyuse
+                                         --help")
   mad-act versions [options] [folder ...]
                                          label every version in use as
                                          poisoned, too fresh or fine (see
@@ -166,6 +173,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runDrill(args[1:], stdout, stderr)
 	case "trap":
 		return runTrap(args[1:], stdout, stderr)
+	case "keyuse":
+		return runKeyUse(args[1:], stdout, stderr)
 	case "versions":
 		return runVersions(args[1:], stdout, stderr)
 	case "new":

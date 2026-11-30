@@ -1,6 +1,6 @@
 # "Am I affected?": a responder for poisoned packages
 
-**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks and the signs of spreading have no command yet; four parts under them were built on 2026-11-29: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), the comparison that tells from such a record whether an exposed key was used from an unfamiliar address or account after an incident began (see "How the key-use check works"), the timeline that lists what stands out in such a record in the order it happened, without reading which key an action was done with, and says which of those actions are of a kind that spreads an attack: a new key, a new member, a code push, a package release (see "How the activity timeline works"), and one report that holds the key-use findings and that timeline together and says which exposed key each listed action was done with (see "How the key-use report works"). Stage 5 is not started. There are twelve commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, and `mad-act trap` puts a made-up key in the builds of each project and tells when it was used (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
+**Status:** started on 2026-11-27. Stages 1, 2 and 3 are built, and stage 3 is deployed: the replacement guides, the dashboard and the public checker were built on 2026-11-29, and the checker has been online since that day at https://mad-act-checker.onrender.com/ (see "Stage 3 in steps"); the launch post is left. Stage 4 is started: its first part, the fire drill, was built on 2026-11-29 as `mad-act drill`, and its second half, the ranking of an organisation's packages by what each would expose, the same day as `mad-act drill --rank` (see "Stage 4 in steps"). Its third part is started too: trap keys were built on 2026-11-29 as `mad-act trap`. The key-use checks have a command since 2026-11-29: `mad-act keyuse` reads audit logs that were exported to files and a list of the exposed keys, and prints whether each key was used by someone else and what stands out in the logs (see "How the key-use command works"). Four parts under it were built the same day: one common record for what the audit logs of GitHub and of the clouds say was done (see "How the activity record works"), the comparison that tells from such a record whether an exposed key was used from an unfamiliar address or account after an incident began (see "How the key-use check works"), the timeline that lists what stands out in such a record in the order it happened, without reading which key an action was done with, and says which of those actions are of a kind that spreads an attack: a new key, a new member, a code push, a package release (see "How the activity timeline works"), and one report that holds the key-use findings and that timeline together and says which exposed key each listed action was done with (see "How the key-use report works"). The rest of the signs of spreading has no command yet. Stage 5 is not started. There are thirteen commands. `mad-act check` checks projects on disk, `mad-act scan` checks a GitHub organisation with its build records, and `mad-act new` starts the file for a new attack (stage 1). `mad-act feed` picks up new incidents from a public list, `mad-act versions` labels every version in use, `mad-act tasks` writes a task for each project an incident reached, and `mad-act report` writes the report on an incident (stage 2). `mad-act guide` says how to replace a secret, `mad-act dashboard` writes one page that shows how far the response has got, and `mad-act serve` runs the public checker as a web page (stage 3). `mad-act drill` pretends a package is poisoned today and shows which projects, builds and secrets would be exposed, and with `--rank` puts every package the organisation uses in order of what it would expose, `mad-act trap` puts a made-up key in the builds of each project and tells when it was used, and `mad-act keyuse` tells from exported audit logs whether an exposed key was used by someone else (stage 4). The planted test organisation on GitHub was run on 2026-11-28: no planted case is missed and no clean project wrongly flagged (see "Stage 1 in steps"). The first release, 0.1.0, came out on 2026-11-28, with ready-made downloads for macOS, Linux and Windows. The same day the scan was run on 90 public projects around a real attack, and the problems that showed were fixed (see "The test on a real attack"). The second release, 0.2.0, came out on 2026-11-29, with those fixes and with what stage 3 has built so far. "Am I affected?" is a working title.
 
 ## Summary
 
@@ -233,7 +233,7 @@ Not checked: developer laptops, build systems other than GitHub.
 | 1 | Command-line tool for one GitHub organisation and npm packages (npm, Yarn, pnpm and Bun lockfiles). Includes replay of past attacks (1), poisoned build steps (3) and the incident file format (13). | The example report above, on real data. A complete project on its own. |
 | 2 | Feed reader, so new incidents are picked up and checked without anyone typing. Automatic follow-up (10), secrets ranked by power (8), the reason each project was exposed (11), the time-to-safe measurement (14) and the safe-version check (15). Recording what was installed (17), the tool's own build history (18) and rebuilding the package tree (19). | Runs unattended on a schedule. |
 | 3 | Free public checker (12), replacement guides (9) and a small dashboard: open incidents, affected projects, replacement progress. | The public launch. Deployed on 2026-11-29: the checker is online at https://mad-act-checker.onrender.com/ |
-| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two the common record of activity, the key-use comparison, the timeline of suspicious activity and one report on both are built, as code with tests; no command runs them yet. |
+| 4 | Fire drill (2), trap keys (5), key-use checks (4), signs it already spread (6). | The features that set it apart from paid products. Started on 2026-11-29 with the fire drill, its ranking and trap keys. For the other two the common record of activity, the key-use comparison, the timeline of suspicious activity and one report on both are built, and since 2026-11-29 `mad-act keyuse` runs them on audit logs that were exported to files. Nothing reads a log from a service, and nothing looks for signs of spreading outside the actions the timeline lists. |
 | 5 | More sources: Python packages, GitLab, developer laptops (7), and the rest of the stack (16). | Wider coverage. |
 
 Stage 2 was started before stage 1 was finished, with the parts of it that only need files on disk. The GitHub scan of stage 1 was built after them.
@@ -559,8 +559,9 @@ Not built in step D so far: a limit on the requests one check may spend at GitHu
 | D1 | Groundwork for key-use checks (4) and signs it already spread (6): one common record for what audit logs say was done, with readers for logs exported from GitHub, AWS, Google Cloud and Azure. No command yet, and no connection to any service. | Built on 2026-11-29 |
 | D2 | The key-use check (4) as code: given a record and the exposed keys, it compares what each key did after the incident began with what it did before, and flags a key that was used from an address or by an account it was never used from. Refused requests are told from ones that went through. No command yet, and no connection to any service. | Built on 2026-11-29 |
 | D3 | The timeline of suspicious activity, as code: given a record, it lists the actions that stand out after the incident began, the earliest first, with why each is there, and prints them for people. It goes only by what an event says about the action (when, what, which account, which address, to what) and never by which key it was done with. A record that holds something shaped like a secret gives no timeline, and the name of a secret or a key is left out of every text. Each action it lists is sorted by the name of its operation: a new key, a new member, a code push and a package release are marked as the kinds that spread an attack (6), and the rest are of no kind. No command yet, and no connection to any service. | Built on 2026-11-29 |
-| D4 | The key-use report, as code: one report on a record, with what the key-use check says about each exposed key and the timeline of what stands out, made from the same record, times and logs. Each listed action says which exposed key it was done with, each key says how many of its uses are in the timeline and whether they may have spread the attack, and the whole report is held to what the timeline is held to: no ID of a key, no name of a secret, and no report from a record that holds something shaped like a secret. No command yet, and no connection to any service. | Built on 2026-11-29 |
-| D, the rest | A command that reads the logs and the list of exposed keys and prints the key-use report; which secrets of a build are which keys in the logs; the rest of the signs that the attack spread under the team's name (6): the timeline marks them among the actions it lists, and nothing looks for them among the others or in the package registries; reading the logs from the services directly. | Not started |
+| D4 | The key-use report, as code: one report on a record, with what the key-use check says about each exposed key and the timeline of what stands out, made from the same record, times and logs. Each listed action says which exposed key it was done with, each key says how many of its uses are in the timeline and whether they may have spread the attack, and the whole report is held to what the timeline is held to: no ID of a key, no name of a secret, and no report from a record that holds something shaped like a secret. No command in this step, and no connection to any service. | Built on 2026-11-29 |
+| D5 | The command for steps D1 to D4: `mad-act keyuse` reads activity records and audit logs that were exported to files, a list of the exposed keys, the time of the incident and what the logs cover, and prints the key-use report as text or as JSON. It decides nothing itself, writes no file and asks no service for anything. A list of keys or a record that holds something shaped like a secret is refused, and no message repeats what was refused. | Built on 2026-11-29 |
+| D, the rest | Which secrets of a build are which keys in the logs; the rest of the signs that the attack spread under the team's name (6): the timeline marks them among the actions it lists, and nothing looks for them among the others or in the package registries; reading the logs from the services directly. | Not started |
 
 How the drill works:
 
@@ -669,7 +670,7 @@ Not built in step C: storing the secret or changing the workflow files for the t
 
 How the activity record works (step D1):
 
-The checks of step D read audit logs: GitHub's, and those of the clouds whose keys a build holds. Each log says the same six things in its own words, so the first step is one form for all of them. Nothing uses it yet: step D1 adds no command and asks no service for anything. It is the code in `internal/activity`, the made-up logs in `testdata/activity`, and tests.
+The checks of step D read audit logs: GitHub's, and those of the clouds whose keys a build holds. Each log says the same six things in its own words, so the first step is one form for all of them. Step D1 adds no command and asks no service for anything; since step D5 `mad-act keyuse` reads logs with it. It is the code in `internal/activity`, the made-up logs in `testdata/activity`, and tests.
 
 An event of the record holds:
 
@@ -729,7 +730,7 @@ Not built in step D1: a command; reading a log from GitHub or a cloud directly; 
 
 How the key-use check works (step D2):
 
-After an attack the scan says which secrets were in reach. The next question is whether somebody else used them. Step D2 is the code that answers it from a record of activity (step D1). It is in `internal/keyuse`, with a made-up record in `testdata/keyuse` and tests. No command runs it yet and it asks no service for anything.
+After an attack the scan says which secrets were in reach. The next question is whether somebody else used them. Step D2 is the code that answers it from a record of activity (step D1). It is in `internal/keyuse`, with a made-up record in `testdata/keyuse` and tests. It asks no service for anything, and since step D5 `mad-act keyuse` runs it.
 
 It is given four things: the record; when the incident began and when the time to check ends (when the keys were replaced, or when the logs were exported); the exposed keys, each as the logs name it; and which logs were read, with the time each covers and the entries of each that could not be read. A key is named by its ID (the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token), by the account it signs in as, or by both. For each key it then:
 
@@ -797,7 +798,7 @@ Not built in step D2: a command (the report for people is step D4, below); worki
 
 How the activity timeline works (step D3):
 
-The key-use check answers for one key at a time. The person who has to respond also wants the story: what was done, in what order, from where. Step D3 is the code that writes it down: the actions in a record of activity (step D1) that stand out from what was done before the incident, the earliest first. It is in `internal/timeline`, the code that prints it for people is `internal/report/timeline.go`, and there is a made-up record in `testdata/timeline` with tests. No command runs it yet and it asks no service for anything. (The report of `mad-act report` has a timeline of the incident itself; this one is of what the logs say was done.)
+The key-use check answers for one key at a time. The person who has to respond also wants the story: what was done, in what order, from where. Step D3 is the code that writes it down: the actions in a record of activity (step D1) that stand out from what was done before the incident, the earliest first. It is in `internal/timeline`, the code that prints it for people is `internal/report/timeline.go`, and there is a made-up record in `testdata/timeline` with tests. It asks no service for anything, and since step D5 `mad-act keyuse` runs it. (The report of `mad-act report` has a timeline of the incident itself; this one is of what the logs say was done.)
 
 It goes by seven things an event says about an action, and by nothing else:
 
@@ -949,7 +950,7 @@ Not built in step D3: a command; looking for the four kinds among the actions th
 
 How the key-use report works (step D4):
 
-The key-use check (step D2) answers for one key at a time, and the timeline (step D3) tells what was done in what order. Whoever has to respond needs both on one page, and needs to know how they fit: which of the actions that stand out were done with a key on the list, and which were not. Step D4 is the code that makes that page. It is `NewKeyUse`, `KeyUseText` and `KeyUseJSON` in `internal/report/keyuse.go`, with tests on the made-up record of the timeline and its six exposed keys. No command runs it yet and it asks no service for anything.
+The key-use check (step D2) answers for one key at a time, and the timeline (step D3) tells what was done in what order. Whoever has to respond needs both on one page, and needs to know how they fit: which of the actions that stand out were done with a key on the list, and which were not. Step D4 is the code that makes that page. It is `NewKeyUse`, `KeyUseText` and `KeyUseJSON` in `internal/report/keyuse.go`, with tests on the made-up record of the timeline and its six exposed keys. It asks no service for anything, and since step D5 `mad-act keyuse` prints it.
 
 It is given what the two are given, once: the record; the exposed keys, as the logs name them; when the incident began and when the time to check ends; which logs were read, with the time each covers; and, if the team wants, its own addresses. The key-use check and the timeline are each run on that, unchanged, so the two parts cannot disagree about the time, the logs or what a trap key means.
 
@@ -1052,7 +1053,72 @@ What it cannot tell, by how it works:
 
 Tried on the made-up record only: the 42 events of `testdata/timeline` and the six exposed keys of step D2 give the report in `testdata/keyuse-report`. All 16 listed actions that are not the use of the trap key were done with an exposed key: 10 with `AWS_DEPLOY_KEY`, 3 with `RELEASE_BOT_TOKEN`, 2 with `AZURE_CREDENTIALS` and 1 with `DOCS_TOKEN`. What the story does not hold (an action with a key that is not on the list, two keys in one second, two keys with one account, a use that stands out for the key and not for the account, a record or a key name that is refused) is in small made-up records in `internal/report/keyuse_test.go`. No real log has been read with it.
 
-Not built in step D4: a command that reads exported logs and a list of exposed keys and prints this report; the report as a page or in Markdown; following what a new key or a new member did afterwards; and leaving the names of the keys out for readers who should not learn them.
+Not built in step D4: a command that reads exported logs and a list of exposed keys and prints this report (it is step D5, below); the report as a page or in Markdown; following what a new key or a new member did afterwards; and leaving the names of the keys out for readers who should not learn them.
+
+How the key-use command works (step D5):
+
+Steps D1 to D4 are code that a program has to call. Step D5 is the command that calls it. `mad-act keyuse` reads files, hands what is in them to the key-use report (step D4) and prints what comes back. It is `cmd/mad-act/keyuse.go`, with a reader for the list of exposed keys in `internal/keyuse/keys.go`. It asks no service for anything: the team exports its logs with the tools of GitHub and of the clouds, and the command is given the files.
+
+A made-up example:
+
+```
+mad-act keyuse --since 2026-01-12T09:35:00Z --until 2026-01-12T18:00:00Z \
+    --keys exposed-keys.json \
+    --log aws=cloudtrail.json --log github=audit-log.json \
+    --covers aws=2025-12-29T00:00:00Z/2026-01-12T18:00:00Z \
+    --covers github=2025-12-29T00:00:00Z/2026-01-12T18:00:00Z
+```
+
+What it is given:
+
+| What | How |
+|---|---|
+| What was done | `--log SOURCE=FILE`: an audit log that was exported to a file from GitHub, AWS, Google Cloud or Azure, read by the readers of step D1. Or an activity record, one event a line, as an argument. Both may be given, and several of each. An event that is there twice, because two exports overlap, is counted once. |
+| The exposed keys | `--keys FILE`: JSON, a list with one entry for each key. An entry has a `name` (what the team calls the key), a `source` (the log that shows its use), and a `key_id` (what that log names the key by: the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token) or an `account` (the account it signs in as, for a log that names no key) or both. The key itself is never given. Without `--keys` the report is the timeline alone, and says so. |
+| The time | `--since`, when the incident began, and `--until`, the end of the time to check. Both are needed. Each is a day (`2026-01-12`) or a moment (`2026-01-12T09:35:00Z`); a day is its first second for `--since` and its last for `--until`, in UTC. |
+| What the logs cover | A log given with `--log` covers the time from its first entry to its last, and a record says nothing about what its logs cover. `--covers SOURCE=FROM/TO` says that the logs of a source hold everything from one moment to another, as an export that was asked for by time does. |
+| The team's own addresses | `--own`, an address or a range, as often as needed. |
+| The form | Text for people, or `--json`. |
+
+What it answers is the report of step D4, unchanged, and an exit status:
+
+| Exit status | When |
+|---|---|
+| 1 | An exposed key is UNFAMILIAR or TRIED, or the timeline is SUSPICIOUS. |
+| 2 | Nothing was found, and a key or the timeline is UNKNOWN: the logs do not cover all of the time, an entry could not be read, or there is nothing earlier to compare with. The report is printed and says what is missing. Also when the report could not be made. |
+| 0 | Every key is FAMILIAR or NOT USED and the timeline is AS BEFORE, which is said only when the logs cover all of the time. |
+
+What it refuses, and what it never repeats:
+
+| What it is given | What happens |
+|---|---|
+| A record in which a text of an event is shaped like a secret or an access token, or whose `key_id` is not the name of a key | No report. The message names the file, the line and the field ("line 4 is not an event of an activity record: its user_agent holds something shaped like a secret or an access token"), and not what was found. |
+| A list of keys with an entry that has any field but the four (a `value`, a `secret`), a `key_id` that is not the name of a key, or a name or an account shaped like a secret | No report. The message names the entry by its place in the list ("exposed key 2 of the list") and repeats nothing of the list, not the name of the key either. |
+| A key that is called by its own ID or by a long number, or two keys with one name | No report: the report prints the names. |
+| An exported log that holds secrets, as real ones do (a session token in an answer, the secret of a webhook, a new key) | It is read. The readers of step D1 take only the fields that hold names, times and addresses and clean what they take, and the report keeps no ID of a key, no program and no name of a secret. A test reads the made-up logs, which hold a planted text wherever a real log holds a secret, and fails if one reaches what is printed. |
+| Something that is not a time, a source or an address where one belongs on the command line, or the name of a file that cannot be opened | The message says which option it was ("--own number 2 is not an IP address or a range of them") and does not repeat what was typed: it may be a key that was put in the wrong place. |
+
+The command writes no file and keeps nothing: what it read is gone when it ends.
+
+Choices made:
+
+- **The command decides nothing.** Which use of a key is unfamiliar, which actions stand out, which of them may have spread the attack and what is left out of a text are the work of steps D2, D3 and D4. A test runs the command on the made-up record of `testdata/timeline` with the list `testdata/keyuse-report/exposed-keys.json` and gets the two expected files of step D4, to the letter. The expected files of steps D2, D3 and D4 did not change.
+- **UNKNOWN is exit status 2, not 0.** A script that reads only the exit status must not take "the logs do not show it" for "nothing was done". `mad-act trap check` does the same when its record could not be read. A line on stderr says why.
+- **What a log covers is said to the second, and taken on the team's word.** `--covers` takes two moments and no day: an export made at two in the afternoon does not cover that day. It is refused for a source of which nothing was read, so a mistyped source cannot turn "no log" into "NOT USED". The command cannot check that an export holds everything of its time.
+- **Each file proves its own stretch.** Two files of one export, given with `--log`, each cover the time from their first entry to their last, and the time between them is a gap, as in step D2. `--covers` says what the export covers as a whole.
+- **Entries that were not read are named.** For each log the command says on stderr how many entries gave no event and why ("entry 7 has no time the tool can read"), without what the entry holds. Such an entry counts against the source in the report, unless it says that it happened outside the time to check, or is not part of an audit log at all.
+- **A list of keys is as strict as the check.** The reader of the list refuses what the key-use check refuses, with the same reasons, and the check's own messages are as they were.
+
+What it cannot tell, by how it works:
+
+- **Everything steps D2, D3 and D4 cannot tell.** Their limits apply.
+- **Whether `--covers` is true.** It is the team's statement about its export.
+- **The use of a trap key, from the listener's record.** That record names a trap key by the SHA-256 of its password, and which project it belongs to is known to the keys that `mad-act trap` keeps. The command does not read them, so the use of a trap key comes in only as an event of an activity record.
+- **Which key in the logs a secret of a build is.** The list of keys is written by hand.
+
+Tried on the made-up logs only: the record of `testdata/timeline`, the exported logs of `testdata/activity`, and small records written out in `cmd/mad-act/keyuse_test.go` for logs that do not cover all of the time, refused actions, and secrets in a record, in the list and on the command line. No real log has been read with it.
+
+Not built in step D5: reading the logs from the services directly; a command that writes an activity record; reading the listener's record of trap keys; exports in other forms than JSON, such as the CSV that GitHub's web page and the AWS console offer; working out the list of exposed keys from a scan; and the report as a page or in Markdown.
 
 ### The test on a real attack
 

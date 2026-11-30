@@ -33,7 +33,9 @@ Before an attack it can run a fire drill: `mad-act drill` pretends a package of 
 
 For the attack nobody has reported yet there are [trap keys](#trap-keys-notice-a-theft-nobody-has-reported): `mad-act trap` puts a made-up key in the builds of each project, beside the real secrets, and tells when somebody used it.
 
-It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act drill`, `mad-act trap`, `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [drill](#fire-drill-what-if-a-package-were-poisoned-today), [trap](#trap-keys-notice-a-theft-nobody-has-reported), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)). With `--folder`, `mad-act drill` reads folders on disk and uses no network either.
+After an incident, [`mad-act keyuse`](#was-a-stolen-key-used) reads the audit logs you exported from GitHub and your clouds and says whether an exposed key was used by someone else, and what stands out in the logs since.
+
+It never sees secret values. `mad-act check` does not use the network unless asked to with `--rebuild-tree`. `mad-act guide` reads nothing and contacts nobody, and `mad-act keyuse` reads the files it is given and contacts nobody. `mad-act scan` (and `tasks`, `report`, `dashboard` and `serve`, which scan), `mad-act drill`, `mad-act trap`, `mad-act feed`, `mad-act versions` and `mad-act new` do use the network, and what each reads or sends is described below ([scan](#scan-a-github-organisation), [drill](#fire-drill-what-if-a-package-were-poisoned-today), [trap](#trap-keys-notice-a-theft-nobody-has-reported), [feed](#pick-up-new-incidents-by-itself), [versions](#is-every-version-we-use-safe), [new](#start-the-file-for-a-new-attack)). With `--folder`, `mad-act drill` reads folders on disk and uses no network either.
 
 ## Try it
 
@@ -817,6 +819,52 @@ What a trap key does not tell:
 - **Which build was robbed.** A request names the project and the moment the key was tried, which can be long after it was taken.
 - **Why a cloud key was not used as the trap.** A fake cloud key that tells when it is used has to be a real key of a real account, which this tool will not create. An address needs no account behind it.
 - Builds whose workflow files differ from the main branch's, pull requests from copies of a project (GitHub hands those no secrets), reusable workflows, developer laptops, and build systems other than GitHub Actions.
+
+## Was a stolen key used?
+
+The scan says which secrets a robbed build held. `mad-act keyuse` answers the next question from the audit logs: did somebody else use them? You export the logs to files yourself; the command reads the files and asks no service for anything.
+
+```
+mad-act keyuse --since 2026-01-12T09:35:00Z --until 2026-01-12T18:00:00Z \
+    --keys exposed-keys.json \
+    --log aws=cloudtrail.json --log github=audit-log.json \
+    --covers aws=2025-12-29T00:00:00Z/2026-01-12T18:00:00Z \
+    --covers github=2025-12-29T00:00:00Z/2026-01-12T18:00:00Z
+```
+
+- `--since` is when the incident began, and `--until` the end of the time to check: when the keys were replaced, or when the logs were exported. A day (`2026-01-12`) or a moment.
+- `--log SOURCE=FILE` is an exported log of `github` (the audit log of an organisation), `aws` (CloudTrail), `gcp` (Cloud audit logs) or `azure` (the activity log), in JSON. Export a week or two from before the incident as well: a use is compared with what the key did before.
+- `--keys FILE` lists the exposed keys by their names, never by their values:
+
+  ```json
+  [
+    {"name": "AWS_DEPLOY_KEY", "source": "aws", "key_id": "AKIAIOSFODNN7EXAMPLE"},
+    {"name": "AZURE_CREDENTIALS", "source": "azure", "account": "3f2a1b0c-0000-4000-8000-0000000000aa"}
+  ]
+  ```
+
+  `name` is what you call the key, `source` the log that shows its use, and `key_id` what that log names it by: the ID of an AWS access key, the name of a Google service account key, or `sha256:` and the SHA-256 of a token. `account` is the account the key signs in as, for a log that names no key, as Azure's does not.
+- `--covers SOURCE=FROM/TO` says that the logs of a source hold everything from one moment to another, as an export that was asked for by time does. Without it a log covers only the time from its first entry to its last.
+- `--own ADDRESS` names an address or a range of your own, such as your office; `--json` prints the report as JSON.
+
+The report (a made-up one is in [testdata/keyuse-report/expected-report.txt](testdata/keyuse-report/expected-report.txt)) gives each key one answer:
+
+| Answer | Meaning |
+|---|---|
+| UNFAMILIAR | After the incident began, the key did something that went through, from an address or by an account it was never used from before. |
+| TRIED | The same, and every such action was refused. Whoever tried holds the key. |
+| UNKNOWN | The logs cannot say: they do not cover all of the time, an entry could not be read, or there is nothing earlier to compare with. The report names what is missing. |
+| FAMILIAR | The key was used, and only as before, and the logs cover all of the time. |
+| NOT USED | The logs cover all of the time and show no use of the key. |
+
+Below the keys is a timeline of the actions that stand out, the earliest first, each with the exposed key it was done with, whether it was refused, and whether it is of a kind that carries an attack further: a new key, a new member, a code push, a package release.
+
+Things to know:
+
+- **No secret goes in, and none comes out.** A list of keys with any other field, with something that is not the name of a key where a name belongs, or with a name shaped like a secret is refused, and so is a record with a text shaped like a secret or a token. The message says where and does not repeat it. From an exported log only the fields that hold names, times and addresses are read. The report holds no ID of a key.
+- **NOT USED is said only of time the logs cover.** A log that stops at noon, a gap between two files or an entry that could not be read gives UNKNOWN for that source. `--covers` is taken on your word.
+- **Exit status** is 1 when a key is UNFAMILIAR or TRIED or the timeline shows suspicious activity, 2 when nothing was found and something is UNKNOWN (the report is printed all the same) or the report could not be made, and 0 when the logs show that nothing was done.
+- **What it does not tell:** a thief who works from your own build machines, or who was there before the time you gave; which key in the logs a secret of a build is (you write the list); and anything about a log it was not given. It has been tried on made-up logs only.
 
 ## What it does not check
 

@@ -31,6 +31,15 @@ Groundwork, with no command yet: one record for what audit logs say was done.
 - `internal/report` puts the key-use findings and the timeline in one report on a record (`NewKeyUse`, printed by `KeyUseText`, as JSON by `KeyUseJSON`): what was found about the keys and in the logs first, then each exposed key, then the timeline with the exposed key under each action, or "none of the exposed keys". A key says how many of its uses are in the timeline and whether they may have spread the attack. The report is held to what the timeline is held to: it names a key as the team named it and holds no ID of a key, no program and no name of a secret, and a record that holds something shaped like a secret gives no report. What the key-use check and the timeline answer is unchanged. It has no command yet either.
 - No existing command is changed.
 
+New: `mad-act keyuse`, the key-use report as a command.
+
+- `mad-act keyuse --since TIME --until TIME [options] [record ...]` reads what audit logs say was done after an incident and prints the key-use report: for each exposed key whether it is UNFAMILIAR, TRIED, UNKNOWN, FAMILIAR or NOT USED, and the timeline of the actions that stand out, each with the exposed key it was done with, whether it was refused and whether it may have spread the attack. `--json` prints it as JSON.
+- It reads files and asks no service for anything: audit logs exported from GitHub, AWS, Google Cloud and Azure (`--log SOURCE=FILE`), activity records, and a list of the exposed keys as JSON (`--keys FILE`), in which a key is given by its name, its source and the ID or the account the log names it by.
+- `--covers SOURCE=FROM/TO` says what the logs of a source cover. A key is NOT USED or FAMILIAR only when the logs cover all of the time from `--since` to `--until`; otherwise it is UNKNOWN, and the report names what is missing. `--own` names the team's own addresses.
+- A list of keys or a record that holds something shaped like a secret, a token or a password where a name belongs is refused, and so is a list with a field that a key does not have. No message repeats what was refused, or what was typed where a time, a source or an address belongs.
+- It exits with 1 when a key is UNFAMILIAR or TRIED or the timeline is SUSPICIOUS, with 2 when nothing was found and something is UNKNOWN or the report could not be made, and with 0 otherwise.
+- What the key-use check, the timeline and the report say is unchanged.
+
 Fixed in `mad-act serve`:
 
 - Its first line names an address that opens the page. With `--addr 0.0.0.0:8321`, which the container uses, it said `http://[::]:8321/`; it now gives `http://127.0.0.1:8321/` for the computer it runs on and says that the port is open at every address of that computer.

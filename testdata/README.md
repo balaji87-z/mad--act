@@ -147,7 +147,7 @@ line break followed by `id: not-a-field`, which must stay inside its comment.
 
 ## Activity
 
-`activity/` holds made-up audit logs for the tests of `internal/activity`, the common record of what was done with an account or a key. No command reads them yet. They tell one made-up story, about the hour after the build of checkout-api at 09:52 on 12 January 2026 was robbed: the keys of that build are tried from an address nobody at acme uses, `203.0.113.66`.
+`activity/` holds made-up audit logs for the tests of `internal/activity`, the common record of what was done with an account or a key, and of `mad-act keyuse`, which reads the four logs with `--log`. They tell one made-up story, about the hour after the build of checkout-api at 09:52 on 12 January 2026 was robbed: the keys of that build are tried from an address nobody at acme uses, `203.0.113.66`.
 
 | File | What it stands for | What is in it |
 |---|---|---|
@@ -163,7 +163,7 @@ The account numbers, the key IDs (`AKIAIOSFODNN7EXAMPLE` is the example AWS uses
 
 ## Key use
 
-`keyuse/` holds a made-up record for the tests of `internal/keyuse`, the check that tells whether an exposed key was used from an unfamiliar address or account. No command reads it yet. `activity.jsonl` is a record in the form of `activity/expected-activity.jsonl`: a week of what six keys of acme usually do, from its two build machines (`198.51.100.7` and `198.51.100.8`), and then the hours after an incident that began at 09:35 on 12 January 2026. `expected-findings.json` is what the check says about it when the time to check ends at 18:00 that day and a log of each source covers all of it.
+`keyuse/` holds a made-up record for the tests of `internal/keyuse`, the check that tells whether an exposed key was used from an unfamiliar address or account. `activity.jsonl` is a record in the form of `activity/expected-activity.jsonl`: a week of what six keys of acme usually do, from its two build machines (`198.51.100.7` and `198.51.100.8`), and then the hours after an incident that began at 09:35 on 12 January 2026. `expected-findings.json` is what the check says about it when the time to check ends at 18:00 that day and a log of each source covers all of it.
 
 | Key | Answer | What the record holds |
 |---|---|---|
@@ -180,7 +180,7 @@ The cases that the story does not hold (an address that was only ever refused be
 
 ## Timeline
 
-`timeline/` holds a made-up record for the tests of `internal/timeline`, which lists what stands out in a record in the order it happened, and of the code in `internal/report` that prints it. No command reads it yet. `activity.jsonl` is the record of `keyuse/` with ten more events of the cloud account, 42 in all; the incident begins at 09:35 on 12 January 2026 and the time to check ends at 18:00. `expected-timeline.json` is the timeline, and `expected-timeline.txt` is the same as it is printed, when the log of Google Cloud stops at noon and a log of each other source covers all of the time.
+`timeline/` holds a made-up record for the tests of `internal/timeline`, which lists what stands out in a record in the order it happened, and of the code in `internal/report` that prints it. `mad-act keyuse` reads it in its tests. `activity.jsonl` is the record of `keyuse/` with ten more events of the cloud account, 42 in all; the incident begins at 09:35 on 12 January 2026 and the time to check ends at 18:00. `expected-timeline.json` is the timeline, and `expected-timeline.txt` is the same as it is printed, when the log of Google Cloud stops at noon and a log of each other source covers all of the time.
 
 | What the record holds | What the timeline says |
 |---|---|
@@ -202,7 +202,7 @@ The cases that the story does not hold (an address or an account that was only e
 
 ## Key-use report
 
-`keyuse-report/` holds what `internal/report` prints when it puts the key-use findings and the timeline in one report: `expected-report.txt` for people and `expected-report.json`. No command writes it yet. It is made from the record of `timeline/` (`activity.jsonl`, 42 events) and the six exposed keys of `keyuse/`, with the Google Cloud log stopping at noon as in the tests of the timeline, so `GCP_DEPLOY_KEY` is UNKNOWN here and not FAMILIAR.
+`keyuse-report/` holds what `internal/report` prints when it puts the key-use findings and the timeline in one report: `expected-report.txt` for people and `expected-report.json`. `exposed-keys.json` is the list of the six exposed keys in the form `mad-act keyuse --keys` reads: each key by its name, its source and the ID or the account the log names it by, and no key itself. It is made from the record of `timeline/` (`activity.jsonl`, 42 events) and the six exposed keys of `keyuse/`, with the Google Cloud log stopping at noon as in the tests of the timeline, so `GCP_DEPLOY_KEY` is UNKNOWN here and not FAMILIAR.
 
 | Part of the report | What it holds |
 |---|---|
@@ -211,3 +211,17 @@ The cases that the story does not hold (an address or an account that was only e
 | the timeline | the 17 lines of `timeline/expected-timeline.txt`, each but the trap key's with the name of its key under it |
 
 The keys are given to the tests by their IDs, and the record names a key, a program and an entry for most events. None of that is in either expected file, and neither is the name of a secret: a test fails if it gets there. What the story does not hold (an action done with a key that is not on the list, two keys used in one second, two keys that sign in as one account, a use that stands out for the key and not for its account, a record with a token in it, a key called by its ID) is in small made-up records in `internal/report/keyuse_test.go`.
+
+`mad-act keyuse` prints the two expected files to the letter when it is given the record, the list, the time of the incident and what the logs cover, and a test fails if it does not:
+
+```
+mad-act keyuse --since 2026-01-12T09:35:00Z --until 2026-01-12T18:00:00Z \
+    --keys testdata/keyuse-report/exposed-keys.json \
+    --covers github=2025-12-29T18:00:00Z/2026-01-12T18:00:00Z \
+    --covers aws=2025-12-29T18:00:00Z/2026-01-12T18:00:00Z \
+    --covers gcp=2025-12-29T18:00:00Z/2026-01-12T12:00:00Z \
+    --covers azure=2025-12-29T18:00:00Z/2026-01-12T18:00:00Z \
+    testdata/timeline/activity.jsonl
+```
+
+Add `--json` for the second file. The command exits with status 1, because keys were used. The tests of the command (`cmd/mad-act/keyuse_test.go`) also read the exported logs of `activity/`, and write small records of their own for logs that do not cover all of the time, for refused actions, and for a token, a password or a key put where a name belongs: in a record, in the list of keys and on the command line. Those are put together in the test, so that no file here holds the shape of one.

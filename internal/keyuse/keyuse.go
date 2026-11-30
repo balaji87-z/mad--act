@@ -279,21 +279,39 @@ var label = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. /-]{0,99}$`)
 // check reports why a key cannot be looked for, or nil. It never repeats
 // a text it refuses: what was given as the name of a key may be the key.
 func (k Key) check() error {
-	switch {
-	case !label.MatchString(k.Name) || activity.Clean(k.Name) != k.Name:
-		return errors.New("its name is not a plain name of at most 100 letters, digits, spaces and . _ / -, or is shaped like a secret")
-	case k.Source == activity.Trap:
-		return fmt.Errorf("%s: a trap key is not an exposed key; its use is in the record already", k.Name)
-	case !known(k.Source):
-		return fmt.Errorf("%s: its source is not one of %s", k.Name, strings.Join(sources(), ", "))
-	case k.KeyID == "" && k.Account == "":
-		return fmt.Errorf("%s: it has neither a key_id nor an account to find it by", k.Name)
-	case k.KeyID != "" && activity.KeyName(k.KeyID) != k.KeyID:
-		return fmt.Errorf("%s: its key_id is not the name of a key in a form the record knows: the ID of an AWS access key, the name of a Google service account key, or sha256: and the SHA-256 of a token. The key itself must not be given", k.Name)
-	case activity.Clean(k.Account) != k.Account:
-		return fmt.Errorf("%s: its account is not plain text, or holds something shaped like a secret", k.Name)
+	if err := k.unnamed(); err != nil {
+		return err
+	}
+	if why := k.unfound(); why != "" {
+		return fmt.Errorf("%s: %s", k.Name, why)
 	}
 	return nil
+}
+
+// unnamed reports why the name of a key is not one to call it by, or nil.
+func (k Key) unnamed() error {
+	if !label.MatchString(k.Name) || activity.Clean(k.Name) != k.Name {
+		return errors.New("its name is not a plain name of at most 100 letters, digits, spaces and . _ / -, or is shaped like a secret")
+	}
+	return nil
+}
+
+// unfound says why a key cannot be found in a record, or "". It holds
+// nothing of the key, not its name either.
+func (k Key) unfound() string {
+	switch {
+	case k.Source == activity.Trap:
+		return "a trap key is not an exposed key; its use is in the record already"
+	case !known(k.Source):
+		return "its source is not one of " + strings.Join(sources(), ", ")
+	case k.KeyID == "" && k.Account == "":
+		return "it has neither a key_id nor an account to find it by"
+	case k.KeyID != "" && activity.KeyName(k.KeyID) != k.KeyID:
+		return "its key_id is not the name of a key in a form the record knows: the ID of an AWS access key, the name of a Google service account key, or sha256: and the SHA-256 of a token. The key itself must not be given"
+	case activity.Clean(k.Account) != k.Account:
+		return "its account is not plain text, or holds something shaped like a secret"
+	}
+	return ""
 }
 
 func sources() []string {

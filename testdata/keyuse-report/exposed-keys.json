@@ -1,0 +1,8 @@
+[
+  {"name": "AWS_DEPLOY_KEY", "source": "aws", "key_id": "AKIAIOSFODNN7EXAMPLE"},
+  {"name": "RELEASE_BOT_TOKEN", "source": "github", "key_id": "sha256:KaN1d3G2N6+BeB8ZLHDP6/Jkw2iRmEGzAAfWvnLNzXQ=", "account": "acme-build-bot"},
+  {"name": "AZURE_CREDENTIALS", "source": "azure", "account": "3f2a1b0c-0000-4000-8000-0000000000aa"},
+  {"name": "DOCS_TOKEN", "source": "github", "key_id": "sha256:f1fc421f9c24e4c55dd2cbc7abdc0459fde29afdc56a1406886d2c3798291d02"},
+  {"name": "GCP_DEPLOY_KEY", "source": "gcp", "key_id": "//iam.googleapis.com/projects/acme-prod/serviceAccounts/deploy@acme-prod.iam.gserviceaccount.com/keys/0a1b2c3d4e5f60718293a4b5c6d7e8f901234567"},
+  {"name": "AWS_BACKUP_KEY", "source": "aws", "key_id": "AKIAI44QH8DHBEXAMPLE"}
+]
