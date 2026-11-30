@@ -671,18 +671,18 @@ func TestTheKeyUseReportSaysItsTimesInUTC(t *testing.T) {
 func TestTheKeyUseReportKeepsWhatATimelineKeeps(t *testing.T) {
 	keys := []keyuse.Key{
 		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
-		{Name: "OPS_LOGIN", Source: activity.AWS, Account: "dana password: PLANTED-hunter2"},
+		{Name: "OPS_LOGIN", Source: activity.AWS, Account: "dana password PLANTED-hunter2"},
 	}
 	events := []activity.Event{
 		did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
-		did(-590, "sts:GetCallerIdentity", "dana password: PLANTED-hunter2", buildMachine, ""),
+		did(-590, "sts:GetCallerIdentity", "dana password PLANTED-hunter2", buildMachine, ""),
 		{At: timelineSince.Add(time.Minute), Source: activity.AWS, Action: "iam:CreateAccessKey " + otherKeyID, Account: buildUser, IP: stranger,
 			Resource: "user ci-deploy, AccessKey " + otherKeyID, KeyID: madeUpKeyID, Agent: "PLANTED-program/1.0", ID: "PLANTED-entry"},
 		{At: timelineSince.Add(2 * time.Minute), Source: activity.AWS, Action: "secretsmanager:GetSecretValue", Account: buildUser, IP: stranger,
 			Resource: "SecretId prod/PLANTED-db", KeyID: madeUpKeyID, Agent: "PLANTED-program/1.0"},
 		{At: timelineSince.Add(3 * time.Minute), Source: activity.AWS, Action: "s3:GetObject", Account: buildUser + " sha256:" + madeUpDigest, IP: stranger,
-			Resource: "arn:aws:s3:::acme-builds/" + madeUpDigest + "/app.tgz", KeyID: madeUpKeyID},
-		did(4, "sts:GetCallerIdentity", "dana password: PLANTED-hunter2", stranger, ""),
+			Resource: "arn:aws:s3:::acme-builds/app.tgz, digest sha256:" + madeUpDigest, KeyID: madeUpKeyID},
+		did(4, "sts:GetCallerIdentity", "dana password PLANTED-hunter2", stranger, ""),
 	}
 	for i, e := range events {
 		if err := e.Check(); err != nil {
@@ -706,9 +706,9 @@ func TestTheKeyUseReportKeepsWhatATimelineKeeps(t *testing.T) {
 		"did: iam:CreateAccessKey [removed], secretsmanager:GetSecretValue; of a kind that spreads an attack: new key",
 		"- from 203.0.113.66 by "+buildUser+" [removed]: 1 action",
 		"UNFAMILIAR OPS_LOGIN (aws)",
-		"- from 203.0.113.66 by dana password:[removed]: 1 action",
+		"- from 203.0.113.66 by dana password [removed]: 1 action",
 		"iam:CreateAccessKey [removed] on a secret or key of user ci-deploy (name left out) by "+buildUser+" from 203.0.113.66 new address for this account MAY HAVE SPREAD: new key exposed key: AWS_DEPLOY_KEY",
-		"by dana password:[removed] from 203.0.113.66 new address for this account exposed key: OPS_LOGIN",
+		"by dana password [removed] from 203.0.113.66 new address for this account exposed key: OPS_LOGIN",
 	)
 
 	// A record with a token in it gives no report, whichever field holds
@@ -780,7 +780,7 @@ func TestTheKeyUseReportKeepsNoValueOfAFieldAndNoneBehindAnAt(t *testing.T) {
 		did(-590, "sts:GetCallerIdentity", login, buildMachine, ""),
 		gcp(-580, buildMachine, "projects/_/buckets/acme-builds"),
 		{At: timelineSince.Add(time.Minute), Source: activity.AWS, Action: "secretsmanager:PutSecretValue secretBinary PLANTED-hunter2", Account: buildUser, IP: stranger,
-			Resource: "acme-vault, clientSecretBase64: PLANTED-hunter2", KeyID: madeUpKeyID},
+			Resource: "acme-vault, clientSecretBase64 PLANTED-hunter2", KeyID: madeUpKeyID},
 		{At: timelineSince.Add(2 * time.Minute), Source: activity.AWS, Action: "sts:AssumeRole", Account: buildUser + " apiTokenV2 PLANTED-12", IP: stranger,
 			Resource: "acme/checkout-api, accessTokenExpiresAt PLANTED-13", KeyID: madeUpKeyID},
 		did(3, "sts:GetCallerIdentity", login, stranger, ""),

@@ -154,9 +154,11 @@ var named = []struct {
 }
 
 // What a record keeps of the names of keys and secrets is not kept by
-// the timeline, in whichever of its three texts it stands. Each of these
-// events passes the record's check, so the timeline's own guard is what
-// is tried.
+// the timeline, in whichever of its three texts it stands. Most of these
+// events pass the record's check, so the timeline's own guard is what is
+// tried. The rest the record refuses (a value behind an equals sign or a
+// colon, a long number in hexadecimal that nothing says is a digest),
+// and then no timeline is made, and the message repeats nothing.
 func TestNoNameOfAKeyAndNoAnnouncedSecretIsKept(t *testing.T) {
 	fields := map[string]func(e *activity.Event, text string){
 		// Something after the name of the operation.
@@ -164,14 +166,20 @@ func TestNoNameOfAKeyAndNoAnnouncedSecretIsKept(t *testing.T) {
 		"account":  func(e *activity.Event, text string) { e.Account = text },
 		"resource": func(e *activity.Event, text string) { e.Resource = text },
 	}
+	guarded, refused := 0, 0
 	for _, c := range named {
 		for field, put := range fields {
 			e := later()
 			put(&e, c.text)
-			if err := e.Check(); err != nil {
-				t.Fatalf("%q as %s is refused by the record, and tries nothing here: %v", c.text, field, err)
-			}
 			report, err := judge(e)
+			if e.Check() != nil {
+				refused++
+				if err == nil || !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) || strings.Contains(err.Error(), c.planted) || !reflect.DeepEqual(report, Report{}) {
+					t.Errorf("%q as %s is refused by the record, and gave %v and %+v", c.text, field, err, report)
+				}
+				continue
+			}
+			guarded++
 			if err != nil {
 				t.Errorf("%q as %s: %v", c.text, field, err)
 				continue
@@ -187,6 +195,9 @@ func TestNoNameOfAKeyAndNoAnnouncedSecretIsKept(t *testing.T) {
 				t.Errorf("%q as %s: the timeline holds %q: %+v", c.text, field, c.planted, report.Lines[0])
 			}
 		}
+	}
+	if guarded < 60 || refused < 30 {
+		t.Errorf("%d texts reached the timeline's guard and %d were refused by the record: one of the two is hardly tried", guarded, refused)
 	}
 }
 
@@ -697,8 +708,8 @@ func TestAnAddressIsOneName(t *testing.T) {
 // other: it is in the timeline for the address it came from and for
 // nothing else, the source is suspicious, and the check of the exposed
 // key finds the same use. Only what followed the name of the field is
-// gone. Written as name=value, the record itself refuses it, and so does
-// the timeline.
+// gone. Written as name=value or with a colon and a space, the record
+// itself refuses it, and so does the timeline.
 func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 	const planted = "PLANTED-value"
 	fields := map[string]func(e *activity.Event, text string){
@@ -708,10 +719,10 @@ func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 	}
 	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
 	key := keyuse.Key{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: accessKey}
-	// Each name is tried with a colon after it and with an "@".
+	// Each name is tried with a space after it and with an "@".
 	var written []string
 	for _, name := range append(append([]string(nil), fieldNames...), longNames...) {
-		written = append(written, name+": ", name+"@")
+		written = append(written, name+" ", name+"@")
 	}
 	for _, name := range written {
 		for field, put := range fields {
@@ -765,23 +776,17 @@ func TestAnEventWithAFieldNamedInOneWordIsStillJudged(t *testing.T) {
 				t.Errorf("%s in the %s: the check of the key gives %s, %d uses, %d places", name, field, f.State, f.Uses, len(f.Unfamiliar))
 			}
 
-			refused := later()
-			put(&refused, strings.TrimRight(name, ": @")+"="+planted)
-			none, err := judge(refused)
-			if refused.Check() == nil {
-				// The record does not know every such name. The timeline
-				// leaves out what follows it all the same.
-				if out, _ := json.Marshal(none); err != nil || len(none.Lines) != 1 || bytes.Contains(out, []byte("PLANTED")) {
-					t.Errorf("%s=value in the %s gave %v and %s", name, field, err, out)
+			for _, sign := range []string{"=", ": ", `":"`} {
+				refused := later()
+				put(&refused, strings.TrimRight(name, " @")+sign+planted)
+				none, err := judge(refused)
+				if err == nil || !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) {
+					t.Errorf("%s%svalue in the %s gave %v", name, sign, field, err)
+					continue
 				}
-				continue
-			}
-			if err == nil || !strings.Contains(err.Error(), "event 2 cannot be put in a timeline: its "+field) {
-				t.Errorf("%s=value in the %s gave %v", name, field, err)
-				continue
-			}
-			if strings.Contains(err.Error(), "PLANTED") || !reflect.DeepEqual(none, Report{}) {
-				t.Errorf("%s=value in the %s: the answer repeats it, or something was made of the record: %v, %+v", name, field, err, none)
+				if strings.Contains(err.Error(), "PLANTED") || !reflect.DeepEqual(none, Report{}) {
+					t.Errorf("%s%svalue in the %s: the answer repeats it, or something was made of the record: %v, %+v", name, sign, field, err, none)
+				}
 			}
 		}
 	}

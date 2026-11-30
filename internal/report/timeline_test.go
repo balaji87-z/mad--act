@@ -548,10 +548,10 @@ func TestThePrintedTimelineHoldsNoKeyAndNoSecret(t *testing.T) {
 		{At: at(-600), Source: activity.AWS, Action: "sts:GetCallerIdentity", Account: user, IP: "198.51.100.7", Resource: "account 123456789012"},
 		{At: at(-500), Source: activity.GitHub, Action: "git.clone", Account: "acme-build-bot", IP: "198.51.100.7", Resource: "acme/checkout-api"},
 		{At: at(1), Source: activity.AWS, Action: "iam:CreateAccessKey " + accessKey, Account: user, IP: "203.0.113.66", Resource: "user ci-deploy, AccessKey " + accessKey},
-		{At: at(2), Source: activity.AWS, Action: "secretsmanager:GetSecretValue", Account: "dana password: PLANTED-hunter2", IP: "203.0.113.66", Resource: "SecretId prod/PLANTED-db"},
-		{At: at(3), Source: activity.AWS, Action: "sts:AssumeRole", Account: "arn:aws:sts::123456789012:assumed-role/secrets-reader/PLANTED-session", IP: "203.0.113.66", Resource: `{"role":"reader","password":"PLANTED-hunter2"}`},
-		{At: at(4), Source: activity.AWS, Action: "s3:GetObject", Account: "dana sha256:" + digest, IP: "203.0.113.66", Resource: "arn:aws:s3:::acme-builds/" + digest + "/app.tgz"},
-		{At: at(5), Source: activity.AWS, Action: "s3:GetObject", Account: "dana " + trapPassword, IP: "203.0.113.66", Resource: "vault acme-vault; AccountKey=PLANTED-hunter2"},
+		{At: at(2), Source: activity.AWS, Action: "secretsmanager:GetSecretValue", Account: "dana password PLANTED-hunter2", IP: "203.0.113.66", Resource: "SecretId prod/PLANTED-db"},
+		{At: at(3), Source: activity.AWS, Action: "sts:AssumeRole", Account: "arn:aws:sts::123456789012:assumed-role/secrets-reader/PLANTED-session", IP: "203.0.113.66", Resource: "role reader, password PLANTED-hunter2"},
+		{At: at(4), Source: activity.AWS, Action: "s3:GetObject", Account: "dana sha256:" + digest, IP: "203.0.113.66", Resource: "arn:aws:s3:::acme-builds/app.tgz, digest sha256:" + digest},
+		{At: at(5), Source: activity.AWS, Action: "s3:GetObject", Account: "dana (ci) SHA1:" + digest[:40], IP: "203.0.113.66", Resource: "vault acme-vault, AccountKey PLANTED-hunter2"},
 		{At: at(6), Source: activity.GitHub, Action: "git.clone", Account: "acme-build-bot", IP: "203.0.113.66", Resource: "acme/checkout-api, deploy_key PLANTED-12",
 			KeyID: "sha256:" + digest, Agent: "PLANTED-program/1.0", ID: "PLANTED-entry"},
 	}
@@ -578,24 +578,41 @@ func TestThePrintedTimelineHoldsNoKeyAndNoSecret(t *testing.T) {
 	}
 	lacking(t, text,
 		"iam:CreateAccessKey [removed] on a secret or key of user ci-deploy (name left out)",
-		"secretsmanager:GetSecretValue on a secret or key (name left out) by dana password:[removed]",
-		"by arn:aws:sts::123456789012:assumed-role/secrets-reader/[removed] from 203.0.113.66",
-		"s3:GetObject on arn:aws:s3:::acme-builds/[removed]/app.tgz by dana [removed]",
-		"s3:GetObject on a secret or key of vault acme-vault (name left out) by dana [removed]",
+		"secretsmanager:GetSecretValue on a secret or key (name left out) by dana password [removed]",
+		"sts:AssumeRole on a secret or key of role reader (name left out) by arn:aws:sts::123456789012:assumed-role/secrets-reader/[removed] from 203.0.113.66",
+		"s3:GetObject on a secret or key of arn:aws:s3:::acme-builds/app.tgz, digest (name left out) by dana [removed]",
+		"s3:GetObject on a secret or key of vault acme-vault (name left out) by dana (ci) [removed]",
 		"git.clone on a secret or key of acme/checkout-api (name left out) by acme-build-bot",
 	)
 
-	// The same record with a token in it gives no timeline, and the
-	// message does not repeat the token.
+	// The same record with a token in it gives no timeline, and neither
+	// does one with something else the record refuses: a value behind a
+	// colon or an equals sign, or a long number in hexadecimal that
+	// nothing says is a digest. The message repeats none of it.
 	token := "gh" + "p_" + strings.Repeat("aB3dE6gH9", 4)
-	events[4].Resource = "acme/checkout-api " + token
 	opts := keyuse.Options{Since: timelineSince, Until: timelineUntil}
-	made, err := timeline.Of(events, opts)
-	if err == nil || strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "event 5") {
-		t.Fatalf("a record with a token in it gave %v", err)
-	}
-	if text := timelineText(made); strings.Contains(text, "203.0.113.66") || strings.Contains(text, token) {
-		t.Errorf("something of the record was printed:\n%s", text)
+	for what, text := range map[string]string{
+		"a token":                      "acme/checkout-api " + token,
+		"a password behind a colon":    "role reader, password: PLANTED-hunter2",
+		"a password in JSON":           `{"role":"reader","password":"PLANTED-hunter2"}`,
+		"the key of a storage account": "vault acme-vault; AccountKey=PLANTED-hunter2",
+		"a bare digest":                "arn:aws:s3:::acme-builds/" + digest + "/app.tgz",
+		"the password of a trap key":   "vault acme-vault, " + trapPassword,
+	} {
+		bad := append([]activity.Event(nil), events...)
+		bad[4].Resource = text
+		made, err := timeline.Of(bad, opts)
+		if err == nil || !strings.Contains(err.Error(), "event 5") {
+			t.Errorf("a record with %s in it gave %v", what, err)
+			continue
+		}
+		for _, out := range []string{err.Error(), timelineText(made)} {
+			for _, hidden := range []string{token, "PLANTED", "hunter2", digest, trapPassword, "203.0.113.66"} {
+				if strings.Contains(out, hidden) {
+					t.Errorf("a record with %s in it: %q is repeated in %q", what, hidden, out)
+				}
+			}
+		}
 	}
 }
 

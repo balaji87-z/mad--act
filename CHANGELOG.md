@@ -48,6 +48,16 @@ Fixed: an operation that Azure refused was also read as one that went through.
 - A start whose outcome is not in the same file stays an event, because something was begun, and still reads as an action that went through. Export the whole time in one file.
 - The logs of GitHub, AWS and Google Cloud write an action once and are read as before.
 
+Changed: an activity record keeps less that could be a secret.
+
+- A record of activity is a file a team keeps and passes on. It already refused a token, a private key, a password in a web address and `name=value` where the name says the value is a secret. It still kept a value behind a colon, the key of a storage account, a long number in hexadecimal and a key with little variety in it. Each is now taken out of a log when it is read (`[removed]` stands in its place), and a record that holds one is refused by `mad-act keyuse`, which says the line and the text and repeats nothing of it.
+- A value goes when its name says it is a secret and a sign gives it to the name: `password: ...`, `"password":"..."`, `password:...`, `--password ...`, and with an equals sign under more names than before (`AccountKey=...`, `pwd=...`, `pass=...`, `keyMaterial=...`). A name with only a space after it stays, because that is how the record names a secret (`secret prod/payments-db`); the timeline leaves such a name out.
+- A number of 32 characters or more in hexadecimal goes, because many keys and the password of a trap key are written so. It stays behind `sha256:` and the like, and as the name of an entry. A commit and a hash in the name of a file go with it.
+- A key that changes between capitals, small letters and digits less often than a random one is taken out too (the secret key in AWS's documentation was kept), and so is a key of 32 characters or more written in small letters and digits alone, or in capitals and digits alone.
+- The same holds for the list of exposed keys: an account written with one of these is refused.
+- The made-up logs give the record they gave, and the expected files of the timeline and of the key-use report are unchanged. Two entries of a log whose names something was removed from are no longer taken for one entry.
+- Not covered: a password that only a space parts from its name (`password hunter2`), one under a name that has none of the words, and a secret of no known shape that is shorter than a key: under 40 characters with capitals, small letters and digits in it, under 32 otherwise.
+
 Fixed: two ways a value could get past what the timeline leaves out.
 
 - The timeline and the report of `mad-act keyuse` leave out what follows a word that says a secret comes next (`password: ...`, `clientSecret ...`). A field that programs write in one word with more after that word did not count. What followed `secretBinary`, `clientSecretBase64`, `apiTokenV2` or `accessTokenExpiresAt` in an action, an account or a resource was printed, unless it was shaped like a known key. Such a name counts now: a word that begins with a small letter is taken apart where a capital begins its next word.

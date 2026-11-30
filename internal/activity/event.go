@@ -86,7 +86,7 @@ func (e Event) tidy() Event {
 	e.Account = clean(e.Account)
 	e.IP = address(e.IP)
 	e.Resource = clean(e.Resource)
-	e.ID = clean(e.ID)
+	e.ID = cleanName(e.ID)
 	e.KeyID = keyName(e.KeyID)
 	e.Agent = clean(e.Agent)
 	return e
@@ -95,7 +95,12 @@ func (e Event) tidy() Event {
 // clean removes from a text what is shaped like a secret, keeps its
 // printable ASCII, and cuts it to the length the record keeps. The record
 // is printed on terminals, and a log holds texts that strangers sent.
-func clean(s string) string {
+func clean(s string) string { return cleaned(s, scrub) }
+
+// cleanName is clean for the name of an entry: see scrubName.
+func cleanName(s string) string { return cleaned(s, scrubName) }
+
+func cleaned(s string, scrub func(string) string) string {
 	// Cutting a text can leave an end that reads differently from the
 	// whole, so the steps are repeated until they change nothing. Each
 	// round shortens the text or leaves it, so few rounds are needed.
@@ -154,16 +159,19 @@ func (e Event) Check() error {
 	case e.KeyID != tidy.KeyID:
 		return errors.New("its key_id is not the name of a key in a form the record knows: the ID of an AWS access key, the name of a Google service account key, or sha256: and the SHA-256 of a token. A key itself is never kept")
 	}
-	for _, text := range []struct{ name, is, kept string }{
-		{"action", e.Action, tidy.Action},
-		{"account", e.Account, tidy.Account},
-		{"resource", e.Resource, tidy.Resource},
-		{"id", e.ID, tidy.ID},
-		{"user_agent", e.Agent, tidy.Agent},
+	for _, text := range []struct {
+		name, is, kept string
+		scrub          func(string) string
+	}{
+		{"action", e.Action, tidy.Action, scrub},
+		{"account", e.Account, tidy.Account, scrub},
+		{"resource", e.Resource, tidy.Resource, scrub},
+		{"id", e.ID, tidy.ID, scrubName},
+		{"user_agent", e.Agent, tidy.Agent, scrub},
 	} {
 		switch {
 		case text.is == text.kept:
-		case scrub(text.is) != text.is:
+		case text.scrub(text.is) != text.is:
 			return fmt.Errorf("its %s holds something shaped like a secret or an access token", text.name)
 		default:
 			return fmt.Errorf("its %s is not plain text of at most %d characters", text.name, longest)
@@ -275,14 +283,15 @@ func Sort(events []Event) {
 // Unique drops the events that are there twice, which happens when two
 // exports of one log overlap. Two events of one source with the same ID
 // are one event; without an ID, two events are one when nothing in them
-// differs.
+// differs. An ID that something was removed from no longer tells two
+// entries apart, and counts as none.
 func Unique(events []Event) []Event {
 	seen := map[Event]bool{}
 	var out []Event
 	for _, e := range events {
 		key := e
 		key.At = e.At.UTC().Round(0)
-		if e.ID != "" {
+		if e.ID != "" && !strings.Contains(e.ID, removed) {
 			key = Event{Source: e.Source, ID: e.ID}
 		}
 		if seen[key] {

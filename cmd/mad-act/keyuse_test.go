@@ -782,6 +782,78 @@ func TestKeyUseRefusesASecretValue(t *testing.T) {
 	}
 }
 
+// A value that stands behind a name that says it is a secret, a long
+// number in hexadecimal that nothing says is a digest, and a key with
+// little variety in it: a record that holds one is refused, whichever
+// text of an event holds it, and so is a key of the list that names
+// its account with one. A log that holds one is read, and the report
+// holds none of it.
+func TestKeyUseRefusesWhatTheRecordDoesNotKeep(t *testing.T) {
+	digest := strings.Repeat("0f", 16)
+	documented := "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"
+	plain := "k3j9x2m7q1w8" + "e5r4t6y0u2i9o3p5a7s1"
+	forms := map[string]string{
+		"a password behind a colon":         "dana password: " + plantedPassword,
+		"a password in JSON":                `{"user":"dana","password":"` + plantedPassword + `"}`,
+		"the key of a storage account":      "AccountKey=" + plantedPassword,
+		"a password as an option":           "deploy --password " + plantedPassword,
+		"a bare digest":                     "dana " + digest,
+		"a key with little variety":         "dana " + documented,
+		"a key in small letters and digits": "dana " + plain,
+	}
+	hidden := []string{plantedPassword, "pass-7391", digest, documented[20:], plain[10:]}
+	good := recordOf(t, usual()...)
+	first, err := os.ReadFile(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, text := range forms {
+		for _, field := range []string{"action", "account", "resource", "user_agent"} {
+			event := map[string]any{"at": "2026-01-12T10:31:07Z", "source": "aws", "action": "s3:GetObject", "account": ciUser, "ip": ciThief, "resource": "bucket acme-builds"}
+			event[field] = text
+			if field == "action" {
+				event[field] = "s3:GetObject " + text
+			}
+			line, err := json.Marshal(event)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record := fileOf(t, "activity.jsonl", string(first)+string(line)+"\n")
+			stdout, stderr := keyUse(t, 2, append(covers(activity.AWS), "--keys", keysOf(t, twoKeys...), record)...)
+			if stdout != "" || !says(stderr, record+": line 4 is not an event of an activity record: its "+field+" holds something shaped like a secret or an access token") {
+				t.Errorf("%s in the %s of an event: stdout %q, stderr %q", what, field, stdout, stderr)
+			}
+			holds(t, "stderr for "+what+" in the "+field, stderr, hidden...)
+		}
+
+		// As the account an exposed key signs in as.
+		list := fileOf(t, "exposed-keys.json", `[{"name": "AWS_BACKUP_KEY", "source": "aws", "key_id": "`+backupKeyID+`"}, {"name": "OPS_LOGIN", "source": "aws", "account": `+strconv.Quote(text)+`}]`)
+		stdout, stderr := keyUse(t, 2, append(covers(activity.AWS), "--keys", list, good)...)
+		if stdout != "" || !says(stderr, list+": exposed key 2 of the list") {
+			t.Errorf("%s as the account of a key: stdout %q, stderr %q", what, stdout, stderr)
+		}
+		holds(t, "stderr for "+what+" as the account of a key", stderr, hidden...)
+
+		// In a log: in the name a request gives and in the program that
+		// made it, which are read.
+		log := fileOf(t, "cloudtrail.json", `{"Records": [
+			{"eventTime": "2026-01-12T10:35:02Z", "eventSource": "iam.amazonaws.com", "eventName": "CreateAccessKey", "sourceIPAddress": "`+ciThief+`",
+			 "eventID": "made-up-new-key", "userAgent": `+strconv.Quote("curl/8.4.0 "+text)+`,
+			 "userIdentity": {"arn": "`+ciUser+`", "accessKeyId": "`+deployKeyID+`"},
+			 "requestParameters": {"userName": `+strconv.Quote(text)+`}}]}`)
+		args := append(covers(activity.AWS), "--keys", keysOf(t, twoKeys...), "--log", "aws="+log, good)
+		report := keyUsed(t, 1, args...)
+		if got := report.states(); got != "AWS_DEPLOY_KEY=UNFAMILIAR AWS_BACKUP_KEY=NOT USED" || len(report.Activity.Lines) != 1 || report.Activity.Lines[0].Spread != "new key" {
+			t.Errorf("%s in a log: the keys are %s, and the lines %+v", what, got, report.Activity.Lines)
+		}
+		out, stderr := keyUse(t, 1, args...)
+		asJSON, _ := keyUse(t, 1, append([]string{"--json"}, args...)...)
+		for where, printed := range map[string]string{"the report": out, "the report as JSON": asJSON, "stderr": stderr} {
+			holds(t, where+" for "+what+" in a log", printed, hidden...)
+		}
+	}
+}
+
 // What a log holds besides names is left behind by its reader, and what
 // is shaped like a secret in a name is taken out: a log with a token in
 // it is read, and the report holds none of it.
@@ -813,7 +885,7 @@ func TestKeyUseLeavesOutWhatAFieldOrAnAtAnnounces(t *testing.T) {
 	const robot = "deploy-key@acme-prod.iam.gserviceaccount.com"
 	events := usual()
 	for i, text := range []string{
-		"secretBinary " + plantedPassword, "clientSecretBase64: " + plantedPassword, "apiTokenV2 " + plantedPassword,
+		"secretBinary " + plantedPassword, "clientSecretBase64 " + plantedPassword, "apiTokenV2 " + plantedPassword,
 		"accessTokenExpiresAt " + plantedPassword, "apiToken@" + plantedPassword, "password@" + plantedPassword,
 	} {
 		when := fmt.Sprintf("2026-01-12T10:3%d:00Z", i)
@@ -843,7 +915,7 @@ func TestKeyUseLeavesOutWhatAFieldOrAnAtAnnounces(t *testing.T) {
 	tells(t, "the report", text,
 		"s3:GetObject [removed] on account 123456789012 by "+ciUser+" from "+ciThief,
 		"by "+ciUser+" secretBinary [removed] from "+ciThief,
-		"by "+ciUser+" clientSecretBase64:[removed] from "+ciThief,
+		"by "+ciUser+" clientSecretBase64 [removed] from "+ciThief,
 		"by "+ciUser+" apiTokenV2 [removed] from "+ciThief,
 		"by "+ciUser+" accessTokenExpiresAt [removed] from "+ciThief,
 		"by "+ciUser+" apiToken [removed] from "+ciThief,

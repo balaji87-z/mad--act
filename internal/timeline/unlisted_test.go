@@ -1033,10 +1033,20 @@ var undone = map[string][]string{
 // was; from a new address it is a line of no kind.
 func TestANameThatOnlyReadsLikeAnOperationIsNotKeptApart(t *testing.T) {
 	opts := keyuse.Options{Since: since, Until: until, Logs: whole()}
-	tried := 0
+	tried, refused := 0, 0
 	neither := func(src, name, why string) {
 		t.Helper()
 		tried++
+		// A made-up name can read like a name and its value: "public_key"
+		// with a colon and something after it. The record takes no such
+		// action, and no timeline is made of it.
+		if e := stolen(src, name, runner, false)[1]; e.Check() != nil {
+			refused++
+			if report, err := Of(stolen(src, name, runner, false), opts); err == nil || !reflect.DeepEqual(report, Report{}) {
+				t.Errorf("%s %q (%s) is refused by the record, and gave %v and %+v", src, name, why, err, report)
+			}
+			return
+		}
 		if kind := SpreadOf(src, name); kind != "" {
 			t.Errorf("%s %q (%s) is said to be a %s", src, name, why, kind)
 		}
@@ -1084,8 +1094,8 @@ func TestANameThatOnlyReadsLikeAnOperationIsNotKeptApart(t *testing.T) {
 			t.Errorf("%s: %d operations that undo one of the list were tried", src, len(undone[src]))
 		}
 	}
-	if names < 60 || tried < 25*names || own > 5 {
-		t.Errorf("%d names were tried for %d operations, and %d were left out as operations of the list: the test shows little", tried, names, own)
+	if names < 60 || tried < 25*names || own > 5 || refused*50 > tried {
+		t.Errorf("%d names were tried for %d operations, %d were left out as operations of the list and %d were refused by the record: the test shows little", tried, names, own, refused)
 	}
 
 	// The use of a trap key, and what is done in the trap-key listener's
