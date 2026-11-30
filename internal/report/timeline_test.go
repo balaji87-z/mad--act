@@ -474,3 +474,105 @@ func TestTheWordsForWhatIsKeptApart(t *testing.T) {
 		t.Errorf("a timeline with nothing apart says:\n%s", got)
 	}
 }
+
+// What is printed of a refused action, of a name that only reads like
+// an operation, and of an event that is in the record twice. All of it
+// is made up.
+func TestTheWordsForRefusedLookAlikeAndRepeatedActions(t *testing.T) {
+	const bot, machine, stranger = "acme-build-bot", "198.51.100.7", "203.0.113.66"
+	const user = "arn:aws:iam::123456789012:user/ci-deploy"
+	const heading = "Of a kind that spreads an attack, and not in the timeline"
+	at := func(minutes int) time.Time { return timelineSince.Add(time.Duration(minutes) * time.Minute) }
+	github := func(minute int, action, ip string) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.GitHub, Action: action, Account: bot, IP: ip, Resource: "acme/checkout-api"}
+	}
+	aws := func(minute int, action, ip string, refused bool) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.AWS, Action: action, Account: user, IP: ip, Resource: "account 123456789012", Refused: refused}
+	}
+	usual := []activity.Event{github(-600, "git.clone", machine), aws(-590, "sts:GetCallerIdentity", machine, false)}
+	with := func(events ...activity.Event) []activity.Event { return append(usual[:2:2], events...) }
+
+	// Refused. The same action refused and gone through at one moment is
+	// two entries: the refusal is said of the one it belongs to.
+	got := timelineText(timelineOf(t, with(aws(3, "iam:CreateAccessKey", machine, true), aws(3, "iam:CreateAccessKey", machine, false)), nil))
+	lacking(t, got,
+		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 new keys. 1 of them was refused.",
+		"09:38:00 aws iam:CreateAccessKey on account 123456789012 by "+user+" from "+machine+" new key; as before 09:38:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+user+" from "+machine+" tried, and refused: new key; as before",
+	)
+	if strings.Contains(got, "times, until") || strings.Contains(got, "MAY HAVE SPREAD") || strings.Contains(got, "SUSPICIOUS") {
+		t.Errorf("a refused action and one that went through are printed as:\n%s", got)
+	}
+	// A refusal before the incident makes nothing usual: what came from
+	// the address that was turned away is in the timeline, and marked.
+	got = timelineText(timelineOf(t, with(aws(-300, "iam:CreateAccessKey", stranger, true), aws(3, "iam:CreateAccessKey", stranger, false)), nil))
+	lacking(t, got,
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 1 action stands out.",
+		"1 of the actions listed may have spread the attack: 1 new key.",
+		"from "+stranger+" new address for this account MAY HAVE SPREAD: new key",
+	)
+	if strings.Contains(got, "Apart from the timeline") || strings.Contains(got, heading) {
+		t.Errorf("an action from an address that was only turned away before is kept apart:\n%s", got)
+	}
+
+	// A name that only reads like an operation. Done as before it is not
+	// printed at all, as an action of no kind is not; from a new address
+	// it is a line, and nothing says that it may have spread anything.
+	like := []activity.Event{
+		aws(3, "iam:CreateAccessKeys", machine, false), aws(4, "iam:DeleteAccessKey", machine, false), aws(5, "CreateAccessKey", machine, false),
+		aws(6, "git.push", machine, false), github(7, "git.pushed", machine), github(8, "iam:CreateAccessKey", machine), github(9, "x.git.push", machine),
+	}
+	got = timelineText(timelineOf(t, with(like...), nil))
+	lacking(t, got, "No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC")
+	for _, absent := range []string{"Apart from the timeline", heading, "CreateAccessKey", "git.push", "new key", "code push"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("names that only read like an operation, done as before: the report says %q", absent)
+		}
+	}
+	for i := range like {
+		like[i].IP = stranger
+	}
+	got = timelineText(timelineOf(t, with(like...), nil))
+	lacking(t, got,
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 7 actions stand out.",
+		"09:38:00 aws iam:CreateAccessKeys on account 123456789012 by "+user+" from "+stranger+" new address for this account 09:39:00 aws iam:DeleteAccessKey",
+		"09:42:00 github git.pushed on acme/checkout-api by "+bot+" from "+stranger+" new address for this account",
+	)
+	for _, absent := range []string{"MAY HAVE SPREAD", "may have spread", "tried, and refused", "Apart from the timeline", heading, "new key", "code push"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("names that only read like an operation, from a new address: the report says %q", absent)
+		}
+	}
+
+	// An event that is in the record twice is two actions, and they are
+	// printed as one entry that says so. The record made of each event
+	// once is printed as the record without the copy.
+	once := with(github(1, "git.push", machine), aws(4, "ecr:PutImage", machine, true))
+	twice := append(append([]activity.Event(nil), once...), once...)
+	got = timelineText(timelineOf(t, twice, nil))
+	lacking(t, got,
+		"Apart from the timeline: 4 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 code pushes and 2 package releases. 2 of them were refused.",
+		"09:36:00 github git.push on acme/checkout-api (2 times, until 09:36:00) by "+bot+" from "+machine+" code push; as before",
+		"09:39:00 aws ecr:PutImage on account 123456789012 (2 times, until 09:39:00; REFUSED) by "+user+" from "+machine+" tried, and refused: package release; as before",
+	)
+	single := timelineText(timelineOf(t, once, nil))
+	lacking(t, single,
+		"Apart from the timeline: 2 actions of a kind that spreads an attack were done as before, and are listed at the end: 1 code push and 1 package release. 1 of them was refused.",
+		"09:36:00 github git.push on acme/checkout-api by "+bot+" from "+machine+" code push; as before",
+	)
+	if got := timelineText(timelineOf(t, activity.Unique(twice), nil)); got != single || strings.Contains(got, "times, until") {
+		t.Errorf("the record of each event once is printed as:\n%s\nand the record without the copies as:\n%s", got, single)
+	}
+
+	// The made-up record, given twice and made of each event once, is
+	// printed as testdata/timeline/expected-timeline.txt has it.
+	events := timelineEvents(t)
+	doubled := activity.Unique(append(append([]activity.Event(nil), events...), events...))
+	want, err := os.ReadFile(timelineExpected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := timelineText(timelineOf(t, doubled, map[string]time.Time{activity.GCP: noon})); got != string(want) {
+		t.Errorf("the made-up record given twice differs from %s:\n%s", timelineExpected, got)
+	}
+}

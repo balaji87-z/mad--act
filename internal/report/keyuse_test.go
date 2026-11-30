@@ -756,3 +756,113 @@ func TestWhatIsKeptApartSaysWhichExposedKey(t *testing.T) {
 		}
 	}
 }
+
+// A refused action, a name that only reads like an operation and an
+// event that is in the record twice, in the report on the exposed keys.
+// What is kept apart is told from the timeline alone: it makes no
+// finding about a key, and what the key-use check says of each key is
+// what it says of the same record with a harmless action in its place.
+func TestWhatIsKeptApartLeavesTheKeysAsTheyWere(t *testing.T) {
+	const heading = "Of a kind that spreads an attack, and not in the timeline"
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID},
+	}
+	// The build's key was used from the build's machine before the
+	// incident, and once after it for the action, from the address.
+	record := func(action, ip string, refused bool) []activity.Event {
+		after := did(10, action, buildUser, ip, madeUpKeyID)
+		after.Refused = refused
+		return []activity.Event{did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID), after}
+	}
+
+	// Refused. The key tried to make a key from the build's own machine,
+	// and was turned down: the try is kept apart with the key, the key is
+	// FAMILIAR as it is for any refused action from there, and is not
+	// said to have been tried by someone else.
+	report := keyUseOf(t, record("iam:CreateAccessKey", buildMachine, true), keys, nil)
+	plain := keyUseOf(t, record("iam:ListAccessKeys", buildMachine, true), keys, nil)
+	apart := report.Activity.Unlisted
+	if len(apart) != 1 || !apart[0].Refused || apart[0].MayHaveSpread() || apart[0].Spread != timeline.KeyMade || !reflect.DeepEqual(apart[0].Keys, []string{"AWS_DEPLOY_KEY"}) {
+		t.Fatalf("a refused try, apart from the timeline: %+v", apart)
+	}
+	deploy := findKey(t, report, "AWS_DEPLOY_KEY")
+	if deploy.State != keyuse.Familiar || deploy.Uses != 1 || deploy.AsBefore != 1 || deploy.Listed != 0 || deploy.Spread != nil || deploy.Tried != nil || len(deploy.Unfamiliar) != 0 {
+		t.Errorf("AWS_DEPLOY_KEY after a refused try from the build's machine: %+v", deploy)
+	}
+	if !reflect.DeepEqual(report.Keys, plain.Keys) || len(plain.Activity.Unlisted) != 0 || len(report.Activity.Lines) != 0 || report.Activity.State != timeline.AsBefore {
+		t.Errorf("a refused try that is kept apart changes what is said of the keys:\n%+v\n%+v", report.Keys, plain.Keys)
+	}
+	text := keyUseText(report)
+	lacking(t, text,
+		"Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is listed at the end: 1 new key. It was refused.",
+		"09:45:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+buildUser+" from "+buildMachine+" tried, and refused: new key; as before exposed key: AWS_DEPLOY_KEY",
+	)
+	for _, absent := range []string{"TRIED", "Tried, and refused", "Whoever tried holds the key", "MAY HAVE SPREAD", "UNFAMILIAR"} {
+		if strings.Contains(text, absent) {
+			t.Errorf("a refused try from the build's machine: the report says %q", absent)
+		}
+	}
+	// From an address the key was never used from, the same refused try
+	// is a line and a finding about the key, and is not kept apart.
+	report = keyUseOf(t, record("iam:CreateAccessKey", stranger, true), keys, nil)
+	deploy = findKey(t, report, "AWS_DEPLOY_KEY")
+	if deploy.State != keyuse.Tried || !reflect.DeepEqual(deploy.Tried, map[timeline.Spread]int{timeline.KeyMade: 1}) || deploy.Spread != nil ||
+		len(report.Activity.Lines) != 1 || len(report.Activity.Unlisted) != 0 {
+		t.Errorf("the same try from a new address: %+v, %d lines, %d kept apart", deploy, len(report.Activity.Lines), len(report.Activity.Unlisted))
+	}
+
+	// A name that only reads like an operation is of no kind wherever
+	// the report says a kind: not apart, not under a line, not for the
+	// key and not for the place it was used from.
+	for _, like := range []string{"iam:CreateAccessKeys", "iam:DeleteAccessKey", "CreateAccessKey", "git.push", "sso:CreateAccessKey"} {
+		usual := keyUseOf(t, record(like, buildMachine, false), keys, nil)
+		if len(usual.Activity.Unlisted) != 0 || len(usual.Activity.Lines) != 0 || findKey(t, usual, "AWS_DEPLOY_KEY").State != keyuse.Familiar {
+			t.Errorf("%s from the build's machine: %d kept apart, %d lines", like, len(usual.Activity.Unlisted), len(usual.Activity.Lines))
+		}
+		if text := keyUseText(usual); strings.Contains(text, heading) || strings.Contains(text, "Apart from the timeline") || strings.Contains(text, like) {
+			t.Errorf("%s from the build's machine is printed:\n%s", like, text)
+		}
+		stolen := keyUseOf(t, record(like, stranger, false), keys, nil)
+		deploy := findKey(t, stolen, "AWS_DEPLOY_KEY")
+		if deploy.State != keyuse.Unfamiliar || deploy.Spread != nil || deploy.Tried != nil || len(deploy.Unfamiliar) != 1 || deploy.Unfamiliar[0].Spread != nil ||
+			len(stolen.Activity.Lines) != 1 || stolen.Activity.Lines[0].Spread != "" || len(stolen.Activity.Unlisted) != 0 {
+			t.Errorf("%s from a new address: %+v, lines %+v", like, deploy, stolen.Activity.Lines)
+		}
+		text, asJSON := keyUseText(stolen), keyUseJSON(t, stolen)
+		for _, absent := range []string{"MAY HAVE SPREAD", "of a kind that spreads an attack", "new key", "code push", `"could_spread":`, `"may_have_spread"`} {
+			if strings.Contains(text, absent) || strings.Contains(asJSON, absent) {
+				t.Errorf("%s from a new address: the report says %q", like, absent)
+			}
+		}
+	}
+
+	// An event that is in the record twice is two actions: it is kept
+	// apart twice, each time with its key. The record made of each event
+	// once gives the report of the record without the copy.
+	once := record("iam:CreateAccessKey", buildMachine, false)
+	single := keyUseOf(t, once, keys, nil)
+	twice := append(append([]activity.Event(nil), once...), once...)
+	both := keyUseOf(t, twice, keys, nil)
+	if apart := both.Activity.Unlisted; len(apart) != 2 || !reflect.DeepEqual(apart[0], apart[1]) || !reflect.DeepEqual(apart[0].Keys, []string{"AWS_DEPLOY_KEY"}) || len(both.Activity.Lines) != 0 {
+		t.Errorf("an event that is there twice, apart from the timeline: %+v", apart)
+	}
+	if got := keyUseOf(t, activity.Unique(twice), keys, nil); !reflect.DeepEqual(got, single) || len(got.Activity.Unlisted) != 1 {
+		t.Errorf("the record of each event once gives\n%+v\nand without the copy\n%+v", got, single)
+	}
+
+	// The made-up record, given twice and made of each event once, is
+	// printed as the two files of testdata/keyuse-report have it.
+	events := timelineEvents(t)
+	doubled := activity.Unique(append(append([]activity.Event(nil), events...), events...))
+	whole := keyUseOf(t, doubled, exposedKeys(), map[string]time.Time{activity.GCP: noon})
+	for file, got := range map[string]string{keyUseExpectedText: keyUseText(whole), keyUseExpectedJSON: keyUseJSON(t, whole)} {
+		want, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != string(want) {
+			t.Errorf("the made-up record given twice differs from %s:\n%s", file, got)
+		}
+	}
+}

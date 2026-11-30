@@ -821,3 +821,306 @@ func TestKeyUseContactsNobody(t *testing.T) {
 		}
 	}
 }
+
+// logOf writes entries down as an exported log: a list of them, or the
+// list under the name the source gives it.
+func logOf(t *testing.T, file, under string, entries ...map[string]any) string {
+	t.Helper()
+	var log any = entries
+	if under != "" {
+		log = map[string]any{under: entries}
+	}
+	text, err := json.MarshalIndent(log, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fileOf(t, file, string(text))
+}
+
+// The made-up build of the four logs below: the account it acts as in
+// each, always from its own machine.
+const (
+	ciBot     = "acme-build-bot"
+	ciService = "deploy@acme-prod.iam.gserviceaccount.com"
+	ciApp     = "3f2a1b0c-0000-4000-8000-0000000000aa"
+)
+
+// An entry of each log, as the source exports it.
+func githubEntry(when, id, action, actor string) map[string]any {
+	return map[string]any{"@timestamp": when, "_document_id": id, "action": action, "actor": actor, "actor_ip": ciMachine,
+		"org": "acme", "repo": "acme/checkout-api", "user_agent": "git/2.43.0"}
+}
+
+func trailEntry(when, id, service, name string, denied bool) map[string]any {
+	entry := map[string]any{"eventTime": when, "eventID": id, "eventSource": service + ".amazonaws.com", "eventName": name,
+		"sourceIPAddress": ciMachine, "recipientAccountId": "123456789012", "userAgent": "aws-cli/2.15.10",
+		"userIdentity": map[string]any{"type": "IAMUser", "arn": ciUser, "accessKeyId": deployKeyID}}
+	if denied {
+		entry["errorCode"] = "AccessDenied"
+	}
+	return entry
+}
+
+func gcpEntry(when, id, service, method string, denied bool) map[string]any {
+	status := map[string]any{}
+	if denied {
+		status["code"] = 7
+	}
+	return map[string]any{"timestamp": when, "insertId": id, "protoPayload": map[string]any{
+		"@type": "type.googleapis.com/google.cloud.audit.AuditLog", "serviceName": service + ".googleapis.com", "methodName": method,
+		"resourceName": "projects/acme-prod", "status": status,
+		"authenticationInfo": map[string]any{"principalEmail": ciService},
+		"requestMetadata":    map[string]any{"callerIp": ciMachine}}}
+}
+
+func azureEntry(when, id, operation, status string) map[string]any {
+	return map[string]any{"eventTimestamp": when, "eventDataId": id, "operationName": map[string]any{"value": operation},
+		"caller": ciApp, "callerIpAddress": ciMachine, "status": map[string]any{"value": status},
+		"resourceId": "/subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod"}
+}
+
+// buildLogs are four made-up exports. In each the build did its usual
+// work two days before the incident, and after it began, from the same
+// machine: actions of a kind that spreads an attack, some of them
+// refused in the words of the log, and actions whose names only read
+// like one. apartOfBuildLogs is what must be kept apart of them, in the
+// order it happened: the action, its kind, and whether it was refused.
+func buildLogs(t *testing.T) (github, aws, gcp, azure string) {
+	t.Helper()
+	const azureID = "00000000-0000-4000-8000-0000000000"
+	github = logOf(t, "github-audit-log.json", "",
+		githubEntry("2026-01-10T09:00:00Z", "gh-made-up-b1", "git.clone", ciBot),
+		githubEntry("2026-01-12T10:00:00Z", "gh-made-up-b2", "git.push", ciBot),
+		// GitHub's logins are the same in capitals and small letters.
+		githubEntry("2026-01-12T10:01:00Z", "gh-made-up-b3", "packages.package_version_published", "Acme-Build-Bot"),
+		githubEntry("2026-01-12T10:20:00Z", "gh-made-up-b4", "git.fetch", ciBot),
+		githubEntry("2026-01-12T10:21:00Z", "gh-made-up-b5", "packages.package_version_deleted", ciBot),
+		githubEntry("2026-01-12T10:22:00Z", "gh-made-up-b6", "org.remove_member", ciBot))
+	aws = logOf(t, "aws-cloudtrail.json", "Records",
+		trailEntry("2026-01-10T09:00:10Z", "made-up-trail-1", "sts", "GetCallerIdentity", false),
+		trailEntry("2026-01-12T10:02:00Z", "made-up-trail-2", "iam", "CreateAccessKey", true),
+		trailEntry("2026-01-12T10:03:00Z", "made-up-trail-3", "ecr", "PutImage", false),
+		trailEntry("2026-01-12T10:04:00Z", "made-up-trail-4", "lambda", "UpdateFunctionCode20150331v2", false),
+		trailEntry("2026-01-12T10:23:00Z", "made-up-trail-5", "iam", "DeleteAccessKey", false),
+		// A key that encrypts, which opens no account.
+		trailEntry("2026-01-12T10:24:00Z", "made-up-trail-6", "kms", "CreateKey", false),
+		trailEntry("2026-01-12T10:25:00Z", "made-up-trail-7", "lambda", "UpdateFunctionConfiguration20150331v2", false),
+		// The operation of one service under the name of another.
+		trailEntry("2026-01-12T10:26:00Z", "made-up-trail-8", "sso", "CreateAccessKey", true))
+	gcp = logOf(t, "gcp-audit-log.json", "entries",
+		gcpEntry("2026-01-10T09:00:20Z", "made-up-gcp-1", "storage", "storage.objects.get", false),
+		gcpEntry("2026-01-12T10:05:00Z", "made-up-gcp-2", "iam", "google.iam.admin.v1.CreateServiceAccountKey", true),
+		gcpEntry("2026-01-12T10:06:00Z", "made-up-gcp-3", "cloudresourcemanager", "SetIamPolicy", false),
+		gcpEntry("2026-01-12T10:07:00Z", "made-up-gcp-4", "artifactregistry", "Docker-PutManifest", false),
+		gcpEntry("2026-01-12T10:27:00Z", "made-up-gcp-5", "cloudresourcemanager", "GetIamPolicy", false),
+		gcpEntry("2026-01-12T10:28:00Z", "made-up-gcp-6", "iam", "google.iam.admin.v1.DeleteServiceAccountKey", false),
+		// The same operation under the name of another service.
+		gcpEntry("2026-01-12T10:29:00Z", "made-up-gcp-7", "storage", "SetIamPolicy", false))
+	azure = logOf(t, "azure-activity-log.json", "value",
+		azureEntry("2026-01-10T09:00:30Z", azureID+"a1", "Microsoft.Web/sites/read", "Succeeded"),
+		// Azure writes one operation in capitals in one log and in small
+		// letters in another.
+		azureEntry("2026-01-12T10:08:00Z", azureID+"a2", "MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE", "Failed"),
+		azureEntry("2026-01-12T10:09:00Z", azureID+"a3", "Microsoft.Web/sites/publish/action", "Succeeded"),
+		azureEntry("2026-01-12T10:30:00Z", azureID+"a4", "Microsoft.Web/sites/publishxml/action", "Succeeded"),
+		azureEntry("2026-01-12T10:31:00Z", azureID+"a5", "Microsoft.Authorization/roleAssignments/delete", "Succeeded"),
+		azureEntry("2026-01-12T10:32:00Z", azureID+"a6", "Microsoft.Storage/storageAccounts/listKeys/action", "Failed"))
+	return github, aws, gcp, azure
+}
+
+var apartOfBuildLogs = []string{
+	"git.push: code push",
+	"packages.package_version_published: package release",
+	"iam:CreateAccessKey: new key, refused",
+	"ecr:PutImage: package release",
+	"lambda:UpdateFunctionCode20150331v2: code push",
+	"google.iam.admin.v1.CreateServiceAccountKey: new key, refused",
+	"cloudresourcemanager:SetIamPolicy: new member",
+	"artifactregistry:Docker-PutManifest: package release",
+	"MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE: new member, refused",
+	"Microsoft.Web/sites/publish/action: code push",
+}
+
+// apart says what a report keeps apart from its timeline, an action a
+// line: "iam:CreateAccessKey: new key, refused".
+func (r keyUseJSON) apart() []string {
+	out := []string{}
+	for _, action := range r.Activity.Unlisted {
+		text := action.Action + ": " + action.Spread
+		if action.Refused {
+			text += ", refused"
+		}
+		if action.IP != ciMachine || action.NotListed != "as before" {
+			text += " (from " + action.IP + ", " + action.NotListed + ")"
+		}
+		out = append(out, text)
+	}
+	return out
+}
+
+// Previously excluded actions, refused operations and names that only
+// read like an operation, from logs as they are exported. Everything in
+// the four logs was done by the build from its own machine, so nothing
+// stands out, no key is said to be used by someone else and the exit
+// status is 0. The actions of a kind that spreads an attack are kept
+// apart, each with its kind and with the refusal as its log tells it;
+// the actions whose names only read like one are printed nowhere.
+func TestKeyUseLooksThroughExportedLogsForWhatDoesNotStandOut(t *testing.T) {
+	github, aws, gcp, azure := buildLogs(t)
+	logs := append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure),
+		"--log", "github="+github, "--log", "aws="+aws, "--log", "gcp="+gcp, "--log", "azure="+azure)
+
+	report := keyUsed(t, 0, logs...)
+	if got := report.apart(); fmt.Sprint(got) != fmt.Sprint(apartOfBuildLogs) {
+		t.Errorf("apart from the timeline:\n%s\nexpected\n%s", strings.Join(got, "\n"), strings.Join(apartOfBuildLogs, "\n"))
+	}
+	if report.Activity.State != "AS BEFORE" || len(report.Activity.Lines) != 0 || report.Activity.WithKey != 0 {
+		t.Errorf("the timeline is %s with %d lines", report.Activity.State, len(report.Activity.Lines))
+	}
+	for _, source := range report.Activity.Sources {
+		if source.State != "AS BEFORE" {
+			t.Errorf("%s is %s", source.Source, source.State)
+		}
+	}
+
+	text, stderr := keyUse(t, 0, logs...)
+	asJSON, _ := keyUse(t, 0, append([]string{"--json"}, logs...)...)
+	tells(t, "the report", text,
+		"No suspicious activity from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC",
+		"Apart from the timeline: 10 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 new keys, 2 new members, 3 code pushes and 3 package releases. 3 of them were refused.",
+		"10:01:00 github packages.package_version_published on acme/checkout-api by Acme-Build-Bot from "+ciMachine+" package release; as before",
+		"10:02:00 aws iam:CreateAccessKey on account 123456789012 (REFUSED) by "+ciUser+" from "+ciMachine+" tried, and refused: new key; as before",
+		"10:05:00 gcp google.iam.admin.v1.CreateServiceAccountKey on projects/acme-prod (REFUSED) by "+ciService+" from "+ciMachine+" tried, and refused: new key; as before",
+		"10:08:00 azure MICROSOFT.AUTHORIZATION/ROLEASSIGNMENTS/WRITE on /subscriptions/00000000-0000-4000-8000-000000000001/resourceGroups/prod (REFUSED) by "+ciApp+" from "+ciMachine+" tried, and refused: new member; as before")
+	for what, out := range map[string]string{"the report": text, "the report as JSON": asJSON} {
+		holds(t, what, out,
+			// The names that only read like an operation of the list.
+			"git.fetch", "package_version_deleted", "remove_member", "DeleteAccessKey", "kms:CreateKey", "UpdateFunctionConfiguration", "sso:",
+			"GetIamPolicy", "DeleteServiceAccountKey", "storage:SetIamPolicy", "publishxml", "roleAssignments/delete", "listKeys",
+			// Nothing here is said to be a thief's.
+			"MAY HAVE SPREAD", "UNFAMILIAR", "TRIED", "stands out", deployKeyID, "AKIA", "key_id", "user_agent")
+	}
+	if stderr != "" {
+		t.Errorf("stderr: %s", stderr)
+	}
+
+	// With the list of exposed keys the answer for each key is the one
+	// it was: the key of the cloud account was used as before. What it
+	// did that is kept apart is said beside each action, and is no
+	// finding about the key.
+	withKeys := keyUsed(t, 0, append(logs, "--keys", keysOf(t, twoKeys...))...)
+	if got := withKeys.states(); got != "AWS_DEPLOY_KEY=FAMILIAR AWS_BACKUP_KEY=NOT USED" {
+		t.Errorf("the keys are %s", got)
+	}
+	if deploy := withKeys.Keys[0]; deploy.Uses != 7 || deploy.AsBefore != 7 || deploy.Listed != 0 || len(deploy.Unfamiliar) != 0 || len(deploy.Spread) != 0 || len(deploy.Tried) != 0 {
+		t.Errorf("AWS_DEPLOY_KEY: %+v", deploy)
+	}
+	if got := withKeys.apart(); fmt.Sprint(got) != fmt.Sprint(apartOfBuildLogs) {
+		t.Errorf("with the keys, apart from the timeline:\n%s", strings.Join(got, "\n"))
+	}
+	byDeployKey := map[string]bool{"iam:CreateAccessKey": true, "ecr:PutImage": true, "lambda:UpdateFunctionCode20150331v2": true}
+	for _, action := range withKeys.Activity.Unlisted {
+		want := "[]"
+		if byDeployKey[action.Action] {
+			want = "[AWS_DEPLOY_KEY]"
+		}
+		if fmt.Sprint(action.Keys) != want {
+			t.Errorf("%s was done with %v, expected %s", action.Action, action.Keys, want)
+		}
+	}
+
+	// The same logs, read as the logs of an incident that began before
+	// the build's usual work: nothing earlier to compare with, so the
+	// same actions are kept apart for that, and nothing is said to be as
+	// before.
+	early, _ := mustRun(t, 2, append([]string{"keyuse", "--json", "--since", "2026-01-09T00:00:00Z", "--until", keyUseUntil}, logs...)...)
+	var open keyUseJSON
+	if err := json.Unmarshal([]byte(early), &open); err != nil {
+		t.Fatal(err)
+	}
+	if len(open.Activity.Unlisted) != len(apartOfBuildLogs) || open.Activity.State != "UNKNOWN" || len(open.Activity.Lines) != 0 {
+		t.Fatalf("with nothing earlier: %s, %d lines, apart %v", open.Activity.State, len(open.Activity.Lines), open.apart())
+	}
+	for i, action := range open.Activity.Unlisted {
+		if action.NotListed != "nothing earlier to compare with" || !strings.HasPrefix(apartOfBuildLogs[i], action.Action+": "+action.Spread) {
+			t.Errorf("with nothing earlier, action %d apart is %+v", i+1, action)
+		}
+	}
+}
+
+// Duplicate events. Exports of one log overlap, and a log is given
+// beside a record that was made of it: an entry is one action however
+// often it is given, in the timeline and apart from it, and the report
+// is the same to the letter. Two entries of their own that say the same
+// are two actions.
+func TestKeyUseKeepsAnActionApartOnceHoweverOftenItIsGiven(t *testing.T) {
+	github, aws, gcp, azure := buildLogs(t)
+	given := []string{"--log", "github=" + github, "--log", "aws=" + aws, "--log", "gcp=" + gcp, "--log", "azure=" + azure}
+	logs := append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure), given...)
+	text, _ := keyUse(t, 0, logs...)
+	asJSON, _ := keyUse(t, 0, append([]string{"--json"}, logs...)...)
+
+	// Every log twice, and in another order.
+	twice := append(append([]string(nil), logs...), "--log", "azure="+azure, "--log", "gcp="+gcp, "--log", "aws="+aws, "--log", "github="+github)
+	if got, stderr := keyUse(t, 0, twice...); got != text || stderr != "" {
+		t.Errorf("every log given twice gives another report (stderr %q):\n%s", stderr, got)
+	}
+	if got, _ := keyUse(t, 0, append([]string{"--json"}, twice...)...); got != asJSON {
+		t.Errorf("every log given twice gives another report as JSON:\n%s", got)
+	}
+
+	// A record made of the logs, beside the logs.
+	var events []activity.Event
+	for source, path := range map[string]string{activity.GitHub: github, activity.AWS: aws, activity.GCP: gcp, activity.Azure: azure} {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch, err := activity.From(source, file)
+		file.Close()
+		if err != nil || len(batch.Unread) != 0 {
+			t.Fatalf("%s: %v, %d entries not read", source, err, len(batch.Unread))
+		}
+		events = append(events, batch.Events...)
+	}
+	record := recordOf(t, events...)
+	if got, _ := keyUse(t, 0, append(append([]string(nil), logs...), record, record)...); got != text {
+		t.Errorf("the logs beside a record made of them give another report:\n%s", got)
+	}
+	// The record alone says the same of what is kept apart.
+	alone := keyUsed(t, 0, append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure), record)...)
+	if got := alone.apart(); fmt.Sprint(got) != fmt.Sprint(apartOfBuildLogs) {
+		t.Errorf("the record alone, apart from the timeline:\n%s", strings.Join(got, "\n"))
+	}
+
+	// A second export of the cloud account's log that overlaps the
+	// first: it holds two entries of the first again and two of its own,
+	// one of which says the same as an entry of the first.
+	second := logOf(t, "aws-cloudtrail-later.json", "Records",
+		trailEntry("2026-01-12T10:03:00Z", "made-up-trail-3", "ecr", "PutImage", false),
+		trailEntry("2026-01-12T10:04:00Z", "made-up-trail-4", "lambda", "UpdateFunctionCode20150331v2", false),
+		trailEntry("2026-01-12T10:04:00Z", "made-up-trail-9", "lambda", "UpdateFunctionCode20150331v2", false),
+		trailEntry("2026-01-12T11:00:00Z", "made-up-trail-10", "iam", "CreateUser", false))
+	overlap := keyUsed(t, 0, append(append([]string(nil), logs...), "--log", "aws="+second)...)
+	want := append(append(append([]string(nil), apartOfBuildLogs[:5]...), "lambda:UpdateFunctionCode20150331v2: code push"), apartOfBuildLogs[5:]...)
+	want = append(want, "iam:CreateUser: new member")
+	if got := overlap.apart(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("two exports that overlap, apart from the timeline:\n%s\nexpected\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if overlap.Activity.State != "AS BEFORE" || len(overlap.Activity.Lines) != 0 {
+		t.Errorf("two exports that overlap: %s, %d lines", overlap.Activity.State, len(overlap.Activity.Lines))
+	}
+	later, _ := keyUse(t, 0, append(append([]string(nil), logs...), "--log", "aws="+second, "--log", "aws="+second)...)
+	tells(t, "the report of two exports that overlap", later,
+		"Apart from the timeline: 12 actions of a kind that spreads an attack were done as before, and are listed at the end: 2 new keys, 3 new members, 4 code pushes and 3 package releases. 3 of them were refused.",
+		"10:03:00 aws ecr:PutImage on account 123456789012 by "+ciUser+" from "+ciMachine+" package release; as before",
+		"10:04:00 aws lambda:UpdateFunctionCode20150331v2 on account 123456789012 (2 times, until 10:04:00) by "+ciUser)
+
+	// The made-up record of testdata/timeline beside the build's logs,
+	// each given twice: the 17 lines of its timeline, and what was kept
+	// apart of each, once.
+	whole := keyUsed(t, 1, append(append(append([]string(nil), logs...), given...), "--keys", keyUseKeys, keyUseRecord, keyUseRecord)...)
+	if got := whole.apart(); len(whole.Activity.Lines) != 17 || len(got) != 11 || got[0] != "git.push: code push" {
+		t.Errorf("the made-up record beside the logs: %d lines, apart\n%s", len(whole.Activity.Lines), strings.Join(got, "\n"))
+	}
+}

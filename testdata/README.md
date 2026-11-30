@@ -200,6 +200,16 @@ What the timeline refuses and what it leaves out is tried in `internal/timeline/
 
 The cases that the story does not hold (an address or an account that was only ever refused before, the moment the incident began, the team's own addresses, a new account from a known address, actions without an address, a trap key used before the time given, partial logs and unread entries) are small records written out in `internal/timeline/timeline_test.go`.
 
+The record holds one action that is kept apart from the lines. The rest of what can be kept apart, and what must not be, is in small records written out in `internal/timeline/unlisted_test.go`, with nothing added to this folder:
+
+| What the small records hold | What the tests say of them |
+|---|---|
+| each of the 66 operations on the list, done by the build from its own machine | kept apart with its kind; from a new address, a line and not kept apart |
+| an action left out because its role has a new session name, its login is written in other capitals, it names no account, or its address is IPv6; and the same with a log that stops early, an unread entry or no log | kept apart all the same; the lines, the counts and the states are those of the record with a harmless action in its place |
+| a refused action, for each reason an action is kept apart; an address, an account and an action that were only ever refused before the incident | kept apart as refused; what was only ever refused before is still new, so what comes from there is a line |
+| about 1,800 names that only read like an operation, 80 operations that read, list or take away, and each operation in a log it does not belong to | in neither list; from a new address, a line of no kind |
+| every event twice, copies in another order and with the time told in another zone, the same entry name in one log and in two | twice as the record stands; once when the record is made of each event once, and this folder's record given twice gives the expected files to the letter |
+
 ## Key-use report
 
 `keyuse-report/` holds what `internal/report` prints when it puts the key-use findings and the timeline in one report: `expected-report.txt` for people and `expected-report.json`. `exposed-keys.json` is the list of the six exposed keys in the form `mad-act keyuse --keys` reads: each key by its name, its source and the ID or the account the log names it by, and no key itself. It is made from the record of `timeline/` (`activity.jsonl`, 42 events) and the six exposed keys of `keyuse/`, with the Google Cloud log stopping at noon as in the tests of the timeline, so `GCP_DEPLOY_KEY` is UNKNOWN here and not FAMILIAR.
@@ -225,4 +235,4 @@ mad-act keyuse --since 2026-01-12T09:35:00Z --until 2026-01-12T18:00:00Z \
     testdata/timeline/activity.jsonl
 ```
 
-Add `--json` for the second file. The command exits with status 1, because keys were used. The tests of the command (`cmd/mad-act/keyuse_test.go`) also read the exported logs of `activity/`, and write small records of their own for logs that do not cover all of the time, for refused actions, and for a token, a password or a key put where a name belongs: in a record, in the list of keys and on the command line. Those are put together in the test, so that no file here holds the shape of one.
+Add `--json` for the second file. The command exits with status 1, because keys were used. The tests of the command (`cmd/mad-act/keyuse_test.go`) also read the exported logs of `activity/`, and write small records of their own for logs that do not cover all of the time, for refused actions, and for a token, a password or a key put where a name belongs: in a record, in the list of keys and on the command line. Those are put together in the test, so that no file here holds the shape of one. For the actions that are kept apart from the timeline the tests write four small logs, one as each of GitHub, AWS, Google Cloud and Azure exports it: the build's usual work before the incident, and after it actions of the four kinds, some refused in the words of that log, beside actions whose names only read like one. The logs are given once, twice, beside a record made of them and with a second export that overlaps, and what is kept apart is the same each time.

@@ -859,14 +859,16 @@ The report (a made-up one is in [testdata/keyuse-report/expected-report.txt](tes
 
 Below the keys is a timeline of the actions that stand out, the earliest first, each with the exposed key it was done with, whether it was refused, and whether it is of a kind that carries an attack further: a new key, a new member, a code push, a package release.
 
-At the end, under a heading of its own, are the actions of those four kinds that do not stand out: done since the incident began by an account and from an address the logs show before. A build does such things every day, and so does malware on a build machine, so they are listed for you to look through and are not counted as suspicious. They change no answer and no exit status.
+At the end, under a heading of its own, are the actions of those four kinds that do not stand out: done since the incident began by an account and from an address the logs show before, or with nothing earlier in the logs to compare with. A build does such things every day, and so does malware on a build machine, so they are listed for you to look through and are not counted as suspicious. Each says its kind, why it is not in the timeline, whether it was refused ("tried, and refused") and, with `--keys`, the exposed key it was done with. They change no answer and no exit status.
 
 Things to know:
 
 - **No secret goes in, and none comes out.** A list of keys with any other field, with something that is not the name of a key where a name belongs, or with a name shaped like a secret is refused, and so is a record with a text shaped like a secret or a token. The message says where and does not repeat it. From an exported log only the fields that hold names, times and addresses are read. The report holds no ID of a key.
 - **NOT USED is said only of time the logs cover.** A log that stops at noon, a gap between two files or an entry that could not be read gives UNKNOWN for that source. `--covers` is taken on your word.
 - **Exit status** is 1 when a key is UNFAMILIAR or TRIED or the timeline shows suspicious activity, 2 when nothing was found and something is UNKNOWN (the report is printed all the same) or the report could not be made, and 0 when the logs show that nothing was done.
-- **What it does not tell:** a thief who works from your own build machines, or who was there before the time you gave; which key in the logs a secret of a build is (you write the list); and anything about a log it was not given. It has been tried on made-up logs only.
+- **Give each log as often as you like.** An entry that is in two exports, or in a log and in a record made of it, is counted once.
+- **The four kinds go by the name of the operation,** from a list of 66 names for GitHub, AWS, Google Cloud and Azure. A name has to be on the list whole, in its own log: `iam:CreateAccessKey` is a new key, and `iam:DeleteAccessKey`, `kms:CreateKey` and an operation the list does not have are of no kind. So an empty list at the end does not show that no key was made and no code was pushed.
+- **What it does not tell:** a thief who works from your own build machines, or who was there before the time you gave; which key in the logs a secret of a build is (you write the list); and anything about a log it was not given. Of an action in the list at the end it does not tell whether it was your build's or a thief's, or whether that account ever did such a thing before: somebody who knows the builds has to look. A new version of your package on npm or PyPI is in none of these logs. Azure can write one operation as two entries, for its start and its end, and then it is listed twice, a refused one once as refused and once without. It has been tried on made-up logs only.
 
 ## What it does not check
 
