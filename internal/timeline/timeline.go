@@ -28,6 +28,11 @@
 // and each says whether its account did the same operation before the
 // incident began (see Earlier).
 //
+// A new key and a new member matter by what was done with them. Where a
+// log names the account that such an action added or made a key for, the
+// timeline says what the record shows that account doing from then on
+// (see Followed). That is a finding of its own too, and decides nothing.
+//
 // Like the key-use check, it says that nothing stands out only when the
 // logs that were read cover the whole time from the start of the incident
 // to its end. It asks no service for anything.
@@ -204,6 +209,11 @@ type Report struct {
 	// carries an attack further, the earliest first. They are a finding
 	// of their own: nothing above or below is told from them.
 	Unlisted []Unlisted `json:"could_spread_not_listed"`
+	// Followed are the accounts that an action of the lines or of
+	// Unlisted added or made a key for, each with what the record shows
+	// it doing afterwards, in the order they were added or given a key.
+	// Nothing above or below is told from them either.
+	Followed []Followed `json:"new_keys_and_members"`
 	// Sources are the logs the record was read from, in the order of
 	// activity.Sources.
 	Sources []Source `json:"sources"`
@@ -221,6 +231,12 @@ type seen struct {
 	resource string
 	leftOut  bool
 	refused  bool
+	// self is who acted, and names is whom the action added or made a key
+	// for, both in the form the two are compared in (see party). shown is
+	// how the log writes the second. They are never printed as they are.
+	self  party
+	names party
+	shown string
 }
 
 // take reads the seven things an event says about an action, and nothing
@@ -241,6 +257,10 @@ func take(e activity.Event) (seen, error) {
 		s.ip = addr.Unmap().WithZone("").String()
 	}
 	s.resource, s.leftOut = place(e.Resource)
+	s.self = acting(e.Source, e.Account)
+	if makes(spread(e.Source, s.action)) {
+		s.names, s.shown = newcomer(e.Source, e.Resource, e.Account)
+	}
 	return s, nil
 }
 
@@ -342,14 +362,32 @@ func Traced(events []activity.Event, opts keyuse.Options) (report Report, from [
 // the same of the actions that are kept apart from it: aside[i] is the
 // place in events of the event that is report.Unlisted[i].
 func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, from, aside []int, err error) {
+	report, places, err := Placed(events, opts)
+	return report, places.Lines, places.Unlisted, err
+}
+
+// Places says which event of a record each action of its timeline was
+// made of, by the place of the event in the record: Lines[i] is the
+// event that is line i, Unlisted[i] the event that is kept apart as
+// Unlisted[i], and Followed[i][j] the event that is action j of
+// Followed[i].
+type Places struct {
+	Lines    []int
+	Unlisted []int
+	Followed [][]int
+}
+
+// Placed makes the timeline of a record as Of does, and says which event
+// each action in it was made of.
+func Placed(events []activity.Event, opts keyuse.Options) (report Report, places Places, err error) {
 	if err := opts.Valid(); err != nil {
-		return Report{}, nil, nil, err
+		return Report{}, Places{}, err
 	}
 	all := make([]seen, 0, len(events))
 	for i, e := range events {
 		s, err := take(e)
 		if err != nil {
-			return Report{}, nil, nil, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
+			return Report{}, Places{}, fmt.Errorf("event %d cannot be put in a timeline: %w", i+1, err)
 		}
 		s.event = i
 		all = append(all, s)
@@ -358,18 +396,23 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 
 	since := opts.Since.UTC()
 	report = Report{Since: since, Until: opts.Until.UTC(), Lines: []Line{}, Unlisted: []Unlisted{}}
-	from, aside = []int{}, []int{}
-	list := func(line Line, e seen) {
+	places = Places{Lines: []int{}, Unlisted: []int{}}
+	// told says of each action where the report holds it.
+	told := make([]standing, len(all))
+	list := func(line Line, i int) {
 		report.Lines = append(report.Lines, line)
-		from = append(from, e.event)
+		places.Lines = append(places.Lines, all[i].event)
+		told[i] = isLine
 	}
 	// pass is told of each action that was judged and is not listed.
 	// before is filled by then.
 	before := map[string]*usual{}
-	pass := func(line Line, e seen, why Passed) {
+	pass := func(line Line, i int, why Passed) {
+		e := all[i]
 		if kept, ok := apart(line, why, before[e.source].showed(e)); ok {
 			report.Unlisted = append(report.Unlisted, kept)
-			aside = append(aside, e.event)
+			places.Unlisted = append(places.Unlisted, e.event)
+			told[i] = isApart
 		}
 	}
 
@@ -410,14 +453,14 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 		}
 	}
 
-	for _, e := range all {
+	for i, e := range all {
 		line := Line{At: e.at, Source: e.source, Action: e.action, Account: e.account, IP: e.ip,
 			Resource: e.resource, NameLeftOut: e.leftOut, Refused: e.refused, Early: e.at.Before(since),
 			Spread: spread(e.source, e.action)}
 		if e.source == activity.Trap {
 			if e.trapUse() {
 				line.Why = []Reason{TrapKey}
-				list(line, e)
+				list(line, i)
 				report.TrapUses++
 			}
 			continue
@@ -453,21 +496,21 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 			if e.refused {
 				source.Refused++
 			}
-			list(line, e)
+			list(line, i)
 		case ours || (compared && e.ip != ""):
 			source.AsBefore++
-			pass(line, e, LikeBefore)
+			pass(line, i, LikeBefore)
 		case !compared:
 			source.NotCompared++
-			pass(line, e, NothingEarlier)
+			pass(line, i, NothingEarlier)
 		case usual.quiet[[2]string{id, e.action}]:
 			source.AsBefore++
 			source.ByAccountOnly++
-			pass(line, e, LikeBeforeByAccount)
+			pass(line, i, LikeBeforeByAccount)
 		default:
 			source.NotCompared++
 			line.Why = []Reason{NoAddress}
-			list(line, e)
+			list(line, i)
 		}
 	}
 
@@ -513,7 +556,8 @@ func TracedWhole(events []activity.Event, opts keyuse.Options) (report Report, f
 		}
 		report.Sources = append(report.Sources, *source)
 	}
-	return report, from, aside, nil
+	report.Followed, places.Followed = follow(all, told)
+	return report, places, nil
 }
 
 // usual0 stands for a source of which a log was read and no event.

@@ -169,6 +169,23 @@ type keyUseJSON struct {
 			Operation string   `json:"operation_before_the_incident"`
 			Keys      []string `json:"exposed_keys"`
 		} `json:"could_spread_not_listed"`
+		Followed []struct {
+			Source  string
+			Account string
+			Trail   string `json:"afterwards"`
+			Before  int    `json:"actions_before"`
+			By      []struct {
+				Action string
+				Listed bool `json:"in_timeline"`
+			} `json:"made_by"`
+			Actions []struct {
+				Action  string
+				Account string
+				Refused bool
+				Listed  bool     `json:"in_timeline"`
+				Keys    []string `json:"exposed_keys"`
+			}
+		} `json:"new_keys_and_members"`
 		Sources []struct {
 			Source string
 			State  string
@@ -255,7 +272,7 @@ func TestKeyUseReportOfTheMadeUpRecord(t *testing.T) {
 			kinds[line.Spread]++
 		}
 	}
-	if len(report.Activity.Lines) != 17 || report.Activity.WithKey != 16 || report.Activity.TrapUses != 1 || fmt.Sprint(kinds) != "map[code push:1 new member:2]" {
+	if len(report.Activity.Lines) != 20 || report.Activity.WithKey != 16 || report.Activity.TrapUses != 1 || fmt.Sprint(kinds) != "map[code push:2 new member:2]" {
 		t.Errorf("%d lines, %d with an exposed key, %d uses of a trap key, kinds %v", len(report.Activity.Lines), report.Activity.WithKey, report.Activity.TrapUses, kinds)
 	}
 
@@ -288,7 +305,7 @@ func TestKeyUseReportOfTheMadeUpRecord(t *testing.T) {
 	alone, _ := keyUse(t, 1, append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure), keyUseRecord)...)
 	tells(t, "the report without keys", alone,
 		"Exposed keys since 2026-01-12 at 09:35 UTC: none was given, so no key was looked for.",
-		"Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.")
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 19 actions stand out, 4 of them refused.")
 	holds(t, "the report without keys", alone, "exposed key:", "AWS_DEPLOY_KEY")
 }
 
@@ -611,7 +628,7 @@ func TestKeyUseKeepsApartWhatDoesNotStandOut(t *testing.T) {
 
 	// The made-up record: the build's push of 09:53, from its own machine.
 	whole := keyUsed(t, 1, append(covers(activity.GitHub, activity.AWS, activity.GCP, activity.Azure), "--keys", keyUseKeys, keyUseRecord)...)
-	if apart := whole.Activity.Unlisted; len(apart) != 1 || apart[0].Action != "git.push" || apart[0].Spread != "code push" || fmt.Sprint(apart[0].Keys) != "[RELEASE_BOT_TOKEN]" || len(whole.Activity.Lines) != 17 {
+	if apart := whole.Activity.Unlisted; len(apart) != 1 || apart[0].Action != "git.push" || apart[0].Spread != "code push" || fmt.Sprint(apart[0].Keys) != "[RELEASE_BOT_TOKEN]" || len(whole.Activity.Lines) != 20 {
 		t.Errorf("the made-up record: %d lines, apart %+v", len(whole.Activity.Lines), apart)
 	}
 }
@@ -1320,10 +1337,152 @@ func TestKeyUseKeepsAnActionApartOnceHoweverOftenItIsGiven(t *testing.T) {
 		"10:04:00 aws lambda:UpdateFunctionCode20150331v2 on account 123456789012 (2 times, until 10:04:00) by "+ciUser)
 
 	// The made-up record of testdata/timeline beside the build's logs,
-	// each given twice: the 17 lines of its timeline, and what was kept
+	// each given twice: the 20 lines of its timeline, and what was kept
 	// apart of each, once.
 	whole := keyUsed(t, 1, append(append(append([]string(nil), logs...), given...), "--keys", keyUseKeys, keyUseRecord, keyUseRecord)...)
-	if got := whole.apart(); len(whole.Activity.Lines) != 17 || len(got) != 11 || got[0] != "git.push: code push" {
+	if got := whole.apart(); len(whole.Activity.Lines) != 20 || len(got) != 11 || got[0] != "git.push: code push" {
 		t.Errorf("the made-up record beside the logs: %d lines, apart\n%s", len(whole.Activity.Lines), strings.Join(got, "\n"))
 	}
+}
+
+// followed says what a report follows, an account a line: "aws user
+// ci-deploy, made by iam:CreateAccessKey (apart), 1 before, acted
+// afterwards: s3:PutObject [AWS_DEPLOY_KEY]; s3:GetObject (line) []".
+func (r keyUseJSON) followed() []string {
+	out := []string{}
+	for _, f := range r.Activity.Followed {
+		var by, actions []string
+		for _, making := range f.By {
+			by = append(by, making.Action+map[bool]string{true: " (line)", false: " (apart)"}[making.Listed])
+		}
+		for _, action := range f.Actions {
+			text := action.Action
+			if action.Refused {
+				text += " (refused)"
+			}
+			if action.Listed {
+				text += " (line)"
+			}
+			actions = append(actions, text+" "+fmt.Sprint(action.Keys))
+		}
+		out = append(out, fmt.Sprintf("%s %s, made by %s, %d before, %s: %s", f.Source, f.Account, strings.Join(by, " + "), f.Before, f.Trail, strings.Join(actions, "; ")))
+	}
+	return out
+}
+
+// followLogs are two made-up exports, of GitHub and of AWS. The build
+// works as usual two days before the incident. After it began, the
+// build's token adds a member from the thief's address, who then clones
+// and pushes; and from the build's own machine its key of the cloud
+// account makes a second key for the build's user, a user and, refused,
+// a role. With named unset, the entries that make something say nothing
+// of whom they made it for.
+func followLogs(t *testing.T, named bool) (github, aws string) {
+	t.Helper()
+	newKeyID := "AKIA" + "IZ3MADEUPEXAMPLE"
+	from := func(entry map[string]any, ip string) map[string]any {
+		entry["actor_ip"] = ip
+		return entry
+	}
+	added := map[string]any{"@timestamp": "2026-01-12T10:40:00Z", "_document_id": "gh-made-up-f2", "action": "org.add_member", "actor": ciBot,
+		"actor_ip": ciThief, "org": "acme"}
+	if named {
+		added["user"] = "new-helper-9"
+	}
+	github = logOf(t, "github-audit-log.json", "",
+		githubEntry("2026-01-10T09:00:00Z", "gh-made-up-f1", "git.clone", ciBot),
+		added,
+		from(githubEntry("2026-01-12T10:46:10Z", "gh-made-up-f3", "git.clone", "new-helper-9"), ciThief),
+		// GitHub's logins are the same in capitals and small letters.
+		from(githubEntry("2026-01-12T11:15:30Z", "gh-made-up-f4", "git.push", "New-Helper-9"), ciThief))
+
+	asked := func(entry map[string]any, field, name string) map[string]any {
+		if named {
+			entry["requestParameters"] = map[string]any{field: name}
+		}
+		return entry
+	}
+	key := asked(trailEntry("2026-01-12T10:35:00Z", "made-up-f2", "iam", "CreateAccessKey", false), "userName", "ci-deploy")
+	// The answer of AWS holds the new key. It is never read.
+	key["responseElements"] = map[string]any{"accessKey": map[string]any{"userName": "ci-deploy", "accessKeyId": newKeyID, "secretAccessKey": plantedSecret}}
+	withNewKey := trailEntry("2026-01-12T10:37:00Z", "made-up-f4", "s3", "GetObject", false)
+	withNewKey["userIdentity"].(map[string]any)["accessKeyId"] = newKeyID
+	aws = logOf(t, "aws-cloudtrail.json", "Records",
+		trailEntry("2026-01-10T09:00:00Z", "made-up-f1", "sts", "GetCallerIdentity", false),
+		key,
+		trailEntry("2026-01-12T10:36:00Z", "made-up-f3", "s3", "PutObject", false),
+		withNewKey,
+		asked(trailEntry("2026-01-12T10:38:00Z", "made-up-f5", "iam", "CreateUser", false), "userName", "ops-helper"),
+		asked(trailEntry("2026-01-12T10:39:00Z", "made-up-f6", "iam", "CreateRole", true), "roleName", "deploy-admin"))
+	return github, aws
+}
+
+// What a new key or a new member did afterwards, from logs as they are
+// exported: the account that each making action names is followed, each
+// later action says whether it is in the timeline and which exposed key
+// it was done with, and a making that was refused is not followed. The
+// answers for the keys, the timeline and the exit status are what they
+// are when the logs name no account.
+func TestKeyUseFollowsANewKeyOrMember(t *testing.T) {
+	github, aws := followLogs(t, true)
+	logs := append(covers(activity.GitHub, activity.AWS), "--log", "github="+github, "--log", "aws="+aws, "--keys", keysOf(t, twoKeys...))
+
+	report := keyUsed(t, 1, logs...)
+	want := []string{
+		"aws user ci-deploy, made by iam:CreateAccessKey (apart), 1 before, acted afterwards: s3:PutObject [AWS_DEPLOY_KEY]; s3:GetObject []; iam:CreateUser [AWS_DEPLOY_KEY]; iam:CreateRole (refused) [AWS_DEPLOY_KEY]",
+		"aws user ops-helper, made by iam:CreateUser (apart), 0 before, nothing afterwards in the record: ",
+		"github new-helper-9, made by org.add_member (line), 0 before, acted afterwards: git.clone (line) []; git.push (line) []",
+	}
+	if got := report.followed(); fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Errorf("followed:\n%s\nexpected\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if got := report.states(); got != "AWS_DEPLOY_KEY=FAMILIAR AWS_BACKUP_KEY=NOT USED" || report.Activity.State != "SUSPICIOUS" || len(report.Activity.Lines) != 3 {
+		t.Errorf("the keys are %s, the timeline %s with %d lines", got, report.Activity.State, len(report.Activity.Lines))
+	}
+
+	text, stderr := keyUse(t, 1, logs...)
+	asJSON, _ := keyUse(t, 1, append([]string{"--json"}, logs...)...)
+	tells(t, "the report", text,
+		"New keys and members: 3 accounts were added or given a key since the incident began, and the record shows 6 actions by them afterwards, listed at the end.",
+		"What a new key or a new member did afterwards",
+		"user ci-deploy (aws) Given a key by iam:CreateAccessKey on 2026-01-12 at 10:35:00 UTC, done by "+ciUser+" from "+ciMachine+". That action does not stand out, and is not in the timeline. The record shows 1 action by this account before that, so it was there already, and 4 actions from then on, none of them in the timeline.",
+		"10:36:00 aws s3:PutObject on account 123456789012 by "+ciUser+" from "+ciMachine+" not in the timeline exposed key: AWS_DEPLOY_KEY 10:37:00 aws s3:GetObject on account 123456789012 by "+ciUser+" from "+ciMachine+" not in the timeline none of the exposed keys",
+		"10:39:00 aws iam:CreateRole on role deploy-admin (REFUSED) by "+ciUser+" from "+ciMachine+" tried, and refused: new member; not in the timeline exposed key: AWS_DEPLOY_KEY",
+		"user ops-helper (aws) Added by iam:CreateUser on 2026-01-12 at 10:38:00 UTC, done by "+ciUser+" from "+ciMachine+". That action does not stand out, and is not in the timeline. The record shows nothing done by this account before that, and nothing from then on.",
+		"new-helper-9 (github) Added by org.add_member on 2026-01-12 at 10:40:00 UTC, done by "+ciBot+" from "+ciThief+". That action is in the timeline. The record shows nothing done by this account before that, and 2 actions from then on, all of them in the timeline.",
+		"10:46:10 github git.clone on acme/checkout-api by new-helper-9 from "+ciThief+" in the timeline none of the exposed keys 11:15:30 github git.push on acme/checkout-api by New-Helper-9 from "+ciThief+" code push; in the timeline none of the exposed keys")
+	for what, out := range map[string]string{"the report": text, "the report as JSON": asJSON} {
+		holds(t, what, out, plantedSecret, "IZ3MADEUP", deployKeyID, "AKIA", "key_id", "user_agent", "secretAccessKey", "accessKeyId", "Not followed", "role deploy-admin (aws)")
+	}
+	if stderr != "" {
+		t.Errorf("stderr: %s", stderr)
+	}
+
+	// Given twice, and beside a second export that overlaps: followed
+	// once.
+	twice := keyUsed(t, 1, append(append([]string(nil), logs...), "--log", "github="+github, "--log", "aws="+aws)...)
+	if got := twice.followed(); fmt.Sprint(got) != fmt.Sprint(want) || twice.states() != report.states() {
+		t.Errorf("with each log given twice, followed:\n%s", strings.Join(got, "\n"))
+	}
+
+	// The same logs with nothing that says whom the three actions made
+	// something for: nothing is followed, and the keys, the lines, what
+	// is kept apart and the exit status are the same.
+	github, aws = followLogs(t, false)
+	plain := keyUsed(t, 1, append(covers(activity.GitHub, activity.AWS), "--log", "github="+github, "--log", "aws="+aws, "--keys", keysOf(t, twoKeys...))...)
+	nameless := []string{
+		"aws , made by iam:CreateAccessKey (apart), 0 before, account not named: ",
+		"aws , made by iam:CreateUser (apart), 0 before, account not named: ",
+		"github , made by org.add_member (line), 0 before, account not named: ",
+	}
+	if got := plain.followed(); fmt.Sprint(got) != fmt.Sprint(nameless) {
+		t.Errorf("without a name, followed:\n%s", strings.Join(got, "\n"))
+	}
+	if plain.states() != report.states() || plain.Activity.State != report.Activity.State || len(plain.Activity.Lines) != len(report.Activity.Lines) ||
+		fmt.Sprint(plain.apart()) != fmt.Sprint(report.apart()) || plain.Activity.WithKey != report.Activity.WithKey {
+		t.Errorf("without a name: the keys are %s, the timeline %s with %d lines, apart %v", plain.states(), plain.Activity.State, len(plain.Activity.Lines), plain.apart())
+	}
+	out, _ := keyUse(t, 1, append(covers(activity.GitHub, activity.AWS), "--log", "github="+github, "--log", "aws="+aws)...)
+	tells(t, "the report without a name", out, "New keys and members: 3 actions made a key or added a member since the incident began and went through, and the log names no account that can be followed for any of them")
+	holds(t, "the report without a name", out, "What a new key or a new member did afterwards")
 }

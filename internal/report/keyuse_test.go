@@ -136,9 +136,9 @@ func TestTheKeyUseReportOfTheMadeUpRecord(t *testing.T) {
 		// What was found, for the keys and in the logs, comes first.
 		"Exposed keys since 2026-01-12 at 09:35 UTC: 2 of 6 were used from an address or by an account that is new for them. Checked to 2026-01-12 at 18:00 UTC.",
 		"Of the 6 keys: 2 UNFAMILIAR, 1 TRIED, 2 UNKNOWN, 1 NOT USED.",
-		"Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.",
-		"2 of the actions listed may have spread the attack: 1 new member and 1 code push.",
-		"Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say which.",
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 19 actions stand out, 4 of them refused.",
+		"3 of the actions listed may have spread the attack: 1 new member and 2 code pushes.",
+		"Besides the use of the trap key: 16 of the actions listed were done with an exposed key, and say which. 3 were done with none of the keys that were given: it may be a colleague, or a key that is not on the list.",
 		"No key and no ID of a key is in this report",
 		// Each key, with how much of it the timeline shows.
 		"UNFAMILIAR AWS_DEPLOY_KEY (aws) Used 12 times since the incident began: 10 from an address or by an account that is new for it, 2 as before. Before the incident: 9 uses from 2 addresses, from 2026-01-05 on.",
@@ -220,7 +220,7 @@ func TestTheKeyUseReportHoldsBothAsTheyAre(t *testing.T) {
 			kinds++
 		}
 	}
-	if kinds != 3 {
+	if kinds != 4 {
 		t.Errorf("%d lines are of a kind that spreads an attack", kinds)
 	}
 	// As JSON too: without what the report adds, its timeline is the
@@ -306,7 +306,7 @@ func TestTheKeyUseReportHoldsBothAsTheyAre(t *testing.T) {
 			t.Errorf("%s: %d uses are said to be in the timeline, and %d lines name it", f.Name, f.Listed, want[f.Name])
 		}
 	}
-	if report.Activity.WithKey != 16 || report.Activity.WithoutKey != 0 || report.Activity.TrapUses != 1 {
+	if report.Activity.WithKey != 16 || report.Activity.WithoutKey != 3 || report.Activity.TrapUses != 1 {
 		t.Errorf("%d lines with a key, %d without", report.Activity.WithKey, report.Activity.WithoutKey)
 	}
 	bot := findKey(t, report, "RELEASE_BOT_TOKEN")
@@ -983,11 +983,13 @@ func TestWhatIsKeptApartSaysWhichExposedKey(t *testing.T) {
 	if !reflect.DeepEqual(report.Keys, plain.Keys) {
 		t.Errorf("the findings about the keys differ with what is kept apart:\n%+v\n%+v", report.Keys, plain.Keys)
 	}
-	report.Activity.Unlisted = plain.Activity.Unlisted
+	// The new key and the new member are followed by their kinds too.
+	followed := report.Activity.Followed
+	report.Activity.Unlisted, report.Activity.Followed = plain.Activity.Unlisted, plain.Activity.Followed
 	if !reflect.DeepEqual(report.Activity, plain.Activity) {
 		t.Errorf("but for what is kept apart, the two reports differ:\n%+v\n%+v", report.Activity, plain.Activity)
 	}
-	report.Activity.Unlisted = apart
+	report.Activity.Unlisted, report.Activity.Followed = apart, followed
 
 	text, asJSON := keyUseText(report), keyUseJSON(t, report)
 	lacking(t, text,
@@ -1130,6 +1132,143 @@ func TestWhatIsKeptApartLeavesTheKeysAsTheyWere(t *testing.T) {
 		}
 		if got != string(want) {
 			t.Errorf("the made-up record given twice differs from %s:\n%s", file, got)
+		}
+	}
+}
+
+// An action that follows a new key or a new member says which exposed
+// key it was done with, as a line does. An action by an account that was
+// given a key, done with none of the exposed keys, is the one to look
+// at. It is in no count of the report and in no finding about a key: the
+// report on the same record with a making action that names no account
+// says the same of the keys and of the timeline.
+func TestWhatFollowsSaysWhichExposedKey(t *testing.T) {
+	newKeyID := "AKIA" + "IZ3MADEUPEXAMPLE"
+	keys := []keyuse.Key{
+		{Name: "AWS_DEPLOY_KEY", Source: activity.AWS, KeyID: madeUpKeyID},
+		{Name: "AWS_BACKUP_KEY", Source: activity.AWS, KeyID: otherKeyID},
+	}
+	record := func(madeFor string) []activity.Event {
+		making := did(10, "iam:CreateAccessKey", buildUser, buildMachine, madeUpKeyID)
+		making.Resource = madeFor
+		return []activity.Event{
+			did(-600, "sts:GetCallerIdentity", buildUser, buildMachine, madeUpKeyID),
+			making,
+			// What the build's account did from then on: with the exposed
+			// key, with a key that is not on the list, and from an address
+			// the key was never used from.
+			did(11, "s3:PutObject", buildUser, buildMachine, madeUpKeyID),
+			did(12, "s3:GetObject", buildUser, buildMachine, newKeyID),
+			did(13, "iam:ListUsers", buildUser, stranger, madeUpKeyID),
+		}
+	}
+	report := keyUseOf(t, record("user ci-deploy"), keys, nil)
+	plain := keyUseOf(t, record("account 123456789012"), keys, nil)
+
+	if len(report.Activity.Followed) != 1 || len(plain.Activity.Followed) != 1 || plain.Activity.Followed[0].Trail != timeline.Unnamed || len(plain.Activity.Followed[0].Actions) != 0 {
+		t.Fatalf("followed: %+v, and without a name %+v", report.Activity.Followed, plain.Activity.Followed)
+	}
+	f := report.Activity.Followed[0]
+	if f.Source != activity.AWS || f.Account != "user ci-deploy" || f.Trail != timeline.Acted || f.Before != 1 || len(f.By) != 1 || f.By[0].Listed || len(f.Actions) != 3 {
+		t.Fatalf("followed: %+v", f)
+	}
+	var got []string
+	for _, action := range f.Actions {
+		got = append(got, fmt.Sprintf("%s %v, line %v", action.Action, action.Keys, action.Listed))
+	}
+	if want := []string{"s3:PutObject [AWS_DEPLOY_KEY], line false", "s3:GetObject [], line false", "iam:ListUsers [AWS_DEPLOY_KEY], line true"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("afterwards:\n got %q\nwant %q", got, want)
+	}
+
+	// The counts and the findings are those of the lines.
+	if len(report.Activity.Lines) != 1 || report.Activity.WithKey != 1 || report.Activity.WithoutKey != 0 || len(report.Activity.Unlisted) != 1 {
+		t.Errorf("%d lines, %d with an exposed key, %d with none, %d apart", len(report.Activity.Lines), report.Activity.WithKey, report.Activity.WithoutKey, len(report.Activity.Unlisted))
+	}
+	if !reflect.DeepEqual(report.Keys, plain.Keys) {
+		t.Errorf("the findings about the keys differ with what is followed:\n%+v\n%+v", report.Keys, plain.Keys)
+	}
+	followed := report.Activity.Followed
+	report.Activity.Followed, report.Activity.Unlisted[0].Resource = plain.Activity.Followed, plain.Activity.Unlisted[0].Resource
+	if !reflect.DeepEqual(report.Activity, plain.Activity) {
+		t.Errorf("but for what is followed, the two reports differ:\n%+v\n%+v", report.Activity, plain.Activity)
+	}
+	report = keyUseOf(t, record("user ci-deploy"), keys, nil)
+	if !reflect.DeepEqual(report.Activity.Followed, followed) {
+		t.Errorf("the same record is followed in two ways")
+	}
+
+	// The timeline of the report is the timeline of the record, with what
+	// is followed in it.
+	lines, err := timeline.Of(record("user ci-deploy"), keyUseOptions(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := report.Activity.report(report.Since, report.Until); !reflect.DeepEqual(got, lines) || len(got.Followed) != 1 || len(got.Followed[0].Actions) != 3 {
+		t.Errorf("the timeline of the report is not the timeline of the record:\n%+v\n%+v", got, lines)
+	}
+
+	text, asJSON := keyUseText(report), keyUseJSON(t, report)
+	lacking(t, text,
+		"New keys and members: 1 account was added or given a key since the incident began, and the record shows 3 actions by it afterwards, listed at the end. The action listed was done with an exposed key, and says which.",
+		"What a new key or a new member did afterwards",
+		"user ci-deploy (aws) Given a key by iam:CreateAccessKey on 2026-01-12 at 09:45:00 UTC, done by "+buildUser+" from "+buildMachine+". That action does not stand out, and is not in the timeline. The record shows 1 action by this account before that, so it was there already, and 3 actions from then on, 1 of them in the timeline.",
+		"09:46:00 aws s3:PutObject on account 123456789012 by "+buildUser+" from "+buildMachine+" not in the timeline exposed key: AWS_DEPLOY_KEY 09:47:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from "+buildMachine+
+			" not in the timeline none of the exposed keys 09:48:00 aws iam:ListUsers on account 123456789012 by "+buildUser+" from "+stranger+" in the timeline exposed key: AWS_DEPLOY_KEY",
+	)
+	lacking(t, asJSON, `"new_keys_and_members": [`, `"afterwards": "acted afterwards"`, `"actions_before": 1`, `"made_by": [`)
+	var read struct {
+		Activity struct {
+			Followed []struct {
+				Actions []struct {
+					Action string
+					Listed bool     `json:"in_timeline"`
+					Keys   []string `json:"exposed_keys"`
+				}
+			} `json:"new_keys_and_members"`
+		}
+	}
+	if err := json.Unmarshal([]byte(asJSON), &read); err != nil {
+		t.Fatal(err)
+	}
+	if len(read.Activity.Followed) != 1 || len(read.Activity.Followed[0].Actions) != 3 || fmt.Sprint(read.Activity.Followed[0].Actions) != "[{s3:PutObject false [AWS_DEPLOY_KEY]} {s3:GetObject false []} {iam:ListUsers true [AWS_DEPLOY_KEY]}]" {
+		t.Errorf("as JSON, followed: %+v", read.Activity.Followed)
+	}
+	for _, out := range []string{text, asJSON} {
+		for _, held := range []string{madeUpKeyID, otherKeyID, newKeyID, "AKIA", "key_id"} {
+			if strings.Contains(out, held) {
+				t.Errorf("the report holds %q", held)
+			}
+		}
+	}
+
+	// Two actions that differ only in the key are two entries.
+	twice := append(record("user ci-deploy"), did(12, "s3:GetObject", buildUser, buildMachine, madeUpKeyID))
+	lacking(t, keyUseText(keyUseOf(t, twice, keys, nil)),
+		"09:47:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from "+buildMachine+" not in the timeline none of the exposed keys 09:47:00 aws s3:GetObject on account 123456789012 by "+buildUser+" from "+buildMachine+" not in the timeline exposed key: AWS_DEPLOY_KEY")
+
+	// Without keys, nothing stands under what follows.
+	alone := keyUseOf(t, record("user ci-deploy"), nil, nil)
+	lacking(t, keyUseText(alone), "09:46:00 aws s3:PutObject on account 123456789012 by "+buildUser+" from "+buildMachine+" not in the timeline 09:47:00 aws s3:GetObject")
+	if out := keyUseText(alone); strings.Contains(out, "exposed key:") || strings.Contains(out, "none of the exposed keys") || alone.Activity.Followed[0].Actions[0].Keys != nil {
+		t.Errorf("a report without keys says which key:\n%s", out)
+	}
+	empty := keyUseOf(t, nil, nil, nil)
+	if empty.Activity.Followed == nil || len(empty.Activity.Followed) != 0 || !strings.Contains(keyUseJSON(t, empty), `"new_keys_and_members": []`) {
+		t.Errorf("of no record, followed: %+v", empty.Activity.Followed)
+	}
+
+	// What follows has a place for the names of the exposed keys, and
+	// for nothing else of a key, a program or an entry.
+	for kind, want := range map[reflect.Type][]string{
+		reflect.TypeOf(KeyFollowed{}):  {"source", "account", "made_by", "actions_before", "afterwards", "actions"},
+		reflect.TypeOf(KeyFollowing{}): {"", "exposed_keys"},
+	} {
+		var got []string
+		for i := 0; i < kind.NumField(); i++ {
+			got = append(got, strings.Split(kind.Field(i).Tag.Get("json"), ",")[0])
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s holds %v", kind.Name(), got)
 		}
 	}
 }

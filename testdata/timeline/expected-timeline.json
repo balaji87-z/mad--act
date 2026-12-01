@@ -204,6 +204,45 @@
       ]
     },
     {
+      "at": "2026-01-12T10:46:10Z",
+      "source": "github",
+      "action": "git.clone",
+      "account": "new-helper-9",
+      "ip": "203.0.113.66",
+      "resource": "acme/checkout-api",
+      "why": [
+        "address used a trap key",
+        "new address",
+        "new account"
+      ]
+    },
+    {
+      "at": "2026-01-12T10:47:05Z",
+      "source": "github",
+      "action": "git.clone",
+      "account": "new-helper-9",
+      "ip": "203.0.113.66",
+      "resource": "acme/billing-api",
+      "why": [
+        "address used a trap key",
+        "new address",
+        "new account"
+      ]
+    },
+    {
+      "at": "2026-01-12T11:15:30Z",
+      "source": "github",
+      "action": "git.push",
+      "account": "new-helper-9",
+      "ip": "192.0.2.44",
+      "resource": "acme/billing-api",
+      "why": [
+        "new address",
+        "new account"
+      ],
+      "could_spread": "code push"
+    },
+    {
       "at": "2026-01-12T12:20:00Z",
       "source": "aws",
       "action": "sts:GetCallerIdentity",
@@ -229,6 +268,52 @@
       "operation_before_the_incident": "done before"
     }
   ],
+  "new_keys_and_members": [
+    {
+      "source": "github",
+      "account": "new-helper-9",
+      "made_by": [
+        {
+          "at": "2026-01-12T10:40:00Z",
+          "action": "org.add_member",
+          "account": "acme-build-bot",
+          "ip": "",
+          "resource": "acme, user new-helper-9",
+          "could_spread": "new member",
+          "in_timeline": true
+        }
+      ],
+      "actions_before": 0,
+      "afterwards": "acted afterwards",
+      "actions": [
+        {
+          "at": "2026-01-12T10:46:10Z",
+          "action": "git.clone",
+          "account": "new-helper-9",
+          "ip": "203.0.113.66",
+          "resource": "acme/checkout-api",
+          "in_timeline": true
+        },
+        {
+          "at": "2026-01-12T10:47:05Z",
+          "action": "git.clone",
+          "account": "new-helper-9",
+          "ip": "203.0.113.66",
+          "resource": "acme/billing-api",
+          "in_timeline": true
+        },
+        {
+          "at": "2026-01-12T11:15:30Z",
+          "action": "git.push",
+          "account": "new-helper-9",
+          "ip": "192.0.2.44",
+          "resource": "acme/billing-api",
+          "could_spread": "code push",
+          "in_timeline": true
+        }
+      ]
+    }
+  ],
   "sources": [
     {
       "source": "github",
@@ -238,8 +323,8 @@
         "first": "2026-01-06T10:00:00Z",
         "last": "2026-01-12T09:00:00Z"
       },
-      "judged": 5,
-      "suspicious": 3,
+      "judged": 8,
+      "suspicious": 6,
       "as_before": 1,
       "not_compared": 1
     },

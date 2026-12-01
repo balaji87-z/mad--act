@@ -473,7 +473,7 @@ func TestWhatIsKeptApartChangesNothingElse(t *testing.T) {
 			t.Errorf("%s %s at %s is %d times among the lines and what is kept apart", e.Source, e.Action, e.At.Format("15:04:05"), n)
 		}
 	}
-	if such != 8 || listed != 3 || len(in) != such {
+	if such != 9 || listed != 4 || len(in) != such {
 		t.Errorf("%d actions of such a kind since the incident began, %d of them lines, %d in the two together", such, listed, len(in))
 	}
 
@@ -495,7 +495,7 @@ func TestWhatIsKeptApartChangesNothingElse(t *testing.T) {
 	if changed != 5 || len(without.Unlisted) != 0 {
 		t.Fatalf("%d actions were changed, and %d are still kept apart", changed, len(without.Unlisted))
 	}
-	with.Unlisted = without.Unlisted
+	with.Unlisted, with.Followed = without.Unlisted, without.Followed
 	if !reflect.DeepEqual(with, without) {
 		t.Errorf("but for what is kept apart, the two timelines differ:\n%+v\n%+v", with, without)
 	}
@@ -503,13 +503,13 @@ func TestWhatIsKeptApartChangesNothingElse(t *testing.T) {
 	// And the timeline of the record alone has the lines, the sources and
 	// the state it had before anything was kept apart.
 	sample := sampleReport(t)
-	if len(sample.Lines) != 17 || sample.State != Suspicious || sample.TrapUses != 1 || !reflect.DeepEqual(briefs(sample), []string{"18 198.51.100.7: code push = as before"}) {
+	if len(sample.Lines) != 20 || sample.State != Suspicious || sample.TrapUses != 1 || !reflect.DeepEqual(briefs(sample), []string{"18 198.51.100.7: code push = as before"}) {
 		t.Errorf("the made-up record: %d lines, %s, apart %q", len(sample.Lines), sample.State, briefs(sample))
 	}
 	if aws := source(t, sample, activity.AWS); aws.Judged != 14 || aws.Suspicious != 10 || aws.AsBefore != 4 || aws.Refused != 2 {
 		t.Errorf("the source of the cloud account: %+v", aws)
 	}
-	if github := source(t, sample, activity.GitHub); github.Judged != 5 || github.Suspicious != 3 || github.AsBefore != 1 || github.NotCompared != 1 {
+	if github := source(t, sample, activity.GitHub); github.Judged != 8 || github.Suspicious != 6 || github.AsBefore != 1 || github.NotCompared != 1 {
 		t.Errorf("the source of GitHub: %+v", github)
 	}
 }
@@ -826,7 +826,7 @@ func TestWhatIsLeftOutIsLookedThroughWhateverItWasLeftOutFor(t *testing.T) {
 		if len(without.Unlisted) != 0 {
 			t.Errorf("%s: with harmless actions, %d are still kept apart", c.name, len(without.Unlisted))
 		}
-		report.Unlisted = without.Unlisted
+		report.Unlisted, report.Followed = without.Unlisted, without.Followed
 		if !reflect.DeepEqual(report, without) {
 			t.Errorf("%s: but for what is kept apart, the two timelines differ:\n%+v\n%+v", c.name, report, without)
 		}
@@ -931,7 +931,7 @@ func TestARefusedActionIsKeptApartAsTriedAndMakesNothingUsual(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(want.Unlisted) != 4 || len(want.Lines) != 17 {
+	if len(want.Unlisted) != 4 || len(want.Lines) != 20 {
 		t.Fatalf("%d lines, and %d actions kept apart", len(want.Lines), len(want.Unlisted))
 	}
 	for i := range want.Unlisted {
@@ -945,6 +945,8 @@ func TestARefusedActionIsKeptApartAsTriedAndMakesNothingUsual(t *testing.T) {
 			t.Errorf("action %d apart: the refusal is not said", i+1)
 		}
 		got.Unlisted[i].Refused = want.Unlisted[i].Refused
+		// A refused action made nothing, so nothing is followed from it.
+		got.Followed = want.Followed
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("action %d apart: refused or not, the timelines differ in more than that:\n%+v\n%+v", i+1, got, want)
 		}

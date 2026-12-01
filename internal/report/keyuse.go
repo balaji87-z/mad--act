@@ -104,7 +104,12 @@ type KeyActivity struct {
 	// timeline keeps apart from its lines, each with the exposed keys it
 	// was done with. They are in none of the counts above, and no finding
 	// about a key is made from them.
-	Unlisted []KeyUnlisted     `json:"could_spread_not_listed"`
+	Unlisted []KeyUnlisted `json:"could_spread_not_listed"`
+	// Followed are the accounts that were added or given a key since the
+	// incident began, with what each did afterwards, as the timeline has
+	// them, and each of those actions with the exposed keys it was done
+	// with. They are in none of the counts either.
+	Followed []KeyFollowed     `json:"new_keys_and_members"`
 	Sources  []timeline.Source `json:"sources"`
 }
 
@@ -123,15 +128,43 @@ type KeyUnlisted struct {
 	Keys []string `json:"exposed_keys,omitempty"`
 }
 
+// KeyFollowed is an account that was added or given a key, as the
+// timeline has it, with the exposed keys of each action it did
+// afterwards. An action by an account that was given a key, done with
+// none of the exposed keys, was done with a key that is not on the list:
+// the new one is such a key.
+type KeyFollowed struct {
+	Source  string            `json:"source"`
+	Account string            `json:"account"`
+	By      []timeline.Making `json:"made_by"`
+	Before  int               `json:"actions_before"`
+	Trail   timeline.Trail    `json:"afterwards"`
+	Actions []KeyFollowing    `json:"actions"`
+}
+
+// KeyFollowing is an action of a KeyFollowed, with the exposed keys it
+// was done with, as a KeyLine has them.
+type KeyFollowing struct {
+	timeline.Following
+	Keys []string `json:"exposed_keys,omitempty"`
+}
+
 // report returns the timeline as package timeline made it.
 func (a KeyActivity) report(since, until time.Time) timeline.Report {
 	t := timeline.Report{Since: since, Until: until, State: a.State, Why: a.Why, TrapUses: a.TrapUses, Lines: []timeline.Line{},
-		Unlisted: []timeline.Unlisted{}, Sources: a.Sources}
+		Unlisted: []timeline.Unlisted{}, Followed: []timeline.Followed{}, Sources: a.Sources}
 	for _, line := range a.Lines {
 		t.Lines = append(t.Lines, line.Line)
 	}
 	for _, action := range a.Unlisted {
 		t.Unlisted = append(t.Unlisted, action.Unlisted)
+	}
+	for _, f := range a.Followed {
+		followed := timeline.Followed{Source: f.Source, Account: f.Account, By: f.By, Before: f.Before, Trail: f.Trail, Actions: []timeline.Following{}}
+		for _, action := range f.Actions {
+			followed.Actions = append(followed.Actions, action.Following)
+		}
+		t.Followed = append(t.Followed, followed)
 	}
 	return t
 }
@@ -145,10 +178,11 @@ func (a KeyActivity) report(since, until time.Time) timeline.Report {
 // and neither does a key whose name is not a plain name. The message
 // repeats neither.
 func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) (KeyUse, error) {
-	lines, from, aside, err := timeline.TracedWhole(events, opts)
+	lines, places, err := timeline.Placed(events, opts)
 	if err != nil {
 		return KeyUse{}, err
 	}
+	from, aside := places.Lines, places.Unlisted
 	found, err := keyuse.Check(events, keys, opts)
 	if err != nil {
 		return KeyUse{}, err
@@ -167,7 +201,8 @@ func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) 
 	}
 
 	report := KeyUse{Since: lines.Since, Until: lines.Until, Keys: []KeyFinding{},
-		Activity: KeyActivity{State: lines.State, Why: lines.Why, TrapUses: lines.TrapUses, Lines: []KeyLine{}, Unlisted: []KeyUnlisted{}, Sources: lines.Sources}}
+		Activity: KeyActivity{State: lines.State, Why: lines.Why, TrapUses: lines.TrapUses, Lines: []KeyLine{}, Unlisted: []KeyUnlisted{},
+			Followed: []KeyFollowed{}, Sources: lines.Sources}}
 	for i, line := range lines.Lines {
 		with := KeyLine{Line: line}
 		for _, key := range keys {
@@ -192,6 +227,19 @@ func NewKeyUse(events []activity.Event, keys []keyuse.Key, opts keyuse.Options) 
 			}
 		}
 		report.Activity.Unlisted = append(report.Activity.Unlisted, with)
+	}
+	for i, f := range lines.Followed {
+		followed := KeyFollowed{Source: f.Source, Account: f.Account, By: f.By, Before: f.Before, Trail: f.Trail, Actions: []KeyFollowing{}}
+		for j, action := range f.Actions {
+			with := KeyFollowing{Following: action}
+			for _, key := range keys {
+				if key.Did(events[places.Followed[i][j]]) {
+					with.Keys = append(with.Keys, key.Name)
+				}
+			}
+			followed.Actions = append(followed.Actions, with)
+		}
+		report.Activity.Followed = append(report.Activity.Followed, followed)
 	}
 
 	for _, f := range found.Findings {
@@ -358,6 +406,7 @@ func KeyUseText(w io.Writer, r KeyUse) {
 	}
 
 	var notes, aside []string
+	var after [][]string
 	if len(r.Keys) > 0 {
 		for _, line := range r.Activity.Lines {
 			switch {
@@ -370,8 +419,15 @@ func KeyUseText(w io.Writer, r KeyUse) {
 		for _, action := range r.Activity.Unlisted {
 			aside = append(aside, keyNote(action.Keys))
 		}
+		for _, f := range r.Activity.Followed {
+			said := []string{}
+			for _, action := range f.Actions {
+				said = append(said, keyNote(action.Keys))
+			}
+			after = append(after, said)
+		}
 	}
-	p.timelineBody(t, notes, aside)
+	p.timelineBody(t, notes, aside, after)
 }
 
 // keyNote says under an action which exposed keys it was done with.

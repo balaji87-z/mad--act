@@ -124,7 +124,7 @@ func TestTheMadeUpRecord(t *testing.T) {
 		t.Errorf("the timeline differs from %s; run the tests with -update and read the difference\n%s", expected, got)
 	}
 
-	if report.State != Suspicious || report.TrapUses != 1 || len(report.Lines) != 17 {
+	if report.State != Suspicious || report.TrapUses != 1 || len(report.Lines) != 20 {
 		t.Errorf("the report is %s with %d trap-key uses and %d lines", report.State, report.TrapUses, len(report.Lines))
 	}
 	var states []string
@@ -151,10 +151,11 @@ func TestWhatTheTimelineSaysOfEachSource(t *testing.T) {
 	}
 
 	// GitHub: a clone and a push from the thief's address, a clone by an
-	// account the log does not show before, and a member added with no
-	// address, which is listed and not called suspicious.
+	// account the log does not show before, a member added with no
+	// address, which is listed and not called suspicious, and the two
+	// clones and the push of that member.
 	github := source(t, report, activity.GitHub)
-	if github.State != Suspicious || github.Judged != 5 || github.Suspicious != 3 || github.AsBefore != 1 || github.NotCompared != 1 {
+	if github.State != Suspicious || github.Judged != 8 || github.Suspicious != 6 || github.AsBefore != 1 || github.NotCompared != 1 {
 		t.Errorf("github: %+v", github)
 	}
 	var open []Line
@@ -257,7 +258,7 @@ func TestEachLineIsTracedToItsEvent(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("the traced timeline is not the timeline")
 		}
-		if len(from) != len(got.Lines) || len(from) != 20 {
+		if len(from) != len(got.Lines) || len(from) != 23 {
 			t.Fatalf("%d lines, %d events", len(got.Lines), len(from))
 		}
 		used := map[int]bool{}

@@ -40,6 +40,16 @@ New: `mad-act keyuse`, the key-use report as a command.
 - It exits with 1 when a key is UNFAMILIAR or TRIED or the timeline is SUSPICIOUS, with 2 when nothing was found and something is UNKNOWN or the report could not be made, and with 0 otherwise.
 - What the key-use check, the timeline and the report say is unchanged.
 
+New: what a new key or a new member did afterwards.
+
+- A new key and a new member were marked where they were made, in the timeline or apart from it, and nothing said what was then done with them. For each account that such an action since the incident began added or made a key for, the timeline now lists what the record shows that account doing from then on: `new_keys_and_members` as JSON, and "What a new key or a new member did afterwards" as the last part of the printed timeline and of the report of `mad-act keyuse`. Each entry names the account, the actions that made it, how many actions the record shows by it before, and each action from then on with whether it is in the timeline and, in the key-use report, the exposed key it was done with.
+- The account is read from what the making action was done to: the person GitHub names when someone is added to an organisation, the user or the role AWS names, by a word or by an ARN, and the service account Google Cloud names by its address. A user and a role of one name, and users of one name in two AWS accounts, are told apart; a role is followed under any session, and capitals do not count.
+- The account is followed, and not the key: no log says which key was made in a form the record keeps. For an account that was there before, what follows is everything it did from then on, and the entry says so. In the key-use report an action with "none of the exposed keys" was done with a key that is not on the list, as the new one is.
+- A try that was refused made nothing and is not followed. An action that names no account that can be followed is counted in the first lines and stays where it was listed.
+- It decides nothing else. Which actions are lines, what is kept apart, what is said of each source, the answers for the keys and the exit status of `mad-act keyuse` are as they were. The account is printed as a line keeps one, and no ID of a key is in it.
+- What it does not tell: which of the actions were done with the new key; a member that GitHub added to a project or a team, since the record keeps the project or the team and not the person; a service account that Google's log names by its number; anything of Azure, whose log names what was made by a path and who acts by an ID; and what an account did after it took on a role or at another service. It has been tried on made-up logs only.
+- The made-up record of `testdata/timeline` gained three events, in which the member that the thief added clones two projects and pushes to one. Its timeline has 20 lines where it had 17, and the four expected files changed with it.
+
 Fixed: an operation that Azure refused was also read as one that went through.
 
 - Azure writes an operation that changes something in two entries or more: one when it is begun, and one that says how it ended. Each was read as an event of its own, and the entry of the start says nothing of the outcome. So a try that Azure refused was there twice, once as refused and once as if it had gone through.

@@ -21,6 +21,8 @@ prints the key-use report: whether each exposed key was used by someone
 else, and the actions that stand out, in the order they happened. After
 them, apart, it lists what does not stand out and is of a kind that carries
 an attack further: a new key, a new member, a code push, a package release.
+Last, for each account that was added or given a key since the incident
+began, where the log names it, it lists what that account did from then on.
 
 Usage:
   mad-act keyuse [options] --since TIME --until TIME [record ...]
@@ -90,7 +92,9 @@ Other options:
 Exit status: 1 when an exposed key is UNFAMILIAR or TRIED, or the timeline
 is SUSPICIOUS; if not, 2 when a key or the timeline is UNKNOWN (the report
 is printed all the same) or when the report could not be made; if not, 0.
-What is listed apart from the timeline does not change the exit status.
+What is listed apart from the timeline does not change the exit status,
+and neither does what is listed for an account that was added or given a
+key.
 `
 
 // logSources are the sources that keep a log.

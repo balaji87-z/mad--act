@@ -95,7 +95,7 @@ func TimelineText(w io.Writer, t timeline.Report) {
 	p.timelineHead(t)
 	p.wrapped("  ", "  ", "This is made from what the logs say about each action: when it was done, what, by which account, from which address and to what. Which key an action was done with is not used and is not in it. The name of a secret or a key is left out wherever a text holds one, and a record that holds something shaped like a secret gives no timeline.")
 	p.line("")
-	p.timelineBody(t, nil, nil)
+	p.timelineBody(t, nil, nil, nil)
 }
 
 // timelineHead says in a few lines what a timeline found.
@@ -178,6 +178,9 @@ func (p *printer) timelineHead(t timeline.Report) {
 	if text := unlistedSummary(t.Unlisted); text != "" {
 		p.wrapped("  ", "  ", text)
 	}
+	if text := followedSummary(t.Followed); text != "" {
+		p.wrapped("  ", "  ", text)
+	}
 	// "Checked to" is about what the logs cover. The record can hold
 	// actions from after that time, and they are judged too.
 	if late > 0 {
@@ -190,8 +193,10 @@ func (p *printer) timelineHead(t timeline.Report) {
 // actions in the order they happened, each with its note when notes are
 // given: one for each line of the timeline. After them, under a heading
 // of their own, come the actions that the timeline keeps apart, with the
-// notes of aside in the same way.
-func (p *printer) timelineBody(t timeline.Report, notes, aside []string) {
+// notes of aside in the same way, and then what the accounts that were
+// added or given a key did afterwards, with the notes of after: one for
+// each action of each account.
+func (p *printer) timelineBody(t timeline.Report, notes, aside []string, after [][]string) {
 	if len(t.Sources) == 0 {
 		p.wrapped("", "  ", "No log was read.")
 	}
@@ -210,23 +215,198 @@ func (p *printer) timelineBody(t timeline.Report, notes, aside []string) {
 		p.timelineEntry(e)
 	}
 
-	if len(t.Unlisted) == 0 {
-		return
-	}
-	p.line("")
-	p.line("Of a kind that spreads an attack, and not in the timeline")
-	p.line("")
-	p.wrapped("  ", "  ", "These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious. A build does such things every day, and malware on a build machine does them by the same account and from the same address: check that each one is known to you. Each says whether the log shows the same operation by the same account before the incident. One that it does not show is marked FIRST TIME: the account and the address are usual, and this is not what the account usually does.")
-	day = ""
-	for _, e := range unlistedEntries(t.Unlisted, aside) {
-		if d := e.At.UTC().Format("2006-01-02"); d != day {
-			day = d
-			p.line("")
-			p.line("%s, times in UTC", day)
-			p.line("")
+	if len(t.Unlisted) > 0 {
+		p.line("")
+		p.line("Of a kind that spreads an attack, and not in the timeline")
+		p.line("")
+		p.wrapped("  ", "  ", "These were done since the incident began and do not stand out: the account and the address are ones the log shows before, or the address is your own, or there was nothing earlier to compare with. They are not counted as suspicious. A build does such things every day, and malware on a build machine does them by the same account and from the same address: check that each one is known to you. Each says whether the log shows the same operation by the same account before the incident. One that it does not show is marked FIRST TIME: the account and the address are usual, and this is not what the account usually does.")
+		day = ""
+		for _, e := range unlistedEntries(t.Unlisted, aside) {
+			if d := e.At.UTC().Format("2006-01-02"); d != day {
+				day = d
+				p.line("")
+				p.line("%s, times in UTC", day)
+				p.line("")
+			}
+			p.timelineEntry(e)
 		}
-		p.timelineEntry(e)
 	}
+	p.followed(t.Followed, after)
+}
+
+// followed prints, under a heading of their own, the accounts that were
+// added or given a key since the incident began, each with the actions
+// that made it and what the record shows it doing from then on. The
+// actions that made a key or added a member and name no account are
+// counted in one sentence after them: they are lines or are kept apart,
+// and are printed there.
+func (p *printer) followed(list []timeline.Followed, notes [][]string) {
+	unnamed := map[timeline.Spread]int{}
+	for _, f := range list {
+		if f.Trail == timeline.Unnamed {
+			unnamed[f.By[0].Spread]++
+		}
+	}
+	explained := false
+	for i, f := range list {
+		if f.Trail == timeline.Unnamed {
+			continue
+		}
+		if !explained {
+			explained = true
+			p.line("")
+			p.line("What a new key or a new member did afterwards")
+			p.line("")
+			p.wrapped("  ", "  ", "An action that added a member or made a key leaves behind something that can act when the stolen keys have been replaced. For each account that such an action since the incident began names, as the one it added or the one the key is for, this is what the record shows that account doing from then on, whether it stands out or not. Each action says whether it is in the timeline. The account is followed, and not the key: no log says in a form that is kept which key was made, so for an account that was there before, what follows is everything it did, with the new key or with an old one. That nothing follows is said of the logs that were read. None of this is counted as suspicious.")
+		}
+		p.line("")
+		p.wrapped("  ", "    ", fmt.Sprintf("%s (%s)", f.Account, f.Source))
+		by, more := f.By, 0
+		if len(by) > shown {
+			by, more = by[:shown], len(by)-shown
+		}
+		for _, making := range by {
+			p.wrapped("    ", "      ", madeBy(making))
+		}
+		if more > 0 {
+			p.wrapped("    ", "      ", fmt.Sprintf("And by %s of such a kind after that.", count(more, "more action")))
+		}
+		p.wrapped("    ", "    ", followedCounts(f))
+
+		var said []string
+		if notes != nil {
+			said = notes[i]
+		}
+		day := ""
+		for _, e := range followingEntries(f, said) {
+			if d := e.At.UTC().Format("2006-01-02"); d != day {
+				day = d
+				p.line("")
+				p.line("%s, times in UTC", day)
+				p.line("")
+			}
+			p.timelineEntry(e)
+		}
+	}
+	// Without an account to follow, the first lines of the report say it
+	// all.
+	if n, kinds := spreadCounts(unnamed); n > 0 && explained {
+		p.line("")
+		p.wrapped("  ", "  ", fmt.Sprintf("Not followed: %s that made a key or added a member and went through (%s). The log does not name the account that %s made a key for or added, in a form that can be compared with who acted later, so the record cannot tell what was done with what %s made. %s above.",
+			count(n, "action"), kinds, plural(n, "it", "they"), plural(n, "it", "they"), plural(n, "It is listed", "They are listed")))
+	}
+}
+
+// madeBy says the action that added an account or made a key for it.
+func madeBy(making timeline.Making) string {
+	text := "Given a key by "
+	if making.Spread == timeline.MemberAdded {
+		text = "Added by "
+	}
+	text += fmt.Sprintf("%s on %s", making.Action, making.At.UTC().Format(toTheSecond))
+	switch {
+	case making.Account != "" && making.IP != "":
+		text += fmt.Sprintf(", done by %s from %s", making.Account, making.IP)
+	case making.Account != "":
+		text += ", done by " + making.Account
+	case making.IP != "":
+		text += ", done from " + making.IP
+	}
+	if making.Listed {
+		return text + ". That action is in the timeline."
+	}
+	return text + ". That action does not stand out, and is not in the timeline."
+}
+
+// followedCounts says how much the record shows of an account before it
+// was added or given a key, and from then on.
+func followedCounts(f timeline.Followed) string {
+	text := "The record shows nothing done by this account before that"
+	if f.Before > 0 {
+		text = fmt.Sprintf("The record shows %s by this account before that, so it was there already", count(f.Before, "action"))
+	}
+	listed := 0
+	for _, action := range f.Actions {
+		if action.Listed {
+			listed++
+		}
+	}
+	switch n := len(f.Actions); {
+	case n == 0:
+		return text + ", and nothing from then on."
+	case n == 1 && listed == 1:
+		return text + ", and 1 action from then on, which is in the timeline."
+	case n == 1:
+		return text + ", and 1 action from then on, which is not in the timeline."
+	case listed == n:
+		return text + fmt.Sprintf(", and %d actions from then on, all of them in the timeline.", n)
+	case listed == 0:
+		return text + fmt.Sprintf(", and %d actions from then on, none of them in the timeline.", n)
+	default:
+		return text + fmt.Sprintf(", and %d actions from then on, %d of them in the timeline.", n, listed)
+	}
+}
+
+// followingEntries makes entries of what an account did after it was
+// added or given a key, folded as the lines of a timeline are. An entry
+// says the kind of an action that carries an attack further and whether
+// the action is in the timeline, and then the note for it when notes are
+// given. Why a line is in the timeline is said there.
+func followingEntries(f timeline.Followed, notes []string) []entry {
+	lines, said := make([]timeline.Line, len(f.Actions)), make([]string, len(f.Actions))
+	for i, action := range f.Actions {
+		lines[i] = timeline.Line{At: action.At, Source: f.Source, Action: action.Action, Account: action.Account, IP: action.IP,
+			Resource: action.Resource, NameLeftOut: action.NameLeftOut, Refused: action.Refused}
+		said[i] = "not in the timeline"
+		if action.Listed {
+			said[i] = "in the timeline"
+		}
+		switch {
+		case action.Spread != "" && action.Refused:
+			said[i] = "tried, and refused: " + string(action.Spread) + "; " + said[i]
+		case action.Spread != "":
+			said[i] = string(action.Spread) + "; " + said[i]
+		}
+		if notes != nil && notes[i] != "" {
+			said[i] += "\n" + notes[i]
+		}
+	}
+	return entries(lines, said)
+}
+
+// followedSummary says how many accounts were added or given a key since
+// the incident began and how much the record shows of them afterwards,
+// and how many actions of such a kind name no account. It says nothing
+// when there is no such action.
+func followedSummary(list []timeline.Followed) string {
+	var accounts, actions, unnamed int
+	for _, f := range list {
+		if f.Trail == timeline.Unnamed {
+			unnamed++
+			continue
+		}
+		accounts++
+		actions += len(f.Actions)
+	}
+	var text string
+	switch {
+	case accounts == 0 && unnamed == 0:
+		return ""
+	case accounts > 0 && actions == 0:
+		text = fmt.Sprintf("New keys and members: %s added or given a key since the incident began, and the record shows nothing done by %s afterwards.",
+			countVerb(accounts, "account was", "accounts were"), plural(accounts, "it", "them"))
+	case accounts > 0:
+		text = fmt.Sprintf("New keys and members: %s added or given a key since the incident began, and the record shows %s by %s afterwards, listed at the end.",
+			countVerb(accounts, "account was", "accounts were"), count(actions, "action"), plural(accounts, "it", "them"))
+	}
+	switch {
+	case unnamed > 0 && accounts > 0:
+		text += fmt.Sprintf(" %s that made a key or added a member %s no account that can be followed.", count(unnamed, "more action"), plural(unnamed, "names", "name"))
+	case unnamed > 0:
+		text = fmt.Sprintf("New keys and members: %s made a key or added a member since the incident began and went through, and the log names no account that can be followed for %s: what was done with what %s made cannot be told from the record.",
+			count(unnamed, "action"), plural(unnamed, "it", "any of them"), plural(unnamed, "it", "they"))
+	}
+	return text
 }
 
 // unlistedEntries makes entries of the actions that a timeline keeps

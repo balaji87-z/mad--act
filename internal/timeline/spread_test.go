@@ -275,6 +275,8 @@ func TestTheKindHasNoPartInWhatIsListed(t *testing.T) {
 		t.Errorf("apart from the timeline: %+v, and with harmless actions %+v", with.Unlisted, without.Unlisted)
 	}
 	with.Unlisted = without.Unlisted
+	// Whom a new key or a new member is followed for goes by the kind too.
+	with.Followed = without.Followed
 
 	// Without the names of the actions and their kinds, the two
 	// timelines are one.
@@ -309,7 +311,8 @@ func TestTheKindHasNoPartInWhatIsListed(t *testing.T) {
 }
 
 // The made-up record: the thief's push, the member added without an
-// address, and the role the thief asked for and was refused.
+// address, the role the thief asked for and was refused, and the push of
+// the member that was added.
 func TestTheKindsOfTheMadeUpRecord(t *testing.T) {
 	var got []string
 	for _, line := range sampleReport(t).Lines {
@@ -321,6 +324,7 @@ func TestTheKindsOfTheMadeUpRecord(t *testing.T) {
 		"10:34:52 git.push: code push",
 		"10:40:00 org.add_member: new member",
 		"10:42:30 Microsoft.Authorization/roleAssignments/write: new member, refused",
+		"11:15:30 git.push: code push",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %q\nwant %q", got, want)

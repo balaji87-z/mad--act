@@ -96,11 +96,11 @@ func TestTheTimelineOfTheMadeUpRecord(t *testing.T) {
 	}
 
 	lacking(t, got,
-		"Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.",
-		"From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on 2026-01-12 at 12:20:00 UTC.",
+		"Suspicious activity since 2026-01-12 at 09:35 UTC: 19 actions stand out, 4 of them refused.",
+		"From 3 addresses, by 5 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on 2026-01-12 at 12:20:00 UTC.",
 		"A trap key was used 1 time.",
 		"1 action could not be compared, and is listed too",
-		"2 of the actions listed may have spread the attack: 1 new member and 1 code push.",
+		"3 of the actions listed may have spread the attack: 1 new member and 2 code pushes.",
 		"1 more of such a kind was refused: 1 new member.",
 		"10:34:52 github git.push on acme/checkout-api by acme-build-bot from 203.0.113.66 this address used a trap key; new address for this account MAY HAVE SPREAD: code push",
 		"not compared: no address, and this account did nothing like it before MAY HAVE SPREAD: new member",
@@ -248,7 +248,7 @@ func TestASuspiciousTimelineOnPartialLogsSaysBoth(t *testing.T) {
 		"SUSPICIOUS aws 10 of 14 actions stand out, 2 refused.",
 		"No log covers: from 2026-01-12 at 12:00 UTC to 2026-01-12 at 18:00 UTC.",
 		"2 entries of its log could not be read and may be an action of that time.",
-		"SUSPICIOUS github 3 of 5 actions stand out; 1 more could not be compared.",
+		"SUSPICIOUS github 6 of 8 actions stand out; 1 more could not be compared.",
 		"No log covers: from 2026-01-12 at 09:35 UTC to 2026-01-12 at 18:00 UTC.",
 	)
 }
@@ -801,5 +801,137 @@ func TestTheWordsForRefusedLookAlikeAndRepeatedActions(t *testing.T) {
 	}
 	if got := timelineText(timelineOf(t, doubled, map[string]time.Time{activity.GCP: noon})); got != string(want) {
 		t.Errorf("the made-up record given twice differs from %s:\n%s", timelineExpected, got)
+	}
+}
+
+// What an account did after it was added or given a key is printed under
+// a heading of its own, after everything else: the account, the actions
+// that made it, how much the record shows of it before and after, and
+// each action with whether it is in the timeline. The first lines count
+// the accounts and the actions, and the actions of such a kind that name
+// no account.
+func TestTheWordsForWhatFollowsANewKeyOrMember(t *testing.T) {
+	const bot, machine, thief = "acme-build-bot", "198.51.100.7", "203.0.113.66"
+	const user, helper = "arn:aws:iam::123456789012:user/ci-deploy", "arn:aws:iam::123456789012:user/ops-helper"
+	const heading = "What a new key or a new member did afterwards"
+	const summary = "New keys and members:"
+	at := func(minutes int) time.Time { return timelineSince.Add(time.Duration(minutes) * time.Minute) }
+	aws := func(minute int, action, account, ip, resource string) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.AWS, Action: action, Account: account, IP: ip, Resource: resource}
+	}
+	github := func(minute int, action, account, ip, resource string) activity.Event {
+		return activity.Event{At: at(minute), Source: activity.GitHub, Action: action, Account: account, IP: ip, Resource: resource}
+	}
+	usual := []activity.Event{
+		github(-600, "git.clone", bot, machine, "acme/checkout-api"),
+		aws(-590, "sts:GetCallerIdentity", user, machine, "account 123456789012"),
+	}
+	text := func(events ...activity.Event) string {
+		t.Helper()
+		return timelineText(timelineOf(t, append(usual[:2:2], events...), nil))
+	}
+	refused := aws(14, "iam:CreateAccessKey", helper, thief, "user ops-helper")
+	refused.Refused = true
+
+	// A user the thief made, a key the build made for itself, and two
+	// actions that name no account.
+	got := text(
+		aws(10, "iam:CreateUser", user, thief, "user ops-helper"),
+		aws(11, "s3:GetObject", helper, thief, "arn:aws:s3:::acme-builds/a.tgz"),
+		aws(12, "s3:GetObject", helper, thief, "arn:aws:s3:::acme-builds/b.tgz"),
+		refused,
+		aws(20, "iam:CreateAccessKey", user, machine, "user ci-deploy"),
+		aws(21, "sts:GetCallerIdentity", user, machine, "account 123456789012"),
+		aws(22, "iam:ListUsers", user, thief, "account 123456789012"),
+		aws(30, "ec2:CreateKeyPair", user, machine, "account 123456789012"),
+		github(31, "repo.add_member", bot, machine, "acme/checkout-api"),
+	)
+	lacking(t, got,
+		summary+" 2 accounts were added or given a key since the incident began, and the record shows 6 actions by them afterwards, listed at the end. 2 more actions that made a key or added a member name no account that can be followed. This is made from",
+		heading+" An action that added a member or made a key leaves behind something that can act when the stolen keys have been replaced.",
+		"The account is followed, and not the key: no log says in a form that is kept which key was made, so for an account that was there before, what follows is everything it did, with the new key or with an old one. That nothing follows is said of the logs that were read. None of this is counted as suspicious. user ops-helper (aws)",
+		"user ops-helper (aws) Added by iam:CreateUser on 2026-01-12 at 09:45:00 UTC, done by "+user+" from 203.0.113.66. That action is in the timeline. The record shows nothing done by this account before that, and 3 actions from then on, all of them in the timeline. 2026-01-12, times in UTC 09:46:00 aws s3:GetObject on arn:aws:s3:::acme-builds/a.tgz, arn:aws:s3:::acme-builds/b.tgz (2 times, until 09:47:00) by "+helper+" from 203.0.113.66 in the timeline 09:49:00 aws iam:CreateAccessKey on user ops-helper (REFUSED) by "+helper+" from 203.0.113.66 tried, and refused: new key; in the timeline user ci-deploy (aws)",
+		"user ci-deploy (aws) Given a key by iam:CreateAccessKey on 2026-01-12 at 09:55:00 UTC, done by "+user+" from 198.51.100.7. That action does not stand out, and is not in the timeline. The record shows 2 actions by this account before that, so it was there already, and 3 actions from then on, 1 of them in the timeline. 2026-01-12, times in UTC 09:56:00 aws sts:GetCallerIdentity on account 123456789012 by "+user+" from 198.51.100.7 not in the timeline 09:57:00 aws iam:ListUsers on account 123456789012 by "+user+" from 203.0.113.66 in the timeline 10:05:00 aws ec2:CreateKeyPair on account 123456789012 by "+user+" from 198.51.100.7 new key; not in the timeline Not followed:",
+		"Not followed: 2 actions that made a key or added a member and went through (1 new key and 1 new member). The log does not name the account that they made a key for or added, in a form that can be compared with who acted later, so the record cannot tell what was done with what they made. They are listed above.",
+	)
+	// It comes last, once, and says nothing of why an action stands out:
+	// the timeline says that.
+	before, section, found := strings.Cut(got, heading)
+	if !found || strings.Count(got, heading) != 1 || !strings.Contains(before, "Of a kind that spreads an attack, and not in the timeline") || !strings.HasSuffix(flat(section), "They are listed above.") {
+		t.Errorf("what follows is printed as:\n%s", got)
+	}
+	for _, word := range []string{"MAY HAVE SPREAD", "new address", "new account", "FIRST TIME", "as before", "suspicious activity"} {
+		if strings.Contains(section, word) {
+			t.Errorf("what follows says %q:\n%s", word, section)
+		}
+	}
+
+	// One account, and how much of what it did is in the timeline.
+	for _, c := range []struct {
+		name   string
+		events []activity.Event
+		want   []string
+	}{
+		{"nothing afterwards", []activity.Event{aws(10, "iam:CreateAccessKey", user, thief, "user ops-helper")}, []string{
+			summary + " 1 account was added or given a key since the incident began, and the record shows nothing done by it afterwards. This is made from",
+			"user ops-helper (aws) Given a key by iam:CreateAccessKey on 2026-01-12 at 09:45:00 UTC, done by " + user + " from 203.0.113.66. That action is in the timeline. The record shows nothing done by this account before that, and nothing from then on."}},
+		{"one action, a line", []activity.Event{aws(10, "iam:CreateUser", user, thief, "user ops-helper"), aws(11, "s3:GetObject", helper, thief, "bucket acme-builds")}, []string{
+			summary + " 1 account was added or given a key since the incident began, and the record shows 1 action by it afterwards, listed at the end. This is made from",
+			"before that, and 1 action from then on, which is in the timeline. 2026-01-12, times in UTC 09:46:00 aws s3:GetObject on bucket acme-builds by " + helper + " from 203.0.113.66 in the timeline"}},
+		{"one action, no line", []activity.Event{aws(10, "iam:CreateAccessKey", user, thief, "user ci-deploy"), aws(11, "s3:GetObject", user, machine, "bucket acme-builds")}, []string{
+			"The record shows 1 action by this account before that, so it was there already, and 1 action from then on, which is not in the timeline. 2026-01-12, times in UTC 09:46:00 aws s3:GetObject on bucket acme-builds by " + user + " from 198.51.100.7 not in the timeline"}},
+		{"two actions, no line", []activity.Event{aws(10, "iam:CreateAccessKey", user, machine, "user ci-deploy"), aws(11, "s3:GetObject", user, machine, "bucket acme-builds"), aws(12, "s3:PutObject", user, machine, "bucket acme-builds")}, []string{
+			summary + " 1 account was added or given a key since the incident began, and the record shows 2 actions by it afterwards, listed at the end.",
+			"so it was there already, and 2 actions from then on, none of them in the timeline. 2026-01-12, times in UTC 09:46:00"}},
+		// The day is said again where the actions go on after midnight.
+		{"actions of two days", []activity.Event{aws(10, "iam:CreateUser", user, thief, "user ops-helper"), aws(11, "s3:GetObject", helper, thief, "bucket acme-builds"), aws(24*60, "s3:GetObject", helper, thief, "bucket acme-builds")}, []string{
+			"and 2 actions from then on, all of them in the timeline. 2026-01-12, times in UTC 09:46:00 aws s3:GetObject on bucket acme-builds by " + helper + " from 203.0.113.66 in the timeline 2026-01-13, times in UTC 09:35:00 aws s3:GetObject on bucket acme-builds by " + helper + " from 203.0.113.66 in the timeline"}},
+		// Who made it is said as far as the log says it.
+		{"a making with no address", []activity.Event{github(10, "org.add_member", bot, "", "acme, user new-helper-9")}, []string{
+			"new-helper-9 (github) Added by org.add_member on 2026-01-12 at 09:45:00 UTC, done by acme-build-bot. That action is in the timeline. The record shows nothing done"}},
+		{"a making with no account", []activity.Event{github(10, "org.add_member", "", thief, "acme, user new-helper-9")}, []string{
+			"new-helper-9 (github) Added by org.add_member on 2026-01-12 at 09:45:00 UTC, done from 203.0.113.66. That action is in the timeline. The record shows nothing done"}},
+		// Of many makings the first three are said.
+		{"an account that is made five times", []activity.Event{
+			aws(10, "iam:CreateUser", user, thief, "user ops-helper"), aws(11, "iam:CreateAccessKey", user, thief, "user ops-helper"), aws(12, "iam:CreateLoginProfile", user, thief, "user ops-helper"),
+			aws(13, "iam:UploadSSHPublicKey", user, thief, "user ops-helper"), aws(14, "iam:CreateAccessKey", user, thief, "user ops-helper")}, []string{
+			summary + " 1 account was added or given a key since the incident began, and the record shows nothing done by it afterwards.",
+			"user ops-helper (aws) Added by iam:CreateUser on 2026-01-12 at 09:45:00 UTC, done by " + user + " from 203.0.113.66. That action is in the timeline. Given a key by iam:CreateAccessKey on 2026-01-12 at 09:46:00 UTC, done by " + user +
+				" from 203.0.113.66. That action is in the timeline. Given a key by iam:CreateLoginProfile on 2026-01-12 at 09:47:00 UTC, done by " + user +
+				" from 203.0.113.66. That action is in the timeline. And by 2 more actions of such a kind after that. The record shows nothing done by this account before that, and nothing from then on."}},
+		{"an account, and one action that names none", []activity.Event{aws(10, "iam:CreateUser", user, thief, "user ops-helper"), aws(11, "ec2:CreateKeyPair", user, thief, "account 123456789012")}, []string{
+			summary + " 1 account was added or given a key since the incident began, and the record shows nothing done by it afterwards. 1 more action that made a key or added a member names no account that can be followed.",
+			"and nothing from then on. Not followed: 1 action that made a key or added a member and went through (1 new key). The log does not name the account that it made a key for or added, in a form that can be compared with who acted later, so the record cannot tell what was done with what it made. It is listed above."}},
+	} {
+		got := text(c.events...)
+		lacking(t, got, c.want...)
+		if strings.Count(got, heading) != 1 || strings.Count(got, summary) != 1 {
+			t.Errorf("%s: the heading or the first lines are not there once:\n%s", c.name, got)
+		}
+	}
+
+	// Without an account to follow, the first lines say it and nothing is
+	// printed at the end.
+	one := text(aws(10, "ec2:CreateKeyPair", user, thief, "account 123456789012"))
+	lacking(t, one, summary+" 1 action made a key or added a member since the incident began and went through, and the log names no account that can be followed for it: what was done with what it made cannot be told from the record. This is made from")
+	two := text(aws(10, "ec2:CreateKeyPair", user, thief, "account 123456789012"), github(11, "repo.add_member", bot, machine, "acme/checkout-api"))
+	lacking(t, two, summary+" 2 actions made a key or added a member since the incident began and went through, and the log names no account that can be followed for any of them: what was done with what they made cannot be told from the record. This is made from")
+	for _, got := range []string{one, two} {
+		if strings.Contains(got, heading) || strings.Contains(got, "Not followed") {
+			t.Errorf("with no account to follow, a part of its own is printed:\n%s", got)
+		}
+	}
+
+	// Nothing of such a kind that went through: nothing is said.
+	tried := aws(10, "iam:CreateUser", user, thief, "user ops-helper")
+	tried.Refused = true
+	for name, got := range map[string]string{
+		"a try that was refused": text(tried, aws(11, "s3:GetObject", helper, thief, "bucket acme-builds")),
+		"a code push":            text(github(10, "git.push", "new-helper-9", thief, "acme, user new-helper-9")),
+		"an empty record":        timelineText(timelineOf(t, nil, nil)),
+	} {
+		if strings.Contains(got, heading) || strings.Contains(got, summary) || strings.Contains(got, "followed") {
+			t.Errorf("%s: something is said to be followed:\n%s", name, got)
+		}
 	}
 }

@@ -1,20 +1,23 @@
 Exposed keys since 2026-01-12 at 09:35 UTC: 2 of 6 were used from an address or by an account
   that is new for them. Checked to 2026-01-12 at 18:00 UTC.
   Of the 6 keys: 2 UNFAMILIAR, 1 TRIED, 2 UNKNOWN, 1 NOT USED.
-Suspicious activity since 2026-01-12 at 09:35 UTC: 16 actions stand out, 4 of them refused.
-  From 3 addresses, by 4 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on
+Suspicious activity since 2026-01-12 at 09:35 UTC: 19 actions stand out, 4 of them refused.
+  From 3 addresses, by 5 accounts. The first on 2026-01-12 at 10:30:55 UTC, the last on
   2026-01-12 at 12:20:00 UTC. Checked to 2026-01-12 at 18:00 UTC.
   A trap key was used 1 time. Nobody but a thief has a reason to use one, so nothing from an
   address that used one is taken as usual.
   1 action could not be compared, and is listed too: the log gives no address, and the account
   did nothing like it before.
-  2 of the actions listed may have spread the attack: 1 new member and 1 code push. What such an
-  action made or changed is still there when the stolen keys have been replaced. 1 more of such
-  a kind was refused: 1 new member.
+  3 of the actions listed may have spread the attack: 1 new member and 2 code pushes. What such
+  an action made or changed is still there when the stolen keys have been replaced. 1 more of
+  such a kind was refused: 1 new member.
   Apart from the timeline: 1 action of a kind that spreads an attack was done as before, and is
   listed at the end: 1 code push.
-  Besides the use of the trap key: all 16 actions listed were done with an exposed key, and say
-  which.
+  New keys and members: 1 account was added or given a key since the incident began, and the
+  record shows 3 actions by it afterwards, listed at the end.
+  Besides the use of the trap key: 16 of the actions listed were done with an exposed key, and
+  say which. 3 were done with none of the keys that were given: it may be a colleague, or a key
+  that is not on the list.
   Both parts are made from one record of what the logs say was done, with the same times and the
   same logs. A use of a key is compared with the earlier uses of that key, and an action in the
   timeline with what its account did before, so a use can stand out in one part and not in the
@@ -86,7 +89,7 @@ NOT USED    AWS_BACKUP_KEY (aws)
 
 Suspicious activity
 
-SUSPICIOUS  github  3 of 5 actions stand out; 1 more could not be compared. Compared with 4
+SUSPICIOUS  github  6 of 8 actions stand out; 1 more could not be compared. Compared with 4
                     actions before the incident, from 2026-01-06 on.
 SUSPICIOUS  aws     10 of 14 actions stand out, 2 refused. Compared with 11 actions before the
                     incident, from 2026-01-05 on.
@@ -157,6 +160,15 @@ SUSPICIOUS  azure   2 of 2 actions stand out, 2 refused. Compared with 2 actions
                     by acme-docs-bot from 192.0.2.80
                     new address; new account
                     exposed key: DOCS_TOKEN
+  10:46:10  github  git.clone on acme/checkout-api, acme/billing-api (2 times, until 10:47:05)
+                    by new-helper-9 from 203.0.113.66
+                    this address used a trap key; new address; new account
+                    none of the exposed keys
+  11:15:30  github  git.push on acme/billing-api
+                    by new-helper-9 from 192.0.2.44
+                    new address; new account
+                    MAY HAVE SPREAD: code push
+                    none of the exposed keys
   12:20:00  aws     sts:GetCallerIdentity on account 123456789012 (REFUSED)
                     by arn:aws:iam::123456789012:user/ci-deploy from 192.0.2.44
                     new address for this account
@@ -179,3 +191,31 @@ Of a kind that spreads an attack, and not in the timeline
                     code push; as before
                     the log shows this operation by this account before the incident too
                     exposed key: RELEASE_BOT_TOKEN
+
+What a new key or a new member did afterwards
+
+  An action that added a member or made a key leaves behind something that can act when the
+  stolen keys have been replaced. For each account that such an action since the incident began
+  names, as the one it added or the one the key is for, this is what the record shows that
+  account doing from then on, whether it stands out or not. Each action says whether it is in
+  the timeline. The account is followed, and not the key: no log says in a form that is kept
+  which key was made, so for an account that was there before, what follows is everything it
+  did, with the new key or with an old one. That nothing follows is said of the logs that were
+  read. None of this is counted as suspicious.
+
+  new-helper-9 (github)
+    Added by org.add_member on 2026-01-12 at 10:40:00 UTC, done by acme-build-bot. That action
+      is in the timeline.
+    The record shows nothing done by this account before that, and 3 actions from then on, all
+    of them in the timeline.
+
+2026-01-12, times in UTC
+
+  10:46:10  github  git.clone on acme/checkout-api, acme/billing-api (2 times, until 10:47:05)
+                    by new-helper-9 from 203.0.113.66
+                    in the timeline
+                    none of the exposed keys
+  11:15:30  github  git.push on acme/billing-api
+                    by new-helper-9 from 192.0.2.44
+                    code push; in the timeline
+                    none of the exposed keys
